@@ -53,27 +53,27 @@ struct ActiveWorkoutView: View {
             } label: {
                 Image(systemName: "chevron.down")
             }
-            .accessibilityLabel("Minimize workout")
+            .accessibilityLabel("Training minimieren")
         }
         ToolbarItem(placement: .principal) {
             WorkoutTimerView()
         }
         ToolbarItem(placement: .topBarTrailing) {
-            Button("Finish") { isConfirmingFinish = true }
+            Button("Beenden") { isConfirmingFinish = true }
                 .fontWeight(.semibold)
-                .confirmationDialog("Finish workout?", isPresented: $isConfirmingFinish, titleVisibility: .visible) {
+                .confirmationDialog("Training beenden?", isPresented: $isConfirmingFinish, titleVisibility: .visible) {
                     if workout.totalCompletedSets > 0 {
-                        Button("Finish workout") { workout.finishWorkout() }
+                        Button("Training beenden") { workout.finishWorkout() }
                     }
-                    Button("Discard workout", role: .destructive) {
+                    Button("Training verwerfen", role: .destructive) {
                         workout.discardWorkout()
                         model.isWorkoutPresented = false
                     }
-                    Button("Keep training", role: .cancel) {}
+                    Button("Weiter trainieren", role: .cancel) {}
                 } message: {
                     Text(workout.totalCompletedSets > 0
-                         ? "\(workout.totalCompletedSets) sets will be saved."
-                         : "No sets logged yet.")
+                         ? "\(workout.totalCompletedSets) Sätze werden gespeichert."
+                         : "Noch keine Sätze eingetragen.")
                 }
         }
     }
@@ -90,7 +90,7 @@ struct ActiveWorkoutView: View {
                             workout.select(entryId: entry.id)
                         } label: {
                             HStack(spacing: 6) {
-                                Text(workout.exercise(for: entry)?.name ?? "Exercise").lineLimit(1)
+                                Text(workout.exercise(for: entry)?.title ?? "Übung").lineLimit(1)
                                 if count > 0 {
                                     Text("\(count)").font(.caption.weight(.bold)).monospacedDigit()
                                         .padding(.horizontal, 6).padding(.vertical, 2)
@@ -103,14 +103,14 @@ struct ActiveWorkoutView: View {
                             .background(isCurrent ? Theme.accent : Color(.tertiarySystemFill), in: Capsule())
                         }
                         .id(entry.id)
-                        .accessibilityLabel("\(workout.exercise(for: entry)?.name ?? "Exercise"), \(count) sets")
+                        .accessibilityLabel("\(workout.exercise(for: entry)?.title ?? "Übung"), \(count) Sätze")
                         .accessibilityAddTraits(isCurrent ? .isSelected : [])
                     }
                     if let next = workout.nextSuggestedExercise {
                         Button {
                             workout.addExercise(next)
                         } label: {
-                            Label("Next: \(next.name)", systemImage: "arrow.right")
+                            Label("Nächste: \(next.title)", systemImage: "arrow.right")
                                 .font(.subheadline)
                                 .padding(.horizontal, 14).frame(minHeight: 44)
                                 .background(Color(.tertiarySystemFill), in: Capsule())
@@ -124,7 +124,7 @@ struct ActiveWorkoutView: View {
                             .background(Color(.tertiarySystemFill), in: Circle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("Add exercise")
+                    .accessibilityLabel("Übung hinzufügen")
                 }
                 .padding(.horizontal)
                 .padding(.vertical, 8)
@@ -154,7 +154,7 @@ struct WorkoutTimerView: View {
                     .foregroundStyle(workout.isPaused ? Color.secondary : Color.primary)
                 }
             }
-            .accessibilityLabel(workout.isPaused ? "Workout paused. Resume" : "Workout timer. Pause")
+            .accessibilityLabel(workout.isPaused ? "Training pausiert. Fortsetzen" : "Trainingszeit. Pausieren")
         }
     }
 }
@@ -175,20 +175,20 @@ struct SuggestedExercisesList: View {
                     .buttonStyle(.plain)
                 }
             } header: {
-                Text("Suggested for \(workout.session?.focus.displayName ?? "today")")
+                Text("Vorschläge für \(workout.session?.focus.displayName ?? "heute")")
             } footer: {
-                Text("Based on what you usually train.")
+                Text("Basierend auf dem, was du sonst trainierst.")
             }
             Section {
-                Button("All exercises", systemImage: "list.bullet", action: onMore)
+                Button("Alle Übungen", systemImage: "list.bullet", action: onMore)
             }
         }
-        .navigationTitle(workout.session?.focus.displayName ?? "Workout")
+        .navigationTitle(workout.session?.focus.displayName ?? "Training")
     }
 
     private func lastText(_ exercise: ExerciseDefinition) -> String? {
         guard let top = workout.lastPerformance(for: exercise.id)?.topSet else { return nil }
-        return "Last: \(workout.weightDisplay.set(top, exercise: exercise))"
+        return "Zuletzt: \(workout.weightDisplay.set(top, exercise: exercise))"
     }
 }
 
@@ -205,7 +205,7 @@ struct ExerciseRow: View {
                 .background(Theme.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(exercise.name).font(.body.weight(.medium)).foregroundStyle(.primary)
+                Text(exercise.title).font(.body.weight(.medium)).foregroundStyle(.primary)
                 Text(lastText ?? "\(exercise.muscleGroup.displayName) · \(exercise.equipment.displayName)")
                     .font(.caption).foregroundStyle(.secondary)
             }

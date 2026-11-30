@@ -89,7 +89,7 @@ after(async () => {
 // ---- data written like the app ---------------------------------------------
 
 const now = new Date()
-const ids = { session: id(), entry: id(), sets: [id(), id(), id()], product: id(), food: id(), weight: id(), pref: id() }
+const ids = { session: id(), entry: id(), sets: [id(), id(), id()], product: id(), food: id(), weight: id(), pref: id(), plan: id() }
 
 test('sign-up trigger created a profile for each user', async () => {
   const { status, json } = await rest(users.a, 'profiles?select=id,email')
@@ -171,11 +171,42 @@ test('pull by synced_at cursor returns rows the app can decode', async () => {
   assert.equal(next.json.length, 1)
 })
 
+test('onboarding fields and training plans sync in app format', async () => {
+  const a = users.a.upperId
+  const later = new Date(now.getTime() + 3000)
+  const profile = await upsert(users.a, 'profiles', { id: a, email: null, display_name: 'Smoke', units: 'kg', goal_phase: 'bulk',
+    goal_phase_started_at: iso(now), calorie_target: 2600, protein_target: 150, goal_end_date: iso(later), sex: 'male',
+    birth_year: 1994, height_cm: 182, experience: 'one_to_three_years', injuries: ['knee'], sub_goals: ['core_strength'],
+    strength_benchmarks: [{ exercise_id: BENCH, weight: 80, reps: 8 }], endurance: { five_k_seconds: 1500, max_push_ups: 30 },
+    onboarding_completed_at: iso(later), created_at: iso(now), updated_at: iso(later) })
+  assert.ok([200, 201, 204].includes(profile.status), `profile: ${profile.status} ${JSON.stringify(profile.json)}`)
+  const plan = await upsert(users.a, 'training_plans', { id: ids.plan, user_id: a, name: 'Gym-Plan', location: 'gym',
+    equipment: ['barbell', 'bench'], session_minutes: 60, sub_goals: ['muscle'], preferred_exercise_ids: [BENCH],
+    days: [{ weekday: 1, workout: { id: id(), title: 'Push – Drücken', focus: 'push',
+      exercises: [{ exercise_id: BENCH, sets: 3, rep_min: 6, rep_max: 10 }] } }],
+    is_active: true, starts_on: iso(now), deleted_at: null, created_at: iso(now), updated_at: iso(now) })
+  assert.ok([200, 201, 204].includes(plan.status), `plan: ${plan.status} ${JSON.stringify(plan.json)}`)
+  const { json } = await rest(users.a, 'profiles?select=experience,strength_benchmarks,endurance')
+  assert.equal(json[0].experience, 'one_to_three_years')
+  assert.equal(json[0].strength_benchmarks[0].weight, 80)
+  const plans = await rest(users.a, 'training_plans?select=id,days')
+  assert.equal(plans.json.length, 1)
+  assert.equal(plans.json[0].days[0].workout.exercises[0].rep_max, 10)
+})
+
+test('articles and German exercise names are public content', async () => {
+  const response = await fetch(`${URL_}/rest/v1/articles?select=slug,title`, { headers: { apikey: PUBLISHABLE } })
+  assert.equal(response.status, 200)
+  assert.ok((await response.json()).length >= 8)
+  const bench = await fetch(`${URL_}/rest/v1/exercises?select=display_name,needs&id=eq.${BENCH.toLowerCase()}`, { headers: { apikey: PUBLISHABLE } })
+  assert.deepEqual((await bench.json())[0], { display_name: 'Bankdrücken', needs: ['barbell', 'bench'] })
+})
+
 // ---- RLS between two real users ----------------------------------------------
 
 test('user B sees none of user A\'s rows', async () => {
   for (const table of ['workout_sessions', 'workout_exercises', 'set_logs', 'food_products', 'food_entries',
-    'body_weight_entries', 'user_conversion_preferences', 'sync_metadata']) {
+    'body_weight_entries', 'user_conversion_preferences', 'sync_metadata', 'training_plans']) {
     const { status, json } = await rest(users.b, `${table}?select=id`)
     assert.equal(status, 200, table)
     assert.equal(json.length, 0, `${table} leaked to user B`)
@@ -215,6 +246,11 @@ test('gemini-parser accepts the signed-in user and validates input', async () =>
   assert.equal(invalid.status, 400)
   assert.equal((await invalid.json()).error.code, 'invalid_request')
 
+  const explain = await call({ task: 'explain', input: 'Was ist RIR?', candidates: ['RIR: Wie nah ans Muskelversagen?'] })
+  const explained = await explain.json()
+  console.log(`  explain: HTTP ${explain.status}, related ${JSON.stringify(explained.result?.related ?? explained.error)}`)
+  assert.ok(explain.status === 200 || explain.status === 503, `explain: ${explain.status}`)
+
   const real = await call({ task: 'food_parse', input: '250g Skyr und eine Banane' })
   const body = await real.json()
   console.log(`  gemini-parser: HTTP ${real.status}, model ${body.model ?? '-'}, items ${JSON.stringify(body.result?.items ?? body.error)}`)
@@ -237,7 +273,7 @@ test('delete_my_account removes the user and all of their data', async () => {
     assert.ok(status === 204 || status === 200, `delete ${key}: ${status}`)
     assert.equal((await admin(`users/${users[key].id}`)).status, 404)
   }
-  for (const table of ['workout_sessions', 'set_logs', 'food_entries', 'profiles', 'sync_conflicts']) {
+  for (const table of ['workout_sessions', 'set_logs', 'food_entries', 'profiles', 'sync_conflicts', 'training_plans']) {
     const column = table === 'profiles' ? 'id' : 'user_id'
     const rows = await serviceSelect(`${table}?select=${column}&${column}=in.(${users.a.id},${users.b.id})`)
     assert.deepEqual(rows, [], `${table} still has rows of deleted users`)

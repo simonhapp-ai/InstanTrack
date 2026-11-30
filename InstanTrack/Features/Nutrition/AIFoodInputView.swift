@@ -15,18 +15,18 @@ struct AIFoodInputView: View {
     var body: some View {
         Form {
             Section {
-                TextField("e.g. 250 g Skyr, a banana and 30 g whey", text: $text, axis: .vertical)
+                TextField("z. B. 250 g Skyr, eine Banane und 30 g Whey", text: $text, axis: .vertical)
                     .lineLimit(2...4)
                 Button {
                     Task { await interpret() }
                 } label: {
-                    if isWorking { ProgressView() } else { Label("Interpret", systemImage: "sparkles") }
+                    if isWorking { ProgressView() } else { Label("Auswerten", systemImage: "sparkles") }
                 }
                 .disabled(text.trimmingCharacters(in: .whitespaces).count < 2 || isWorking)
             } footer: {
                 Text(session.gemini.isAvailable
-                     ? "AI only reads names and amounts. Nutrition values come from real food data."
-                     : "AI isn't available in this mode – simple inputs like “250 g Skyr, 1 banana” still work.")
+                     ? "Die KI liest nur Namen und Mengen. Nährwerte kommen aus echten Lebensmitteldaten."
+                     : "KI ist hier nicht verfügbar – einfache Eingaben wie „250 g Skyr, 1 Banane“ funktionieren trotzdem.")
             }
 
             if let notice {
@@ -34,13 +34,13 @@ struct AIFoodInputView: View {
             }
 
             if !items.isEmpty {
-                Section("Confirm") {
+                Section("Bestätigen") {
                     ForEach($items) { $item in
                         ResolvedFoodRow(item: $item)
                     }
                 }
                 Section {
-                    Button("Save \(items.filter(\.canSave).count) item(s)") { save() }
+                    Button("\(items.filter(\.canSave).count) Einträge speichern") { save() }
                         .buttonStyle(.primary)
                         .disabled(!items.contains(where: \.canSave))
                         .listRowInsets(EdgeInsets())
@@ -48,7 +48,7 @@ struct AIFoodInputView: View {
                 }
             }
         }
-        .navigationTitle("Describe your food")
+        .navigationTitle("Essen beschreiben")
         .navigationBarTitleDisplayMode(.inline)
     }
 
@@ -61,12 +61,12 @@ struct AIFoodInputView: View {
             do {
                 parsed = try await session.gemini.parseFood(text)
             } catch {
-                notice = "AI input isn't available right now. Using simple parsing instead."
+                notice = "Die KI ist gerade nicht verfügbar. Einfache Auswertung wird genutzt."
             }
         }
         if parsed.isEmpty { parsed = SimpleFoodTextParser.parse(text) }
         guard !parsed.isEmpty else {
-            notice = "Couldn't read that. Try “250 g Skyr, 1 banana” or enter foods manually."
+            notice = "Das konnten wir nicht lesen. Versuch „250 g Skyr, 1 Banane“ oder trag es manuell ein."
             items = []
             return
         }
@@ -169,23 +169,23 @@ struct ResolvedFoodRow: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("\(item.parsed.quantity.formatted()) \(item.parsed.unit.rawValue) \(item.parsed.name)")
                             .font(.subheadline.weight(.semibold))
-                        Text(item.match?.name ?? "No food data found – add it manually later.")
+                        Text(item.match?.name ?? "Keine Daten gefunden – später manuell eintragen.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
             }
             if item.match != nil {
                 HStack {
-                    TextField("grams?", text: $item.grams).keyboardType(.decimalPad).frame(maxWidth: 90)
+                    TextField("Gramm?", text: $item.grams).keyboardType(.decimalPad).frame(maxWidth: 90)
                         .textFieldStyle(.roundedBorder)
                     Text("g").foregroundStyle(.secondary)
                     Spacer()
                     if let grams = item.gramsValue, let match = item.match {
                         let values = NutritionCalculator.values(per100g: match.per100g, amount: grams)
-                        Text(values.calories.map { "\($0.roundedText) kcal" } ?? "kcal unknown")
+                        Text(values.calories.map { "\($0.roundedText) kcal" } ?? "kcal unbekannt")
                             .font(.subheadline).monospacedDigit()
                     } else {
-                        Text("Enter grams").font(.caption).foregroundStyle(.secondary)
+                        Text("Gramm eintragen").font(.caption).foregroundStyle(.secondary)
                     }
                 }
             }

@@ -11,8 +11,7 @@ struct NutritionView: View {
         let entries = session.nutrition.entries(on: .now)
         let profile = session.profile
 
-        NavigationStack {
-            List {
+        List {
                 Section {
                     VStack(alignment: .leading, spacing: 12) {
                         HStack(alignment: .firstTextBaseline) {
@@ -20,53 +19,52 @@ struct NutritionView: View {
                             Text("kcal").foregroundStyle(.secondary)
                             Spacer()
                             if let target = profile.calorieTarget {
-                                Text("\(max(0, Double(target) - totals.calories).roundedText) left")
+                                Text("noch \(max(0, Double(target) - totals.calories).roundedText)")
                                     .font(.subheadline).foregroundStyle(.secondary)
                             }
                         }
                         if let target = profile.calorieTarget, target > 0 {
                             ProgressView(value: min(totals.calories, Double(target)), total: Double(target))
                                 .tint(Theme.accent)
-                                .accessibilityLabel("Calories of target")
+                                .accessibilityLabel("Kalorien vom Ziel")
                         }
                         HStack {
-                            macro("Protein", totals.protein, target: profile.proteinTarget)
-                            macro("Carbs", totals.carbs, target: nil)
-                            macro("Fat", totals.fat, target: nil)
+                            macro("Eiweiß", totals.protein, target: profile.proteinTarget)
+                            macro("Kohlenhydrate", totals.carbs, target: nil)
+                            macro("Fett", totals.fat, target: nil)
                         }
                         if !totals.isComplete {
-                            Text("\(totals.entriesWithUnknownValues) food(s) have unknown values – totals are a minimum.")
+                            Text("\(totals.entriesWithUnknownValues) Einträge haben unbekannte Werte – die Summen sind ein Minimum.")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                     }
                     .padding(.vertical, 4)
                 } header: {
-                    Text("Today")
+                    Text("Heute")
                 }
 
                 Section {
                     Button {
                         isAddingFood = true
                     } label: {
-                        Label("Add food", systemImage: "plus.circle.fill").font(.headline)
+                        Label("Essen hinzufügen", systemImage: "plus.circle.fill").font(.headline)
                     }
                 }
 
-                Section("Logged today") {
+                Section("Heute eingetragen") {
                     if entries.isEmpty {
-                        Text("Nothing logged yet.").foregroundStyle(.secondary)
+                        Text("Noch nichts eingetragen.").foregroundStyle(.secondary)
                     }
                     ForEach(entries) { entry in
                         FoodEntryRow(entry: entry)
                             .swipeActions {
-                                Button("Delete", role: .destructive) { session.nutrition.deleteEntry(entry) }
+                                Button("Löschen", role: .destructive) { session.nutrition.deleteEntry(entry) }
                             }
                     }
                 }
             }
-            .navigationTitle("Nutrition")
+            .navigationTitle("Ernährung")
             .sheet(isPresented: $isAddingFood) { AddFoodView() }
-        }
     }
 
     private func macro(_ label: String, _ value: Double, target: Int?) -> some View {
@@ -91,8 +89,8 @@ struct FoodEntryRow: View {
             }
             Spacer()
             VStack(alignment: .trailing, spacing: 2) {
-                Text(entry.calories.map { "\($0.roundedText) kcal" } ?? "kcal unknown").monospacedDigit()
-                Text(entry.protein.map { "\($0.roundedText) g protein" } ?? "protein unknown")
+                Text(entry.calories.map { "\($0.roundedText) kcal" } ?? "kcal unbekannt").monospacedDigit()
+                Text(entry.protein.map { "\($0.roundedText) g Eiweiß" } ?? "Eiweiß unbekannt")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
@@ -124,7 +122,7 @@ struct AddFoodView: View {
             List {
                 let recent = session.nutrition.recentProducts(limit: 8)
                 if !recent.isEmpty {
-                    Section("Recent") {
+                    Section("Zuletzt gegessen") {
                         ForEach(recent) { product in
                             Button { route = .product(product) } label: { productRow(product) }
                                 .buttonStyle(.plain)
@@ -133,25 +131,25 @@ struct AddFoodView: View {
                 }
                 Section {
                     NavigationLink { BarcodeLookupView { route = $0 } } label: {
-                        Label("Scan barcode", systemImage: "barcode.viewfinder")
+                        Label("Barcode scannen", systemImage: "barcode.viewfinder")
                     }
                     NavigationLink { QuickAddView { dismiss() } } label: {
-                        Label("Quick add", systemImage: "bolt")
+                        Label("Schnell hinzufügen", systemImage: "bolt")
                     }
                     NavigationLink { FoodSearchView { route = $0 } } label: {
-                        Label("Search food", systemImage: "magnifyingglass")
+                        Label("Lebensmittel suchen", systemImage: "magnifyingglass")
                     }
                     NavigationLink { AIFoodInputView { dismiss() } } label: {
-                        Label("Describe what you ate", systemImage: "sparkles")
+                        Label("Beschreiben, was du gegessen hast", systemImage: "sparkles")
                     }
                     Button { route = .manual(barcode: nil) } label: {
-                        Label("Enter manually", systemImage: "square.and.pencil")
+                        Label("Manuell eintragen", systemImage: "square.and.pencil")
                     }
                 }
             }
-            .navigationTitle("Add food")
+            .navigationTitle("Essen hinzufügen")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Schließen") { dismiss() } } }
             .navigationDestination(item: $route) { route in
                 switch route {
                 case .product(let product):

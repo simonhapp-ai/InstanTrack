@@ -62,7 +62,7 @@ final class HistoryTests: XCTestCase {
         let moreReps = Fixtures.performance(Fixtures.bench, [(80, 11)], day: 12)
         XCTAssertEqual(HistoryEngine.progressDescription(today: heavier, previous: previous), .weight(2.5))
         XCTAssertEqual(HistoryEngine.progressDescription(today: moreReps, previous: previous), .reps(1))
-        XCTAssertEqual(ProgressDelta.weight(2.5).text(), "+2.5 kg")
+        XCTAssertEqual(ProgressDelta.weight(2.5).text(), "+2,5 kg")
         XCTAssertEqual(ProgressDelta.reps(1).text(), "+1 Wdh.")
         XCTAssertNil(HistoryEngine.progressDescription(today: heavier, previous: nil))
     }
@@ -77,7 +77,7 @@ final class ProgressionTests: XCTestCase {
         XCTAssertEqual(suggestion?.reps, 10)
         XCTAssertEqual(suggestion?.repRange, 8...10)
         XCTAssertEqual(suggestion?.reason, .increaseWeight)
-        XCTAssertEqual(suggestion?.text(), "82.5 × 8–10")
+        XCTAssertEqual(suggestion?.text(), "82,5 × 8–10")
     }
 
     func testKeepsWeightAndAddsRepWhenTargetMissed() {
@@ -155,9 +155,9 @@ final class WorkoutMathTests: XCTestCase {
     }
 
     func testFormatting() {
-        XCTAssertEqual(SetFormatter.weight(82.5), "82.5")
+        XCTAssertEqual(SetFormatter.weight(82.5), "82,5")
         XCTAssertEqual(SetFormatter.weight(80), "80")
-        XCTAssertEqual(SetFormatter.weight(100, unit: .lb), "220.5")
+        XCTAssertEqual(SetFormatter.weight(100, unit: .lb), "220,5")
         XCTAssertEqual(SetFormatter.set(LoggedSet(setNumber: 1, weight: 80, reps: 10)), "80 × 10")
         let pullUp = ExerciseLibrary.exercise(named: "Pull-Up")!
         XCTAssertEqual(SetFormatter.set(LoggedSet(setNumber: 1, weight: 0, reps: 8), exercise: pullUp), "8 Wdh.")
@@ -190,7 +190,7 @@ final class SummaryTests: XCTestCase {
         XCTAssertEqual(summary.totalReps, 29)
         XCTAssertEqual(summary.volume, 825 + 742.5 + 560, accuracy: 0.001)
         XCTAssertEqual(summary.lines.first?.delta, .weight(2.5))
-        XCTAssertEqual(summary.improvements.map(\.exerciseName), ["Bench Press"])
+        XCTAssertEqual(summary.improvements.map(\.exerciseName), ["Bankdrücken"])
         XCTAssertEqual(summary.lines.first?.nextTime, "85 × 8–10")
     }
 

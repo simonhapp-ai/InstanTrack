@@ -13,10 +13,10 @@ enum SyncStatus: Equatable {
 
     var message: String {
         switch self {
-        case .localOnly: "Saved on this device"
-        case .idle(let date): date.map { "Synced \($0.formatted(.relative(presentation: .named)))" } ?? "Synced"
-        case .syncing: "Syncing…"
-        case .waiting: "Saved locally. Syncing later."
+        case .localOnly: "Auf diesem Gerät gespeichert"
+        case .idle(let date): date.map { "Synchronisiert \($0.formatted(.relative(presentation: .named).locale(Locale(identifier: "de_DE"))))" } ?? "Synchronisiert"
+        case .syncing: "Synchronisiere …"
+        case .waiting: "Lokal gespeichert. Wird später synchronisiert."
         }
     }
 

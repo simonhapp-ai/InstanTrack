@@ -14,11 +14,11 @@ struct ExercisePickerView: View {
         NavigationStack {
             List {
                 if query.isEmpty {
-                    Section("Suggested") {
+                    Section("Vorschläge") {
                         ForEach(workout.suggestedExercises(limit: 6)) { row($0) }
                     }
                     ForEach(MuscleGroup.allCases) { group in
-                        let exercises = workout.catalog.all.filter { $0.muscleGroup == group }.sorted { $0.name < $1.name }
+                        let exercises = workout.catalog.all.filter { $0.muscleGroup == group }.sorted { $0.title < $1.title }
                         if !exercises.isEmpty {
                             Section(group.displayName) { ForEach(exercises) { row($0) } }
                         }
@@ -27,17 +27,17 @@ struct ExercisePickerView: View {
                     let results = workout.catalog.search(query)
                     ForEach(results) { row($0) }
                     if results.isEmpty {
-                        Text("No exercise called “\(query)”.").foregroundStyle(.secondary)
+                        Text("Keine Übung namens „\(query)“.").foregroundStyle(.secondary)
                     }
                 }
                 Section {
-                    Button("Create exercise", systemImage: "plus.circle") { isCreating = true }
+                    Button("Eigene Übung anlegen", systemImage: "plus.circle") { isCreating = true }
                 }
             }
-            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search exercises")
-            .navigationTitle("Add exercise")
+            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Übungen suchen")
+            .navigationTitle("Übung hinzufügen")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } } }
             .sheet(isPresented: $isCreating) {
                 CreateExerciseView(initialName: query) { exercise in
                     isCreating = false
@@ -50,7 +50,7 @@ struct ExercisePickerView: View {
     private func row(_ exercise: ExerciseDefinition) -> some View {
         Button { onSelect(exercise) } label: {
             ExerciseRow(exercise: exercise, lastText: workout.lastPerformance(for: exercise.id)?.topSet.map {
-                "Last: \(workout.weightDisplay.set($0, exercise: exercise))"
+                "Zuletzt: \(workout.weightDisplay.set($0, exercise: exercise))"
             })
         }
         .buttonStyle(.plain)
@@ -70,20 +70,20 @@ struct CreateExerciseView: View {
     var body: some View {
         NavigationStack {
             Form {
-                TextField("Name, e.g. Pec Deck", text: $name)
-                Picker("Muscle group", selection: $muscle) {
+                TextField("Name, z. B. Butterfly", text: $name)
+                Picker("Muskelgruppe", selection: $muscle) {
                     ForEach(MuscleGroup.allCases) { Text($0.displayName).tag($0) }
                 }
-                Picker("Equipment", selection: $equipment) {
+                Picker("Ausstattung", selection: $equipment) {
                     ForEach(Equipment.allCases, id: \.self) { Text($0.displayName).tag($0) }
                 }
             }
-            .navigationTitle("New exercise")
+            .navigationTitle("Neue Übung")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Add") {
+                    Button("Hinzufügen") {
                         let custom = session.profiles.customExercise(
                             name: name.trimmingCharacters(in: .whitespaces), muscleGroup: muscle, equipment: equipment
                         )
@@ -119,18 +119,18 @@ struct SwitchExerciseView: View {
                         switchRow(alternative)
                     }
                 } header: {
-                    Text("Alternatives")
+                    Text("Alternativen")
                 } footer: {
-                    Text("Your own history is used first. Otherwise the start weight is an estimate you can change.")
+                    Text("Deine eigene Historie zählt zuerst. Sonst ist das Startgewicht eine Schätzung, die du ändern kannst.")
                 }
 
                 if session.gemini.isAvailable {
                     Section {
-                        TextField("e.g. machine is taken, shoulder feels off", text: $situation)
+                        TextField("z. B. Maschine besetzt, Schulter zwickt", text: $situation)
                         Button {
                             Task { await askAI() }
                         } label: {
-                            if isAsking { ProgressView() } else { Label("Ask AI for alternatives", systemImage: "sparkles") }
+                            if isAsking { ProgressView() } else { Label("KI nach Alternativen fragen", systemImage: "sparkles") }
                         }
                         .disabled(isAsking)
                         ForEach(aiSuggestions, id: \.exercise) { suggestion in
@@ -145,17 +145,17 @@ struct SwitchExerciseView: View {
                             Text(aiMessage).font(.footnote).foregroundStyle(.secondary)
                         }
                     } header: {
-                        Text("Something else going on?")
+                        Text("Gibt es einen Grund?")
                     }
                 }
 
                 Section {
-                    Button("All exercises", systemImage: "list.bullet") { isBrowsingAll = true }
+                    Button("Alle Übungen", systemImage: "list.bullet") { isBrowsingAll = true }
                 }
             }
-            .navigationTitle("Switch \(current.name)")
+            .navigationTitle("\(current.title) wechseln")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } } }
             .sheet(isPresented: $isBrowsingAll) {
                 ExercisePickerView { exercise in
                     workout.switchExercise(to: exercise)
@@ -180,11 +180,11 @@ struct SwitchExerciseView: View {
                     case .ownHistory:
                         Text(suggestion.weight.map { display.load($0, exercise: exercise) } ?? "–")
                             .font(.subheadline.weight(.semibold))
-                        Text("from your history").font(.caption2).foregroundStyle(.secondary)
+                        Text("aus deinem Training").font(.caption2).foregroundStyle(.secondary)
                     case .conversion:
                         Text("≈ " + (suggestion.weight.map { display.load($0, exercise: exercise) } ?? "–"))
                             .font(.subheadline.weight(.semibold))
-                        Text("estimated").font(.caption2).foregroundStyle(.secondary)
+                        Text("geschätzt").font(.caption2).foregroundStyle(.secondary)
                     case .strengthProfile:
                         Text("≈ " + (suggestion.weight.map { display.load($0, exercise: exercise) } ?? "–"))
                             .font(.subheadline.weight(.semibold))
@@ -197,24 +197,24 @@ struct SwitchExerciseView: View {
             }
         }
         .buttonStyle(.plain)
-        .accessibilityHint("Switches to \(exercise.name)")
+        .accessibilityHint("Wechselt zu \(exercise.title)")
     }
 
     private func askAI() async {
         isAsking = true
         aiMessage = nil
         defer { isAsking = false }
-        let candidates = workout.catalog.all.filter(\.isSystem).map(\.name)
+        let candidates = workout.catalog.all.filter(\.isSystem).map(\.title)
         do {
             aiSuggestions = try await session.gemini.exerciseAlternatives(
-                for: current.name,
-                situation: situation.isEmpty ? "Looking for a similar exercise" : situation,
+                for: current.title,
+                situation: situation.isEmpty ? "Suche eine ähnliche Übung" : situation,
                 candidates: candidates
             )
-            if aiSuggestions.isEmpty { aiMessage = "No matching exercise found." }
+            if aiSuggestions.isEmpty { aiMessage = "Keine passende Übung gefunden." }
         } catch {
             aiSuggestions = []
-            aiMessage = (error as? LocalizedError)?.errorDescription ?? "AI input isn't available right now."
+            aiMessage = (error as? LocalizedError)?.errorDescription ?? "Die KI ist gerade nicht verfügbar."
         }
     }
 }

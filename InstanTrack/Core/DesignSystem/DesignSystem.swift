@@ -1,4 +1,5 @@
 import SwiftUI
+import InstanTrackKit
 
 /// Small, native design system: system fonts (Dynamic Type), semantic colors
 /// (dark/light), large touch targets. No gradients, no gamification.
@@ -116,6 +117,118 @@ struct SyncStatusLabel: View {
         Label(status.message, systemImage: status.symbol)
             .font(.footnote)
             .foregroundStyle(.secondary)
-            .accessibilityLabel("Sync status: \(status.message)")
+            .accessibilityLabel("Sync-Status: \(status.message)")
+    }
+}
+
+/// Selectable capsule used for multi-choice answers (days, goals, equipment).
+struct ChoiceChip: View {
+    let title: String
+    var symbol: String?
+    let isSelected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                if let symbol { Image(systemName: symbol).font(.subheadline) }
+                Text(title).font(.subheadline.weight(.medium)).lineLimit(1)
+            }
+            .padding(.horizontal, 14)
+            .frame(minHeight: 44)
+            .foregroundStyle(isSelected ? Color.white : Color.primary)
+            .background(isSelected ? Theme.accent : Color(.tertiarySystemFill), in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .sensoryFeedback(.selection, trigger: isSelected)
+    }
+}
+
+/// Wrapping layout for chips.
+struct FlowLayout: Layout {
+    var spacing: CGFloat = 8
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? .infinity
+        var x: CGFloat = 0, y: CGFloat = 0, rowHeight: CGFloat = 0, maxX: CGFloat = 0
+        for view in subviews {
+            let size = view.sizeThatFits(.unspecified)
+            if x + size.width > width, x > 0 {
+                x = 0
+                y += rowHeight + spacing
+                rowHeight = 0
+            }
+            x += size.width + spacing
+            maxX = max(maxX, x - spacing)
+            rowHeight = max(rowHeight, size.height)
+        }
+        return CGSize(width: min(maxX, width), height: y + rowHeight)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX, y = bounds.minY, rowHeight: CGFloat = 0
+        for view in subviews {
+            let size = view.sizeThatFits(.unspecified)
+            if x + size.width > bounds.maxX, x > bounds.minX {
+                x = bounds.minX
+                y += rowHeight + spacing
+                rowHeight = 0
+            }
+            view.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
+            x += size.width + spacing
+            rowHeight = max(rowHeight, size.height)
+        }
+    }
+}
+
+/// Horizontal bar for a strength region (1.0 = intermediate standard, bar full at 1.6).
+struct StrengthBar: View {
+    let label: String
+    let symbol: String
+    let index: Double
+    var caption: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Label(label, systemImage: symbol).font(.subheadline.weight(.medium))
+                Spacer()
+                Text(StrengthLevel(index: index).displayName).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            }
+            GeometryReader { proxy in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color(.tertiarySystemFill))
+                    Capsule().fill(Theme.accent.gradient)
+                        .frame(width: max(8, proxy.size.width * min(1, index / 1.6)))
+                }
+            }
+            .frame(height: 8)
+            if let caption { Text(caption).font(.caption2).foregroundStyle(.secondary) }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityValue("\(StrengthLevel(index: index).displayName), \(Int(index * 100)) Prozent des Standards")
+    }
+}
+
+/// Small title + value used on overview cards.
+struct OverviewCard<Content: View>: View {
+    let title: String
+    let symbol: String
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Label(title, systemImage: symbol).font(.subheadline.weight(.semibold))
+                Spacer()
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+            }
+            content
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, minHeight: 150, maxHeight: .infinity, alignment: .topLeading)
+        .background(Theme.cardBackground, in: RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
+        .contentShape(Rectangle())
     }
 }

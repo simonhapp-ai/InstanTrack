@@ -45,7 +45,7 @@ struct ExerciseLogView: View {
         .toolbar {
             ToolbarItemGroup(placement: .keyboard) {
                 Spacer()
-                Button("Done") { hideKeyboard() }
+                Button("Fertig") { hideKeyboard() }
             }
         }
     }
@@ -55,7 +55,7 @@ struct ExerciseLogView: View {
     private var header: some View {
         HStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(exercise.name).font(.title.bold())
+                Text(exercise.title).font(.title.bold())
                 Text("\(exercise.muscleGroup.displayName) · \(exercise.equipment.displayName)")
                     .font(.subheadline).foregroundStyle(.secondary)
             }
@@ -63,19 +63,19 @@ struct ExerciseLogView: View {
             Button {
                 isSwitching = true
             } label: {
-                Label("Switch", systemImage: "arrow.left.arrow.right")
+                Label("Wechseln", systemImage: "arrow.left.arrow.right")
             }
             .buttonStyle(.secondary)
-            .accessibilityHint("Choose an alternative exercise with a suggested starting weight")
+            .accessibilityHint("Alternative Übung mit vorgeschlagenem Startgewicht wählen")
         }
     }
 
     private var todayCard: some View {
         Card {
             HStack {
-                SectionLabel("Today")
+                SectionLabel("Heute")
                 Spacer()
-                Text("Set \(currentSetNumber) of \(plannedSets)")
+                Text("Satz \(currentSetNumber) von \(plannedSets)")
                     .font(.subheadline.weight(.semibold)).monospacedDigit()
             }
 
@@ -89,7 +89,7 @@ struct ExerciseLogView: View {
                             parse: { Double($0.replacingOccurrences(of: ",", with: ".")) },
                             onCommit: { workout.setWeight(display.unit.toKilograms($0)) },
                             keyboard: .decimalPad,
-                            accessibilityLabel: "Weight in \(display.unit.symbol)"
+                            accessibilityLabel: "Gewicht in \(display.unit.symbol)"
                         ),
                         minus: { workout.adjustWeight(steps: -1) },
                         plus: { workout.adjustWeight(steps: 1) },
@@ -97,14 +97,14 @@ struct ExerciseLogView: View {
                     )
                 }
                 valueStepper(
-                    label: exercise.unitType == .duration ? "seconds" : "reps",
+                    label: exercise.unitType == .duration ? "Sekunden" : "Wdh.",
                     field: EditableNumber(
                         value: Double(draft.reps),
                         format: { String(Int($0)) },
                         parse: { Int($0).map(Double.init) },
                         onCommit: { workout.setReps(Int($0)) },
                         keyboard: .numberPad,
-                        accessibilityLabel: exercise.unitType == .duration ? "Seconds" : "Repetitions"
+                        accessibilityLabel: exercise.unitType == .duration ? "Sekunden" : "Wiederholungen"
                     ),
                     minus: { workout.adjustReps(by: exercise.unitType == .duration ? -5 : -1) },
                     plus: { workout.adjustReps(by: exercise.unitType == .duration ? 5 : 1) },
@@ -118,14 +118,14 @@ struct ExerciseLogView: View {
                 hideKeyboard()
                 workout.completeSet()
             } label: {
-                Label("Complete set \(currentSetNumber)", systemImage: "checkmark")
+                Label("Satz \(currentSetNumber) fertig", systemImage: "checkmark")
             }
             .buttonStyle(.primary)
             .disabled(!workout.canComplete(entryId: entry.id))
-            .accessibilityHint("Saves \(draftDescription) on this device")
+            .accessibilityHint("Speichert \(draftDescription) auf diesem Gerät")
 
             if !workout.canComplete(entryId: entry.id), exercise.usesWeight, draft.weight == 0 {
-                Text("Enter a weight to log this set.").font(.caption).foregroundStyle(.secondary)
+                Text("Trag ein Gewicht ein, um den Satz zu speichern.").font(.caption).foregroundStyle(.secondary)
             }
 
             if let lastSet = done.last {
@@ -134,7 +134,7 @@ struct ExerciseLogView: View {
 
             HStack {
                 Image(systemName: "keyboard").foregroundStyle(.secondary).accessibilityHidden(true)
-                TextField("Type e.g. 80 x 10", text: $quickInput)
+                TextField("Tippen, z. B. 80 x 10", text: $quickInput)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .submitLabel(.done)
@@ -142,13 +142,13 @@ struct ExerciseLogView: View {
                         quickInputFailed = !workout.applyQuickInput(quickInput)
                         if !quickInputFailed { quickInput = "" }
                     }
-                    .accessibilityLabel("Quick entry, weight times reps")
+                    .accessibilityLabel("Schnelleingabe, Gewicht mal Wiederholungen")
             }
             .font(.subheadline)
             .padding(10)
             .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10))
             if quickInputFailed {
-                Text("Try a format like 80 x 10.").font(.caption).foregroundStyle(.secondary)
+                Text("Versuch es mit z. B. 80 x 10.").font(.caption).foregroundStyle(.secondary)
             }
         }
     }
@@ -156,8 +156,8 @@ struct ExerciseLogView: View {
     private var quickActions: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                Button("Repeat", systemImage: "arrow.counterclockwise") { workout.repeatLastSet() }
-                    .accessibilityHint("Fills in the previous set")
+                Button("Wiederholen", systemImage: "arrow.counterclockwise") { workout.repeatLastSet() }
+                    .accessibilityHint("Übernimmt den vorherigen Satz")
                 if exercise.usesWeight && exercise.incrementKg > 0 {
                     Button("−\(display.stepLabel(for: exercise))") { workout.adjustWeight(steps: -1) }
                         .accessibilityLabel("Minus \(display.stepLabel(for: exercise)) \(display.unit.symbol)")
@@ -177,7 +177,7 @@ struct ExerciseLogView: View {
 
     private var completedSetsCard: some View {
         Card {
-            SectionLabel("Done today")
+            SectionLabel("Heute erledigt")
             ForEach(done) { set in
                 HStack {
                     Text("\(set.setNumber)").font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
@@ -186,14 +186,14 @@ struct ExerciseLogView: View {
                     Spacer()
                     Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.positive).accessibilityHidden(true)
                     Menu {
-                        Button("Delete set", systemImage: "trash", role: .destructive) { workout.deleteSet(set.id) }
+                        Button("Satz löschen", systemImage: "trash", role: .destructive) { workout.deleteSet(set.id) }
                     } label: {
                         Image(systemName: "ellipsis").frame(width: 44, height: 32)
                     }
-                    .accessibilityLabel("Options for set \(set.setNumber)")
+                    .accessibilityLabel("Optionen für Satz \(set.setNumber)")
                 }
                 .accessibilityElement(children: .combine)
-                .accessibilityLabel("Set \(set.setNumber): \(display.set(set.asLoggedSet, exercise: exercise)), completed")
+                .accessibilityLabel("Satz \(set.setNumber): \(display.set(set.asLoggedSet, exercise: exercise)), erledigt")
             }
         }
     }
@@ -201,25 +201,25 @@ struct ExerciseLogView: View {
     private var secondaryActions: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                Button("Add set", systemImage: "plus") { workout.addPlannedSet() }
-                Button("Remove set", systemImage: "minus") {
+                Button("Satz dazu", systemImage: "plus") { workout.addPlannedSet() }
+                Button("Satz weg", systemImage: "minus") {
                     if done.count >= entry.plannedSets { workout.removeLastSet() } else { workout.removePlannedSet() }
                 }
                 .disabled(done.isEmpty && entry.plannedSets <= 1)
-                Button("History", systemImage: "clock") { isShowingHistory = true }
+                Button("Verlauf", systemImage: "clock") { isShowingHistory = true }
             }
             .buttonStyle(.secondary)
 
-            Button("Remove exercise from workout", role: .destructive) { isConfirmingRemove = true }
+            Button("Übung aus dem Training entfernen", role: .destructive) { isConfirmingRemove = true }
                 .font(.footnote)
-                .confirmationDialog("Remove \(exercise.name)?", isPresented: $isConfirmingRemove, titleVisibility: .visible) {
-                    Button("Remove", role: .destructive) { workout.removeEntry(entry.id) }
+                .confirmationDialog("\(exercise.title) entfernen?", isPresented: $isConfirmingRemove, titleVisibility: .visible) {
+                    Button("Entfernen", role: .destructive) { workout.removeEntry(entry.id) }
                 } message: {
-                    Text(done.isEmpty ? "No sets were logged." : "\(done.count) logged sets will be removed from this workout.")
+                    Text(done.isEmpty ? "Es wurden keine Sätze eingetragen." : "\(done.count) eingetragene Sätze werden aus diesem Training entfernt.")
                 }
 
             if !exercise.instructions.isEmpty {
-                DisclosureGroup("How to") {
+                DisclosureGroup("So geht's") {
                     Text(exercise.instructions).font(.subheadline).foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -232,15 +232,15 @@ struct ExerciseLogView: View {
 
     private var weightLabel: String {
         switch exercise.loadType {
-        case .perHand: "\(display.unit.symbol) / hand"
+        case .perHand: "\(display.unit.symbol) / Hand"
         case .bodyweight: "+\(display.unit.symbol)"
-        case .assistance: "\(display.unit.symbol) assist"
+        case .assistance: "\(display.unit.symbol) Hilfe"
         case .total: display.unit.symbol
         }
     }
 
     private var draftDescription: String {
-        exercise.usesWeight ? "\(display.load(draft.weight, exercise: exercise)) for \(draft.reps)" : "\(draft.reps)"
+        exercise.usesWeight ? "\(display.load(draft.weight, exercise: exercise)) für \(draft.reps)" : "\(draft.reps)"
     }
 
     private func valueStepper(label: String, field: EditableNumber, minus: @escaping () -> Void,
@@ -250,12 +250,12 @@ struct ExerciseLogView: View {
                 Button(action: minus) {
                     Image(systemName: "minus").frame(width: 44, height: 44)
                 }
-                .accessibilityLabel("Decrease \(label) by \(stepLabel)")
+                .accessibilityLabel("\(label) um \(stepLabel) verringern")
                 field.frame(maxWidth: .infinity)
                 Button(action: plus) {
                     Image(systemName: "plus").frame(width: 44, height: 44)
                 }
-                .accessibilityLabel("Increase \(label) by \(stepLabel)")
+                .accessibilityLabel("\(label) um \(stepLabel) erhöhen")
             }
             .buttonStyle(.plain)
             .foregroundStyle(Theme.accent)
@@ -314,12 +314,12 @@ struct RestTimerLabel: View {
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
-            Label("Rest \(DateText.clock(context.date.timeIntervalSince(since)))", systemImage: "timer")
+            Label("Pause \(DateText.clock(context.date.timeIntervalSince(since)))", systemImage: "timer")
                 .font(.footnote.monospacedDigit())
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity)
         }
-        .accessibilityLabel("Time since last set")
+        .accessibilityLabel("Zeit seit dem letzten Satz")
     }
 }
 
@@ -330,20 +330,42 @@ struct ConversionBanner: View {
     @Environment(WorkoutService.self) private var workout
 
     var body: some View {
-        if case .conversion(let sourceId, let sourceSet, let factor) = suggestion.basis,
-           let source = workout.catalog.exercise(id: sourceId), let weight = suggestion.weight {
-            let display = workout.weightDisplay
+        let display = workout.weightDisplay
+        if let text = explanation(display: display) {
             VStack(alignment: .leading, spacing: 6) {
-                Label("Suggested start: \(display.load(weight, exercise: exercise))", systemImage: "wand.and.stars")
+                Label(headline(display: display), systemImage: "wand.and.stars")
                     .font(.subheadline.weight(.semibold))
-                Text("Estimated from \(source.name) \(display.set(sourceSet, exercise: source)) (≈ ×\(factor.value.formatted(.number.precision(.fractionLength(2))))). It's a starting point – tap the weight to change it.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                Text(text).font(.footnote).foregroundStyle(.secondary)
             }
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Theme.accent.opacity(0.1), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .accessibilityElement(children: .combine)
+        }
+    }
+
+    private func headline(display: WeightDisplay) -> String {
+        if let weight = suggestion.weight, weight > 0 {
+            return "Vorgeschlagener Start: \(display.load(weight, exercise: exercise))"
+        }
+        return "Vorgeschlagen: \(suggestion.reps ?? exercise.targetReps)\(exercise.unitType == .duration ? " s" : " Wdh.")"
+    }
+
+    private func explanation(display: WeightDisplay) -> String? {
+        switch suggestion.basis {
+        case .conversion(let sourceId, let sourceSet, let factor):
+            guard let source = workout.catalog.exercise(id: sourceId) else { return nil }
+            let factorText = factor.value.formatted(.number.precision(.fractionLength(2)))
+            return "Geschätzt aus \(source.title) \(display.set(sourceSet, exercise: source)) (≈ ×\(factorText)). Ein Startpunkt – tippe aufs Gewicht, um es zu ändern."
+        case .strengthProfile(let oneRepMax, let source):
+            guard let oneRepMax else {
+                return "Aus deiner Ausdauer abgeleitet. Ein Startpunkt – passe die Wiederholungen an."
+            }
+            let reference = ExerciseLibrary.exercises.first { $0.conversionGroup == exercise.conversionGroup && $0.relativeLoad == 1.0 }
+            let level = display.withUnit(WorkoutMath.roundNearest(oneRepMax, step: 0.5))
+            return "Noch kein Verlauf für diese Übung – geschätzt aus deinem Kraftprofil (\(reference?.title ?? "Referenz")-Niveau ≈ \(level), \(source.displayName)). Tippe aufs Gewicht, um es zu ändern."
+        case .ownHistory, .none:
+            return nil
         }
     }
 }
@@ -359,7 +381,7 @@ struct LastPerformanceCard: View {
         Card {
             if let last = workout.lastPerformance(for: exercise.id) {
                 HStack {
-                    SectionLabel("Last time")
+                    SectionLabel("Letztes Mal")
                     Spacer()
                     Text(DateText.day(last.date)).font(.subheadline).foregroundStyle(.secondary)
                 }
@@ -367,13 +389,13 @@ struct LastPerformanceCard: View {
                 HStack(spacing: 16) {
                     if let best = workout.bestRecentSet(for: exercise.id) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Best recent").font(.caption).foregroundStyle(.secondary)
+                            Text("Bester Satz zuletzt").font(.caption).foregroundStyle(.secondary)
                             Text(display.set(best, exercise: exercise)).font(.subheadline.weight(.semibold)).monospacedDigit()
                         }
                     }
                     if let suggestion = workout.progression(for: exercise) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Suggestion").font(.caption).foregroundStyle(.secondary)
+                            Text("Vorschlag").font(.caption).foregroundStyle(.secondary)
                             Text(suggestion.text(unit: display.unit, exercise: exercise))
                                 .font(.subheadline.weight(.semibold)).monospacedDigit()
                                 .foregroundStyle(Theme.accent)
@@ -382,9 +404,9 @@ struct LastPerformanceCard: View {
                 }
                 .accessibilityElement(children: .combine)
             } else {
-                SectionLabel("Last time")
-                Text("No previous performance yet.").font(.headline)
-                Text("We'll remember this one for next time.").font(.subheadline).foregroundStyle(.secondary)
+                SectionLabel("Letztes Mal")
+                Text("Noch keine frühere Leistung.").font(.headline)
+                Text("Wir merken uns diese Übung fürs nächste Mal.").font(.subheadline).foregroundStyle(.secondary)
             }
         }
     }
@@ -408,7 +430,7 @@ struct FlowSets: View {
                     .padding(.horizontal, 10).padding(.vertical, 6)
                     .background(isHighlighted ? Theme.accent.opacity(0.15) : Color(.tertiarySystemFill),
                                 in: RoundedRectangle(cornerRadius: 10))
-                    .accessibilityLabel("Set \(set.setNumber): \(display.set(set, exercise: exercise))")
+                    .accessibilityLabel("Satz \(set.setNumber): \(display.set(set, exercise: exercise))")
             }
         }
     }

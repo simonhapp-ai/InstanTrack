@@ -1,48 +1,32 @@
 import SwiftUI
 import InstanTrackKit
 
-struct HistoryView: View {
+/// List of finished workouts (Fortschritt → Verlauf).
+struct WorkoutHistoryList: View {
     @Environment(SessionServices.self) private var session
-    @Environment(WorkoutService.self) private var workout
 
     var body: some View {
-        let _ = session.store.revision
         let workouts = session.workoutRepository.completedWorkouts()
-        let trained = WorkoutInsights.trainedExercises(history: workout.history, catalog: workout.catalog)
-
-        NavigationStack {
-            List {
-                if workouts.isEmpty {
-                    EmptyHint(symbol: "clock", title: "No history yet",
-                              message: "Finished workouts show up here automatically.")
-                        .listRowBackground(Color.clear)
-                } else {
-                    Section("Exercises") {
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 8) {
-                                ForEach(trained.prefix(12)) { exercise in
-                                    NavigationLink(value: exercise) {
-                                        Text(exercise.name).font(.subheadline)
-                                            .padding(.horizontal, 12).frame(minHeight: 36)
-                                            .background(Color(.tertiarySystemFill), in: Capsule())
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-                            }
-                        }
-                        .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
-                    }
-                    Section("Workouts") {
-                        ForEach(workouts) { item in
-                            NavigationLink(value: item) { WorkoutRow(workoutSession: item) }
-                        }
-                    }
-                }
+        VStack(spacing: 0) {
+            if workouts.isEmpty {
+                EmptyHint(symbol: "clock", title: "Noch kein Verlauf",
+                          message: "Abgeschlossene Trainings erscheinen hier automatisch.")
             }
-            .navigationTitle("History")
-            .navigationDestination(for: WorkoutSession.self) { WorkoutDetailView(workoutSession: $0) }
-            .navigationDestination(for: ExerciseDefinition.self) { ExerciseHistoryView(exercise: $0) }
+            ForEach(workouts) { item in
+                NavigationLink(value: item) {
+                    HStack {
+                        WorkoutRow(workoutSession: item)
+                        Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
+                    }
+                    .padding(.vertical, 10)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                Divider()
+            }
         }
+        .padding(.horizontal, 14)
+        .background(Theme.cardBackground, in: RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
     }
 }
 
@@ -59,9 +43,9 @@ struct WorkoutRow: View {
                 Spacer()
                 Text(DateText.dayWithWeekday(workoutSession.startedAt)).font(.subheadline).foregroundStyle(.secondary)
             }
-            Text(items.compactMap { workout.catalog.exercise(id: $0.entry.resolvedExerciseId)?.name }.joined(separator: " · "))
+            Text(items.compactMap { workout.catalog.exercise(id: $0.entry.resolvedExerciseId)?.title }.joined(separator: " · "))
                 .font(.caption).foregroundStyle(.secondary).lineLimit(2)
-            Text("\(DateText.duration(workoutSession.elapsed())) · \(items.reduce(0) { $0 + $1.sets.count }) sets")
+            Text("\(DateText.duration(workoutSession.elapsed())) · \(items.reduce(0) { $0 + $1.sets.count }) Sätze\(workoutSession.notes == "Nachgetragen" ? " · nachgetragen" : "")")
                 .font(.caption).foregroundStyle(.secondary)
         }
         .accessibilityElement(children: .combine)
@@ -81,8 +65,8 @@ struct WorkoutDetailView: View {
         List {
             Section {
                 HStack {
-                    StatTile(value: DateText.duration(summary.duration), label: "Duration")
-                    StatTile(value: "\(summary.setCount)", label: "Sets")
+                    StatTile(value: DateText.duration(summary.duration), label: "Dauer")
+                    StatTile(value: "\(summary.setCount)", label: "Sätze")
                     StatTile(value: "\(Int(display.unit.fromKilograms(summary.volume)).formatted())", label: "Volume \(display.unit.symbol)")
                 }
             }
@@ -91,19 +75,19 @@ struct WorkoutDetailView: View {
                     Section {
                         ForEach(item.sets) { set in
                             HStack {
-                                Text("Set \(set.setNumber)").foregroundStyle(.secondary)
+                                Text("Satz \(set.setNumber)").foregroundStyle(.secondary)
                                 Spacer()
                                 Text(display.set(set.asLoggedSet, exercise: exercise)).monospacedDigit()
                             }
                         }
                         if item.entry.conversionUsed, let source = item.entry.sourceExerciseId.flatMap(workout.catalog.exercise(id:)) {
-                            Text("Switched from \(source.name) – start weight was estimated.")
+                            Text("Gewechselt von \(source.title) – Startgewicht war geschätzt.")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
-                        NavigationLink("\(exercise.name) history") { ExerciseHistoryView(exercise: exercise) }
+                        NavigationLink("Verlauf \(exercise.title)") { ExerciseHistoryView(exercise: exercise) }
                             .font(.subheadline)
                     } header: {
-                        Text(exercise.name)
+                        Text(exercise.title)
                     }
                 }
             }
@@ -125,20 +109,20 @@ struct ExerciseHistoryView: View {
         let bests = HistoryEngine.personalBests(for: exercise.id, in: history)
         List {
             if history.isEmpty {
-                EmptyHint(symbol: "clock", title: "No history yet", message: "We'll remember this one for next time.")
+                EmptyHint(symbol: "clock", title: "Noch kein Verlauf", message: "Wir merken uns diese Übung fürs nächste Mal.")
                     .listRowBackground(Color.clear)
             } else {
                 Section {
                     HStack {
-                        StatTile(value: "\(history.count)", label: "Workouts")
-                        StatTile(value: history.first?.topSet.map { display.set($0, exercise: exercise) } ?? "–", label: "Last")
+                        StatTile(value: "\(history.count)", label: "Trainings")
+                        StatTile(value: history.first?.topSet.map { display.set($0, exercise: exercise) } ?? "–", label: "Zuletzt")
                     }
                     HStack {
-                        StatTile(value: bests.heaviestSet.map { display.set($0, exercise: exercise) } ?? "–", label: "Heaviest")
-                        StatTile(value: bests.estimatedOneRepMax.map { display.withUnit($0) } ?? "–", label: "Est. 1RM")
+                        StatTile(value: bests.heaviestSet.map { display.set($0, exercise: exercise) } ?? "–", label: "Schwerster Satz")
+                        StatTile(value: bests.estimatedOneRepMax.map { display.withUnit($0) } ?? "–", label: "Gesch. 1RM")
                     }
                 } footer: {
-                    Text("Estimated 1RM uses the Epley formula and is only an estimate.")
+                    Text("Das 1RM wird mit der Epley-Formel geschätzt – nur eine Schätzung.")
                 }
                 ForEach(history) { performance in
                     Section(DateText.dayWithWeekday(performance.date)) {
@@ -148,7 +132,7 @@ struct ExerciseHistoryView: View {
                 }
             }
         }
-        .navigationTitle(exercise.name)
+        .navigationTitle(exercise.title)
         .navigationBarTitleDisplayMode(.inline)
     }
 }

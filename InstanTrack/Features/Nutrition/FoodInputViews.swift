@@ -72,51 +72,51 @@ struct FoodAmountView: View {
 
     var body: some View {
         Form {
-            Section("Product") {
+            Section("Produkt") {
                 TextField("Name", text: $name)
-                TextField("Brand (optional)", text: $brand)
+                TextField("Marke (optional)", text: $brand)
                 if let barcode { LabeledContent("Barcode", value: barcode) }
             }
             Section {
                 HStack {
-                    TextField("Amount", text: $amount).keyboardType(.decimalPad)
+                    TextField("Menge", text: $amount).keyboardType(.decimalPad)
                         .font(.title2.weight(.semibold)).monospacedDigit()
                     Text("g").foregroundStyle(.secondary)
                 }
                 if let servingGrams = servingSize.flatMap(FoodProduct.parseGrams) {
-                    Button("1 serving (\(servingGrams.formatted()) g)") { amount = Self.text(servingGrams) }
+                    Button("1 Portion (\(servingGrams.formatted()) g)") { amount = Self.text(servingGrams) }
                 }
             } header: {
-                Text("Amount")
+                Text("Menge")
             }
             Section {
-                nutrientField("Calories", text: $calories, unit: "kcal")
-                nutrientField("Protein", text: $protein, unit: "g")
-                nutrientField("Carbs", text: $carbs, unit: "g")
-                nutrientField("Fat", text: $fat, unit: "g")
+                nutrientField("Kalorien", text: $calories, unit: "kcal")
+                nutrientField("Eiweiß", text: $protein, unit: "g")
+                nutrientField("Kohlenhydrate", text: $carbs, unit: "g")
+                nutrientField("Fett", text: $fat, unit: "g")
             } header: {
-                Text("Per 100 g")
+                Text("Pro 100 g")
             } footer: {
-                Text(per100g.isComplete ? "Values can be edited." : "Missing values stay unknown – enter them if you know them.")
+                Text(per100g.isComplete ? "Werte lassen sich bearbeiten." : "Fehlende Werte bleiben unbekannt – trag sie ein, wenn du sie kennst.")
             }
             if let amountValue {
                 let values = NutritionCalculator.values(per100g: per100g, amount: amountValue)
-                Section("You're adding") {
-                    LabeledContent("Calories", value: values.calories.map { "\($0.roundedText) kcal" } ?? "unknown")
-                    LabeledContent("Protein", value: values.protein.map { "\($0.formatted()) g" } ?? "unknown")
-                    LabeledContent("Carbs", value: values.carbs.map { "\($0.formatted()) g" } ?? "unknown")
-                    LabeledContent("Fat", value: values.fat.map { "\($0.formatted()) g" } ?? "unknown")
+                Section("Du fügst hinzu") {
+                    LabeledContent("Kalorien", value: values.calories.map { "\($0.roundedText) kcal" } ?? "unbekannt")
+                    LabeledContent("Eiweiß", value: values.protein.map { "\($0.formatted()) g" } ?? "unbekannt")
+                    LabeledContent("Kohlenhydrate", value: values.carbs.map { "\($0.formatted()) g" } ?? "unbekannt")
+                    LabeledContent("Fett", value: values.fat.map { "\($0.formatted()) g" } ?? "unbekannt")
                 }
             }
             Section {
-                Button("Add") { save() }
+                Button("Hinzufügen") { save() }
                     .buttonStyle(.primary)
                     .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || amountValue == nil)
                     .listRowInsets(EdgeInsets())
                     .listRowBackground(Color.clear)
             }
         }
-        .navigationTitle("Add food")
+        .navigationTitle("Essen hinzufügen")
         .navigationBarTitleDisplayMode(.inline)
     }
 
@@ -124,7 +124,7 @@ struct FoodAmountView: View {
         HStack {
             Text(label)
             Spacer()
-            TextField("unknown", text: text)
+            TextField("unbekannt", text: text)
                 .keyboardType(.decimalPad)
                 .multilineTextAlignment(.trailing)
                 .frame(maxWidth: 110)
@@ -179,39 +179,39 @@ struct BarcodeLookupView: View {
                 .frame(maxWidth: .infinity)
                 .frame(height: 280)
                 .clipShape(RoundedRectangle(cornerRadius: Theme.corner))
-                .accessibilityLabel("Camera barcode scanner")
+                .accessibilityLabel("Barcode-Scanner")
             } else {
                 Card {
-                    Label("Scanning isn't available on this device.", systemImage: "camera.metering.unknown")
-                    Text("Type the barcode number instead.").font(.footnote).foregroundStyle(.secondary)
+                    Label("Scannen ist auf diesem Gerät nicht verfügbar.", systemImage: "camera.metering.unknown")
+                    Text("Tipp stattdessen die Barcode-Nummer ein.").font(.footnote).foregroundStyle(.secondary)
                 }
             }
 
             HStack {
-                TextField("Barcode number", text: $manualCode)
+                TextField("Barcode-Nummer", text: $manualCode)
                     .keyboardType(.numberPad)
                     .padding(12)
                     .background(Theme.cardBackground, in: RoundedRectangle(cornerRadius: 12))
-                Button("Look up") { Task { await lookup(manualCode) } }
+                Button("Suchen") { Task { await lookup(manualCode) } }
                     .buttonStyle(.secondary)
                     .disabled(manualCode.count < 8 || isLoading)
             }
 
-            if isLoading { ProgressView("Looking up…") }
+            if isLoading { ProgressView("Suche …") }
 
             if let error {
                 Card {
                     Text(error.localizedDescription).font(.headline)
-                    Button("Enter manually") { onResult(.manual(barcode: lastCode)) }
+                    Button("Manuell eintragen") { onResult(.manual(barcode: lastCode)) }
                         .buttonStyle(.primary)
                 }
             }
             Spacer()
-            Text("Product data from Open Food Facts (ODbL).").font(.caption2).foregroundStyle(.secondary)
+            Text("Produktdaten von Open Food Facts (ODbL).").font(.caption2).foregroundStyle(.secondary)
         }
         .padding()
         .background(Theme.background)
-        .navigationTitle("Scan barcode")
+        .navigationTitle("Barcode scannen")
         .navigationBarTitleDisplayMode(.inline)
     }
 
@@ -252,7 +252,7 @@ struct FoodSearchView: View {
         List {
             let local = query.count >= 2 ? session.nutrition.products(matching: query) : []
             if !local.isEmpty {
-                Section("Your foods") {
+                Section("Deine Lebensmittel") {
                     ForEach(local) { product in
                         Button(product.name) { onResult(.product(product)) }
                     }
@@ -275,12 +275,12 @@ struct FoodSearchView: View {
                 if let message { Text(message).foregroundStyle(.secondary) }
             }
             Section {
-                Button("Enter manually") { onResult(.manual(barcode: nil)) }
+                Button("Manuell eintragen") { onResult(.manual(barcode: nil)) }
             }
         }
-        .searchable(text: $query, prompt: "e.g. Skyr")
+        .searchable(text: $query, prompt: "z. B. Skyr")
         .onSubmit(of: .search) { Task { await search() } }
-        .navigationTitle("Search food")
+        .navigationTitle("Lebensmittel suchen")
         .navigationBarTitleDisplayMode(.inline)
     }
 
@@ -290,10 +290,10 @@ struct FoodSearchView: View {
         defer { isLoading = false }
         do {
             results = try await session.foodLookup.search(query)
-            if results.isEmpty { message = "Couldn't find the product." }
+            if results.isEmpty { message = "Produkt nicht gefunden." }
         } catch {
             results = []
-            message = (error as? LocalizedError)?.errorDescription ?? "Search isn't available right now."
+            message = (error as? LocalizedError)?.errorDescription ?? "Die Suche ist gerade nicht verfügbar."
         }
     }
 }
@@ -309,16 +309,16 @@ struct QuickAddView: View {
 
     var body: some View {
         Form {
-            TextField("What was it? (optional)", text: $name)
+            TextField("Was war es? (optional)", text: $name)
             Section {
-                field("Calories", $calories, "kcal")
-                field("Protein", $protein, "g")
-                field("Carbs", $carbs, "g")
-                field("Fat", $fat, "g")
+                field("Kalorien", $calories, "kcal")
+                field("Eiweiß", $protein, "g")
+                field("Kohlenhydrate", $carbs, "g")
+                field("Fett", $fat, "g")
             } footer: {
-                Text("Leave a value empty if you don't know it.")
+                Text("Lass einen Wert leer, wenn du ihn nicht kennst.")
             }
-            Button("Add") {
+            Button("Hinzufügen") {
                 session.nutrition.addQuickEntry(
                     name: name,
                     values: NutritionValues(calories: FoodAmountView.number(calories), protein: FoodAmountView.number(protein),
@@ -330,7 +330,7 @@ struct QuickAddView: View {
             }
             .disabled(FoodAmountView.number(calories) == nil && FoodAmountView.number(protein) == nil)
         }
-        .navigationTitle("Quick add")
+        .navigationTitle("Schnell hinzufügen")
         .navigationBarTitleDisplayMode(.inline)
     }
 

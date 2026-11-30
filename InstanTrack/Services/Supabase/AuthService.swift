@@ -4,7 +4,10 @@ import Supabase
 struct AuthUser: Equatable, Sendable {
     var id: UUID
     var email: String?
-    var isDemo: Bool
+    /// Account lives only on this device (no cloud sync).
+    var isLocalOnly: Bool
+    /// The demo account with sample history.
+    var hasSampleData: Bool = false
 }
 
 enum SignUpOutcome: Equatable, Sendable {
@@ -20,7 +23,7 @@ enum AuthError: LocalizedError, Equatable {
 
     var errorDescription: String? {
         switch self {
-        case .notConfigured: "Accounts aren't set up in this build. You can use Demo mode."
+        case .notConfigured: "Konten sind in dieser Version nicht eingerichtet. Du kannst lokal starten."
         case .invalidInput(let message): message
         case .failed(let message): message
         }
@@ -37,8 +40,6 @@ protocol AuthService: AnyObject {
     func signOut() async
     /// Deletes the account server-side (cascades to all user rows).
     func deleteAccount() async throws
-    /// A fresh access token for the current user, if any.
-    func accessToken() async -> String?
 }
 
 /// E-mail + password auth via Supabase. Sessions are persisted in the Keychain by the SDK.
@@ -54,7 +55,7 @@ final class SupabaseAuthService: AuthService {
     func restoreSession() async -> AuthUser? {
         do {
             let session = try await client.auth.session
-            return AuthUser(id: session.user.id, email: session.user.email, isDemo: false)
+            return AuthUser(id: session.user.id, email: session.user.email, isLocalOnly: false)
         } catch {
             return nil
         }
@@ -64,7 +65,7 @@ final class SupabaseAuthService: AuthService {
         try Self.validate(email: email, password: password)
         do {
             let session = try await client.auth.signIn(email: email.trimmingCharacters(in: .whitespaces), password: password)
-            return AuthUser(id: session.user.id, email: session.user.email, isDemo: false)
+            return AuthUser(id: session.user.id, email: session.user.email, isLocalOnly: false)
         } catch {
             AppLog.auth.notice("Sign in failed")
             throw AuthError.failed(Self.friendlyMessage(for: error))
@@ -76,7 +77,7 @@ final class SupabaseAuthService: AuthService {
         do {
             let response = try await client.auth.signUp(email: email.trimmingCharacters(in: .whitespaces), password: password)
             if let session = response.session {
-                return .signedIn(AuthUser(id: session.user.id, email: session.user.email, isDemo: false))
+                return .signedIn(AuthUser(id: session.user.id, email: session.user.email, isLocalOnly: false))
             }
             return .confirmationRequired
         } catch {
@@ -98,21 +99,17 @@ final class SupabaseAuthService: AuthService {
             try await client.rpc("delete_my_account").execute()
             try? await client.auth.signOut(scope: .local)
         } catch {
-            throw AuthError.failed("Your account couldn't be deleted right now. Please try again when you're online.")
+            throw AuthError.failed("Dein Konto konnte gerade nicht gelöscht werden. Versuch es noch einmal, wenn du online bist.")
         }
-    }
-
-    func accessToken() async -> String? {
-        try? await client.auth.session.accessToken
     }
 
     static func validate(email: String, password: String) throws {
         let trimmed = email.trimmingCharacters(in: .whitespaces)
         guard trimmed.contains("@"), trimmed.contains("."), trimmed.count >= 5 else {
-            throw AuthError.invalidInput("Please enter a valid e-mail address.")
+            throw AuthError.invalidInput("Bitte gib eine gültige E-Mail-Adresse ein.")
         }
         guard password.count >= 8 else {
-            throw AuthError.invalidInput("Passwords need at least 8 characters.")
+            throw AuthError.invalidInput("Das Passwort braucht mindestens 8 Zeichen.")
         }
     }
 
@@ -120,26 +117,28 @@ final class SupabaseAuthService: AuthService {
     private static func friendlyMessage(for error: Error) -> String {
         let text = String(describing: error).lowercased()
         if text.contains("invalid login") || text.contains("invalid_credentials") {
-            return "E-mail or password is incorrect."
+            return "E-Mail oder Passwort ist falsch."
         }
         if text.contains("already registered") || text.contains("user_already_exists") {
-            return "An account with this e-mail already exists. Try signing in."
+            return "Mit dieser E-Mail gibt es schon ein Konto. Melde dich an."
         }
         if text.contains("email not confirmed") || text.contains("email_not_confirmed") {
-            return "Please confirm your e-mail first – check your inbox."
+            return "Bitte bestätige zuerst deine E-Mail – schau in dein Postfach."
         }
         if error is URLError || text.contains("offline") || text.contains("network") {
-            return "You're offline. Connect to the internet to sign in, or continue in Demo mode."
+            return "Du bist offline. Verbinde dich mit dem Internet oder starte lokal."
         }
-        return "Something went wrong. Please try again."
+        return "Etwas ist schiefgelaufen. Bitte versuch es noch einmal."
     }
 }
 
-/// Local-only demo account. Data never leaves the device.
+/// Accounts that live only on this device: the demo (with sample history) or a
+/// personal local profile (empty, for testing with your own values).
 @MainActor
-final class DemoAuthService: AuthService {
+final class LocalAuthService: AuthService {
     static let demoUserId = UUID(uuidString: "D3300000-0000-4000-8000-000000000001")!
-    private static let activeKey = "demo.session.active"
+    private static let kindKey = "local.session.kind"
+    private static let localIdKey = "local.session.userId"
     private let defaults: UserDefaults
 
     var isCloudAvailable: Bool { false }
@@ -148,27 +147,43 @@ final class DemoAuthService: AuthService {
         self.defaults = defaults
     }
 
-    var demoUser: AuthUser { AuthUser(id: Self.demoUserId, email: nil, isDemo: true) }
-
-    func restoreSession() async -> AuthUser? {
-        defaults.bool(forKey: Self.activeKey) ? demoUser : nil
+    private var localUserId: UUID {
+        if let stored = defaults.string(forKey: Self.localIdKey).flatMap(UUID.init(uuidString:)) { return stored }
+        let id = UUID()
+        defaults.set(id.uuidString, forKey: Self.localIdKey)
+        return id
     }
 
+    func restoreSession() async -> AuthUser? {
+        switch defaults.string(forKey: Self.kindKey) {
+        case "demo": demoUser
+        case "local": localUser
+        default: nil
+        }
+    }
+
+    var demoUser: AuthUser { AuthUser(id: Self.demoUserId, email: nil, isLocalOnly: true, hasSampleData: true) }
+    var localUser: AuthUser { AuthUser(id: localUserId, email: nil, isLocalOnly: true) }
+
     func startDemo() -> AuthUser {
-        defaults.set(true, forKey: Self.activeKey)
+        defaults.set("demo", forKey: Self.kindKey)
         return demoUser
+    }
+
+    func startLocal() -> AuthUser {
+        defaults.set("local", forKey: Self.kindKey)
+        return localUser
     }
 
     func signIn(email: String, password: String) async throws -> AuthUser { throw AuthError.notConfigured }
     func signUp(email: String, password: String) async throws -> SignUpOutcome { throw AuthError.notConfigured }
 
     func signOut() async {
-        defaults.set(false, forKey: Self.activeKey)
+        defaults.removeObject(forKey: Self.kindKey)
     }
 
     func deleteAccount() async throws {
-        defaults.set(false, forKey: Self.activeKey)
+        if defaults.string(forKey: Self.kindKey) == "local" { defaults.removeObject(forKey: Self.localIdKey) }
+        defaults.removeObject(forKey: Self.kindKey)
     }
-
-    func accessToken() async -> String? { nil }
 }

@@ -117,7 +117,22 @@ enum DemoDataSeeder {
                              values: NutritionCalculator.values(per100g: skyr.per100g, amount: 150),
                              consumedAt: day(1, hour: 16)), now: day(1, hour: 16))
 
-        store.save(UserProfile(id: uid, displayName: "Alex", units: .kg, goalPhase: .bulk,
-                               goalPhaseStartedAt: day(30), calorieTarget: 2600, proteinTarget: 170))
+        var profile = UserProfile(id: uid, displayName: "Alex", units: .kg, goalPhase: .bulk,
+                                  goalPhaseStartedAt: day(30), calorieTarget: 2600, proteinTarget: 170)
+        profile.sex = .male
+        profile.birthYear = 1994
+        profile.heightCm = 182
+        profile.experience = .oneToThreeYears
+        profile.goalEndDate = Calendar.current.date(byAdding: .weekOfYear, value: 8, to: now)
+        profile.endurance = EnduranceBenchmarks(fiveKSeconds: 26 * 60, maxPushUps: 32, maxPullUps: 7, plankSeconds: 90)
+        profile.onboardingCompletedAt = day(30)
+        store.save(profile)
+
+        // A gym plan Mo / Mi / Fr so Plan and Home have something to show.
+        let plan = PlanGenerator.generate(PlanRequest(
+            name: "Gym-Plan", location: .gym, equipment: TrainingLocation.gym.defaultEquipment, weekdays: [1, 3, 5],
+            sessionMinutes: 60, experience: .oneToThreeYears, goal: .bulk, subGoals: [.muscle, .coreStrength]
+        ), userId: uid, now: day(30))
+        store.save(plan)
     }
 }

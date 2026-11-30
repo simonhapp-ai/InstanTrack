@@ -564,7 +564,7 @@ final class WorkoutService {
         let pausedElapsed = session.pausedAt.map { _ in session.elapsed(at: clock()) } ?? 0
         guard let entry = currentEntry, let exercise = exercise(for: entry), let draft = drafts[entry.id] else {
             return WorkoutActivityState(
-                exerciseName: "\(session.focus.displayName) workout", setNumber: 0, plannedSets: 0,
+                exerciseName: "\(session.focus.displayName)-Training", setNumber: 0, plannedSets: 0,
                 lastPerformance: "", weightText: "", unitSymbol: unit.symbol, reps: 0, repsLabel: "",
                 timerStart: timerStart, isPaused: session.pausedAt != nil, pausedElapsed: pausedElapsed
             )
@@ -573,14 +573,14 @@ final class WorkoutService {
         let last = lastPerformance(for: exercise.id)?.topSet.map { weightDisplay.set($0, exercise: exercise) } ?? ""
         let showsWeight = exercise.usesWeight && !(exercise.loadType == .bodyweight && draft.weight == 0)
         return WorkoutActivityState(
-            exerciseName: exercise.name,
+            exerciseName: exercise.title,
             setNumber: done + 1,
             plannedSets: max(entry.plannedSets, done + 1),
             lastPerformance: last,
             weightText: showsWeight ? weightDisplay.text(draft.weight) : "",
             unitSymbol: unit.symbol,
             reps: draft.reps,
-            repsLabel: exercise.unitType == .duration ? "sec" : "reps",
+            repsLabel: exercise.unitType == .duration ? "s" : "Wdh.",
             timerStart: timerStart,
             isPaused: session.pausedAt != nil,
             pausedElapsed: pausedElapsed,

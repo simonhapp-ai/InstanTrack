@@ -17,6 +17,13 @@ training assistant, never like a database.
 5. **No invented data.** Unknown nutrition values stay `nil`/"unknown". Gemini never produces
    nutrition values or training data; its output is validated before use.
 6. **AI is optional.** Everything works without Gemini; deterministic rules decide the UI.
+7. **The app knows your general strength and endurance.** `StrengthProfileBuilder` (InstanTrackKit)
+   turns history, benchmarks and the experience level into a profile and applies it to every
+   exercise. Priority for starting weights: own history → conversion from today's set → strength
+   profile. Always show the source (aus deinem Training / aus deinen Angaben / geschätzt).
+8. **UI language is German.** Exercise names via `ExerciseDefinition.title` (German `display_name`),
+   never `.name` (stable English key) in views.
+9. **Apple Health: only steps and sleep** for now (asked in onboarding). Ask before adding types.
 
 ## Security
 
@@ -52,6 +59,14 @@ training assistant, never like a database.
 * Pure logic goes into `InstanTrackKit` with XCTest coverage.
 * UI: native SwiftUI, semantic colors, Dynamic Type, VoiceOver labels, ≥44 pt targets, spring
   animations only where they guide attention, respect Reduce Motion. No gamification.
+
+## Navigation (from the UI sketch)
+
+Tabs: Home · Plan · Verstehen · Fortschritt. Home toolbar: food + 7-day progress (left), profile
+(right). Settings live in the profile. The body map is a SceneKit placeholder whose muscle nodes are
+named after `MuscleGroup` raw values – keep that contract when swapping in a real model.
+
+Debug screenshots without tapping: launch with `-uiPreview home|plan|understand|progress|profile|week|workout|onboarding`.
 
 ## Verify after every change
 

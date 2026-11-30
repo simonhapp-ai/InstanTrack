@@ -5,7 +5,7 @@ import Supabase
 import InstanTrackKit
 
 enum AppTab: Hashable {
-    case home, history, progress, nutrition, settings
+    case home, plan, understand, progress
 }
 
 /// App-wide state: configuration, auth phase and simple routing.
@@ -20,22 +20,31 @@ final class AppModel {
 
     private(set) var phase: Phase = .launching
     private(set) var hasCompletedOnboarding: Bool
+    /// Shows the sign-in screen instead of the onboarding (returning users).
+    var wantsSignIn = false
     var selectedTab: AppTab = .home
     var isWorkoutPresented = false
     var isStartWorkoutPresented = false
+    var isProfilePresented = false
+    var isNutritionPresented = false
+    var isWeekProgressPresented = false
+    /// Re-running the onboarding for an existing account (from the profile).
+    var isOnboardingReplayPresented = false
 
     let configuration: AppConfiguration
     @ObservationIgnored let container: ModelContainer
     @ObservationIgnored let supabase: SupabaseClient?
     @ObservationIgnored private let cloudAuth: SupabaseAuthService?
-    @ObservationIgnored private let demoAuth: DemoAuthService
+    @ObservationIgnored private let localAuth: LocalAuthService
     @ObservationIgnored let analytics: ProductAnalytics
     @ObservationIgnored private let liveActivity: LiveActivityControlling
     @ObservationIgnored private let widgetPublisher: WidgetSnapshotPublishing
-    @ObservationIgnored private let health: HealthDataService
+    @ObservationIgnored let health: HealthDataService
     @ObservationIgnored private let foodLookup: FoodLookupService
     @ObservationIgnored private var launchTask: Task<Void, Never>?
     @ObservationIgnored private let defaults: UserDefaults
+
+    static let onboardingCompletedKey = "onboarding.completed.v2"
 
     init(
         configuration: AppConfiguration = .load(),
@@ -45,7 +54,7 @@ final class AppModel {
     ) {
         self.configuration = configuration
         self.defaults = defaults
-        self.hasCompletedOnboarding = defaults.bool(forKey: OnboardingPreferences.completedKey)
+        self.hasCompletedOnboarding = defaults.bool(forKey: Self.onboardingCompletedKey)
         if let container {
             self.container = container
         } else {
@@ -64,7 +73,7 @@ final class AppModel {
             self.supabase = nil
             self.cloudAuth = nil
         }
-        self.demoAuth = DemoAuthService(defaults: defaults)
+        self.localAuth = LocalAuthService(defaults: defaults)
         let analytics = LocalProductAnalytics()
         self.analytics = analytics
         self.liveActivity = LiveActivityController(analytics: analytics)
@@ -91,9 +100,16 @@ final class AppModel {
     // MARK: Auth
 
     func launch() async {
+        #if DEBUG
+        // Screenshot/QA helper: `-uiPreview home|plan|understand|progress|profile|week|workout|onboarding`.
+        if let screen = defaults.string(forKey: "uiPreview") {
+            applyPreview(screen)
+            return
+        }
+        #endif
         if let cloudAuth, let user = await cloudAuth.restoreSession() {
             activate(user)
-        } else if let user = await demoAuth.restoreSession() {
+        } else if let user = await localAuth.restoreSession() {
             activate(user)
         } else {
             phase = .signedOut
@@ -104,7 +120,7 @@ final class AppModel {
     func signIn(email: String, password: String) async throws {
         guard let cloudAuth else { throw AuthError.notConfigured }
         let user = try await cloudAuth.signIn(email: email, password: password)
-        await demoAuth.signOut()
+        await localAuth.signOut()
         activate(user)
     }
 
@@ -112,47 +128,27 @@ final class AppModel {
         guard let cloudAuth else { throw AuthError.notConfigured }
         let outcome = try await cloudAuth.signUp(email: email, password: password)
         if case .signedIn(let user) = outcome {
-            await demoAuth.signOut()
+            await localAuth.signOut()
             activate(user)
-            applyOnboardingPreferences()
         }
         return outcome
     }
 
+    /// Demo account with sample history.
     func startDemo() {
-        activate(demoAuth.startDemo())
-        applyOnboardingPreferences()
+        activate(localAuth.startDemo())
     }
 
-    // MARK: Onboarding
-
-    func completeOnboarding(_ preferences: OnboardingPreferences) {
-        preferences.save(to: defaults)
-        defaults.set(true, forKey: OnboardingPreferences.completedKey)
-        hasCompletedOnboarding = true
-    }
-
-    /// Applies the onboarding choices once to a freshly created profile (new account or demo).
-    private func applyOnboardingPreferences() {
-        guard let session, hasCompletedOnboarding else { return }
-        let key = "onboarding.applied.\(session.user.id)"
-        guard !defaults.bool(forKey: key) else { return }
-        let preferences = OnboardingPreferences.load(from: defaults)
-        session.updateProfile { profile in
-            profile.units = preferences.units
-            if profile.goalPhase != preferences.goal {
-                profile.goalPhase = preferences.goal
-                profile.goalPhaseStartedAt = .now
-            }
-        }
-        defaults.set(true, forKey: key)
+    /// Personal profile on this device only – no sample data, ideal for your own values.
+    func startLocal() {
+        activate(localAuth.startLocal())
     }
 
     func signOut() async {
         if let session {
             if session.workout.isActive { session.workout.discardWorkout() }
-            if session.user.isDemo {
-                await demoAuth.signOut()
+            if session.user.isLocalOnly {
+                await localAuth.signOut()
             } else {
                 await session.sync.syncNow()
                 await cloudAuth?.signOut()
@@ -160,24 +156,61 @@ final class AppModel {
         }
         widgetPublisher.publish(.inactive)
         liveActivity.end(finalState: nil)
-        isWorkoutPresented = false
-        selectedTab = .home
+        resetPresentation()
         phase = .signedOut
     }
 
     func deleteAccount() async throws {
         guard let session else { return }
-        if session.user.isDemo {
+        if session.user.isLocalOnly {
             session.store.eraseAllLocalData()
             UserDefaults.standard.removeObject(forKey: "\(DemoDataSeeder.seededKey).\(session.user.id)")
-            try await demoAuth.deleteAccount()
+            try await localAuth.deleteAccount()
         } else {
             try await cloudAuth?.deleteAccount()
             session.store.eraseAllLocalData()
         }
         widgetPublisher.publish(.inactive)
         liveActivity.end(finalState: nil)
+        resetPresentation()
         phase = .signedOut
+    }
+
+    private func resetPresentation() {
+        isWorkoutPresented = false
+        isProfilePresented = false
+        isNutritionPresented = false
+        isWeekProgressPresented = false
+        selectedTab = .home
+    }
+
+    // MARK: Onboarding
+
+    /// Stores the answers; they're applied as soon as an account is active.
+    func finishOnboarding(_ draft: OnboardingDraft) {
+        draft.save(to: defaults)
+        defaults.set(true, forKey: Self.onboardingCompletedKey)
+        hasCompletedOnboarding = true
+        applyPendingOnboarding()
+    }
+
+    /// Back from the sign-in screen to the onboarding.
+    func restartOnboarding() {
+        defaults.set(false, forKey: Self.onboardingCompletedKey)
+        hasCompletedOnboarding = false
+        wantsSignIn = false
+    }
+
+    /// Replay from the profile: applies the new answers to the current account.
+    func applyReplayedOnboarding(_ draft: OnboardingDraft) {
+        session?.applyOnboarding(draft)
+        isOnboardingReplayPresented = false
+    }
+
+    private func applyPendingOnboarding() {
+        guard let session, let draft = OnboardingDraft.load(from: defaults) else { return }
+        session.applyOnboarding(draft)
+        OnboardingDraft.clear(from: defaults)
     }
 
     private func activate(_ user: AuthUser) {
@@ -193,30 +226,80 @@ final class AppModel {
             foodLookup: foodLookup
         )
         phase = .signedIn(session)
+        if !hasCompletedOnboarding {
+            // Signed in without onboarding (returning user): don't force it again.
+            defaults.set(true, forKey: Self.onboardingCompletedKey)
+            hasCompletedOnboarding = true
+        }
+        applyPendingOnboarding()
         isWorkoutPresented = session.workout.isActive
         Task { await session.sync.syncNow() }
     }
+
+    #if DEBUG
+    private func applyPreview(_ screen: String) {
+        if screen == "onboarding" {
+            hasCompletedOnboarding = false
+            phase = .signedOut
+            return
+        }
+        activate(localAuth.startDemo())
+        // A workout left over from a `-uiPreview workout` run would cover every other screen.
+        if screen != "workout", let workout = session?.workout {
+            for _ in 0..<10 {
+                if !workout.isActive { workout.restoreActiveWorkout() }
+                guard workout.isActive else { break }
+                workout.discardWorkout()
+            }
+            isWorkoutPresented = false
+        }
+        switch screen {
+        case "plan": selectedTab = .plan
+        case "understand": selectedTab = .understand
+        case "progress": selectedTab = .progress
+        case "profile": isProfilePresented = true
+        case "week": isWeekProgressPresented = true
+        case "workout": startTodaysWorkout()
+        default: selectedTab = .home
+        }
+    }
+    #endif
 
     // MARK: Routing
 
     func handle(url: URL) {
         guard url.scheme == SharedConfiguration.urlScheme else { return }
         switch url.host {
-        case "workout":
+        case "workout", "start":
             if session?.workout.isActive == true {
                 isWorkoutPresented = true
             } else {
-                isStartWorkoutPresented = true
-            }
-        case "start":
-            if session?.workout.isActive == true {
-                isWorkoutPresented = true
-            } else {
-                isStartWorkoutPresented = true
+                startTodaysWorkout()
             }
         default:
             break
         }
+    }
+
+    /// "LOS": today's planned workout, otherwise the focus picker.
+    func startTodaysWorkout() {
+        guard let session else { return }
+        if session.workout.isActive {
+            isWorkoutPresented = true
+            return
+        }
+        if let plan = session.plans.currentPlan(), let day = plan.day(for: TrainingPlan.weekday(of: .now)) {
+            session.workout.startWorkout(planned: day.workout)
+            isWorkoutPresented = true
+        } else {
+            isStartWorkoutPresented = true
+        }
+    }
+
+    func start(_ workout: PlannedWorkout) {
+        guard let session else { return }
+        if !session.workout.isActive { session.workout.startWorkout(planned: workout) }
+        isWorkoutPresented = true
     }
 
     func handleQuickAction(_ action: WorkoutQuickAction) async {
@@ -224,7 +307,7 @@ final class AppModel {
         guard let session else { return }
         if !session.workout.isActive { session.workout.restoreActiveWorkout() }
         if action == .openWorkout {
-            if session.workout.isActive { isWorkoutPresented = true } else { isStartWorkoutPresented = true }
+            if session.workout.isActive { isWorkoutPresented = true } else { startTodaysWorkout() }
             return
         }
         session.workout.handle(action)

@@ -12,17 +12,22 @@ This is the first MVP draft. See [Known limitations](#known-limitations).
 
 ## What's in the MVP
 
+The UI is German and follows the hand-drawn layout: **Home · Plan · Verstehen · Fortschritt**,
+profile button top right, food tracking and 7-day progress top left.
+
 | Area | What works |
 |---|---|
-| Workout core | Focus picker (Push/Pull/Legs/Upper/Lower/Full Body/Muscle/Free), personalised exercise suggestions, **last performance + best recent + progression suggestion** on the exercise screen, one-tap set logging with auto-prepared next set, quick actions (Repeat, ±step, ±1 kg), quick text entry (`80 x 10`), rest timer, pause/resume, summary |
-| Switching & conversion | Alternatives per exercise, own history first, otherwise seeded conversion rules / conversion groups, always labelled as an estimate and editable, personal correction learning |
-| History & progress | Workout history, workout detail, exercise history (heaviest set and estimated 1RM kept separate), charts for body weight (+7-day average), top weight, volume, estimated 1RM |
-| Data | SwiftData local cache + outbox, Supabase Postgres with RLS, last-write-wins sync, offline-first |
-| Accounts | E-mail + password (Supabase Auth), persistent session, sign-out, account deletion, **Demo mode** without any backend |
-| System | Live Activity + Dynamic Island with quick actions (App Intents), home-screen widget, HealthKit (steps, active energy, body mass – read only), daily reminder |
-| Nutrition | Daily totals, recent foods, barcode scanner (VisionKit) → Open Food Facts, search, quick add, manual entry, AI text input with deterministic fallback. Unknown nutrients stay unknown |
-| AI | `gemini-parser` Supabase Edge Function (food parsing, exercise alternatives) with structured output and validation on server *and* client |
-| Onboarding | First-launch introduction (3 pages that show the core loop + unit/goal choice) |
+| **Strength & endurance profile** (core) | From a few benchmark lifts (or just the experience level) and your logged sets the app estimates your strength per movement family (bench, squat, hinge, rows, …) and applies it to **every** exercise – including ones you never did (e.g. bench 80×8 → incline dumbbell press ≈ 24 kg/hand × 10). Endurance from 5 km time / push-ups / pull-ups / plank (VO2max estimate, easy pace, rep targets). Sources are always shown (history / your input / estimated) |
+| Onboarding | Long first run: about you, goal + program length, experience, strength benchmarks with live profile, endurance, limitations, **first training plan** (location + equipment, days, duration, favourite exercises, sub-goals), summary, Apple Health (steps + sleep), bio age, account / local / demo |
+| Plan | Deterministic plan generator (split by days, equipment filter for gym/home, injuries, preferences, sub-goals). "Mein Trainingsplan": locations, week path Mo–So, big LOS button, days with target weights; plan workouts start with all exercises pre-filled |
+| Workout core | Last performance + best recent + progression on the exercise screen, one-tap logging, quick actions, quick text entry, rest timer, pause/resume, switching with honest estimates (own history → conversion → strength profile), summary |
+| Verstehen | Interactive 3D body (SceneKit primitives, placeholder for a real model): rotate, tap muscles, tinted by sets this week; focus card with key exercises + personal estimates; search with matching articles and a short Gemini answer; 10 starter articles |
+| Fortschritt | Multi-exercise charts (top weight / est. 1RM / volume), **manual history entry** for past training, body weight with 7-day average, workout history; 7-day sheet |
+| Profile | Current program (goal, until date), personal data, strength & endurance, bio-age calculator, settings, privacy, sign out, delete account |
+| Data | SwiftData local cache + outbox, Supabase Postgres with RLS, last-write-wins sync, offline-first; local profile without account |
+| System | Live Activity + Dynamic Island with quick actions (App Intents), home-screen widget, HealthKit **steps + sleep only** (read), daily reminder |
+| Nutrition | Daily totals, recent foods, barcode scanner → Open Food Facts, search, quick add, manual entry, AI text input with deterministic fallback |
+| AI | `gemini-parser` Edge Function: food parsing, exercise alternatives, short explanations – structured output, validated on server *and* client |
 
 ## Architecture
 
@@ -99,13 +104,23 @@ Migrations:
 |---|---|
 | `…01_core_schema.sql` | tables, indexes, sync trigger (server `synced_at` cursor + last-write-wins + conflict log) |
 | `…02_row_level_security.sql` | grants + RLS policies (SELECT/INSERT/UPDATE/DELETE, `auth.uid() = user_id`, parent ownership checks) |
-| `…03_exercise_library_seed.sql` | **generated** by `npm run gen:seed` from the app's JSON library |
+| `…03_exercise_library_seed.sql` | first library seed (generated) |
 | `…04_account_lifecycle.sql` | profile on sign-up, `delete_my_account()` |
 | `…05_service_role_grants.sql` | table grants for `service_role` (newer projects don't grant them by default) |
+| `…06_fitness_profile_and_plans.sql` | onboarding fields on `profiles`, `training_plans` (+ RLS) |
+| `…07_content_update.sql` | **generated**: German exercise names, equipment needs, 10 home exercises, `articles` |
 
 Tables: `profiles`, `exercises`, `custom_exercises`, `workout_sessions`, `workout_exercises`,
 `set_logs`, `food_products`, `food_entries`, `body_weight_entries`, `conversion_rules`,
-`user_conversion_preferences`, `sync_metadata`, `sync_conflicts`.
+`user_conversion_preferences`, `training_plans`, `articles`, `sync_metadata`, `sync_conflicts`.
+
+Content (exercise library, conversion rules, articles) lives in
+`Packages/InstanTrackKit/Sources/InstanTrackKit/Resources/*.json`. After editing, generate a **new**
+migration – applied migrations never change:
+
+```bash
+npm run gen:seed -- supabase/migrations/<yyyymmddhhmmss>_content_update.sql
+```
 
 ### 3. Gemini Edge Function
 
@@ -138,7 +153,7 @@ npx supabase functions deploy gemini-parser --use-api
 
 ### 4. Capabilities
 
-* **HealthKit** (read: steps, active energy, body mass). Asked in context from Settings, never at launch.
+* **HealthKit** – read **steps and sleep only** (more later). Asked in the onboarding (optional) or from Home/Settings.
 * **App Groups** (`group.com.simonhapp.instantrack`) for the widget snapshot.
 * **Live Activities** (`NSSupportsLiveActivities`).
 * Camera usage for barcode scanning.
@@ -190,19 +205,24 @@ temporary users – run it deliberately after schema or function changes.
 
 ## Known limitations
 
-* `GEMINI_API_KEY` is not set yet: `gemini-parser` answers `ai_unavailable` and the app falls back to
-  deterministic parsing until the secret is added (see "Gemini Edge Function").
+* Without `GEMINI_API_KEY` (or when Gemini is overloaded) `gemini-parser` answers `ai_unavailable` and
+  the app falls back to deterministic parsing – AI is always optional.
 * Sign in with Apple and magic links are not implemented yet (e-mail + password only).
 * Pull uses a `synced_at` cursor with `gt` – rows sharing the exact microsecond across a page
   boundary could be skipped (very unlikely; fine for the MVP).
 * Interactive Live Activity buttons may require unlocking, as documented by Apple.
+* The body map is built from SceneKit primitives as a placeholder. A real anatomy model (USDZ) can
+  replace it as long as muscle nodes keep the `MuscleGroup` names. SceneKit is soft-deprecated in
+  iOS 26 – a RealityKit version needs iOS 18+.
+* Strength standards and the bio-age calculator are rough population heuristics – always shown as estimates.
+* UI is German only (no localisation catalog yet); weights use the German decimal comma ("82,5").
 * Units: weights are stored in kg; pounds are display/input conversion only.
 * Food search uses the Open Food Facts full-text endpoint (rate-limited); results vary in quality.
 * The `gemini-parser` per-user rate limit is per function instance (best effort).
 
 ## Next steps
 
-1. Add `GEMINI_API_KEY`, then run the cloud acceptance flow on a device.
+1. Run the onboarding with real values and the cloud acceptance flow on a device.
 2. Sign in with Apple.
 3. Workout templates / repeat last workout in one tap.
 4. Conversion rules tuned with real usage data (`user_conversion_preferences`).

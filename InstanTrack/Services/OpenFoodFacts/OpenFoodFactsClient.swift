@@ -11,12 +11,12 @@ nonisolated enum FoodLookupError: LocalizedError, Equatable {
 
     var errorDescription: String? {
         switch self {
-        case .invalidBarcode: "That doesn't look like a valid barcode."
-        case .notFound: "Couldn't find the product."
-        case .rateLimited: "Too many lookups right now. Please wait a moment."
-        case .offline: "You're offline. You can enter the food manually."
-        case .timeout: "The food database didn't answer in time."
-        case .unavailable: "The food database isn't available right now."
+        case .invalidBarcode: "Das sieht nicht nach einem gültigen Barcode aus."
+        case .notFound: "Produkt nicht gefunden."
+        case .rateLimited: "Gerade zu viele Anfragen. Bitte kurz warten."
+        case .offline: "Du bist offline. Du kannst das Essen manuell eintragen."
+        case .timeout: "Die Lebensmitteldatenbank hat nicht rechtzeitig geantwortet."
+        case .unavailable: "Die Lebensmitteldatenbank ist gerade nicht erreichbar."
         }
     }
 }

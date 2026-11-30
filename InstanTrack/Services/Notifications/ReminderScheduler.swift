@@ -12,8 +12,8 @@ final class ReminderScheduler {
         let granted = (try? await center.requestAuthorization(options: [.alert, .sound])) ?? false
         guard granted else { return false }
         let content = UNMutableNotificationContent()
-        content.title = "Time to train"
-        content.body = "Your last session is ready – pick up where you left off."
+        content.title = "Zeit fürs Training"
+        content.body = "Dein letztes Training wartet – mach da weiter, wo du aufgehört hast."
         content.sound = .default
         var components = DateComponents()
         components.hour = hour

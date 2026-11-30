@@ -13,24 +13,24 @@ struct WorkoutSummaryView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Workout complete").font(.largeTitle.bold())
+                        Text("Training geschafft").font(.largeTitle.bold())
                         Text(summary.focus.displayName).font(.title3).foregroundStyle(.secondary)
                     }
                     Card {
                         HStack {
-                            StatTile(value: DateText.duration(summary.duration), label: "Duration")
-                            StatTile(value: "\(summary.exerciseCount)", label: "Exercises")
+                            StatTile(value: DateText.duration(summary.duration), label: "Dauer")
+                            StatTile(value: "\(summary.exerciseCount)", label: "Übungen")
                         }
                         HStack {
-                            StatTile(value: "\(summary.setCount)", label: "Sets")
-                            StatTile(value: "\(summary.totalReps)", label: "Reps")
+                            StatTile(value: "\(summary.setCount)", label: "Sätze")
+                            StatTile(value: "\(summary.totalReps)", label: "Wiederholungen")
                         }
                         StatTile(value: "\(Int(display.unit.fromKilograms(summary.volume)).formatted()) \(display.unit.symbol)",
-                                 label: "Volume (weight × reps)")
+                                 label: "Volumen (Gewicht × Wdh.)")
                     }
 
                     Card {
-                        SectionLabel("Progress")
+                        SectionLabel("Fortschritt")
                         ForEach(summary.lines) { line in
                             VStack(alignment: .leading, spacing: 4) {
                                 HStack {
@@ -41,14 +41,14 @@ struct WorkoutSummaryView: View {
                                             .font(.subheadline.weight(.semibold))
                                             .foregroundStyle(delta.isImprovement ? Theme.positive : .secondary)
                                     } else {
-                                        Text("First time").font(.subheadline).foregroundStyle(.secondary)
+                                        Text("Zum ersten Mal").font(.subheadline).foregroundStyle(.secondary)
                                     }
                                 }
                                 HStack {
-                                    Text("Top set \(line.topSet)").font(.subheadline).monospacedDigit()
+                                    Text("Bester Satz \(line.topSet)").font(.subheadline).monospacedDigit()
                                     Spacer()
                                     if let next = line.nextTime {
-                                        Text("Next: \(next)").font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
+                                        Text("Nächstes Mal: \(next)").font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
                                     }
                                 }
                             }
@@ -59,7 +59,7 @@ struct WorkoutSummaryView: View {
 
                     SyncStatusLabel(status: session.sync.status).frame(maxWidth: .infinity)
 
-                    Button("Done", action: onDone).buttonStyle(.primary)
+                    Button("Fertig", action: onDone).buttonStyle(.primary)
                 }
                 .padding()
             }

@@ -1,10 +1,10 @@
 import SwiftUI
 
+/// Sign-in for returning users (new users go through the onboarding).
 struct LoginView: View {
     @Environment(AppModel.self) private var model
     @State private var email = ""
     @State private var password = ""
-    @State private var isRegistering = false
     @State private var isBusy = false
     @State private var message: String?
     @FocusState private var focusedField: Field?
@@ -20,31 +20,60 @@ struct LoginView: View {
                         .foregroundStyle(Theme.accent)
                         .accessibilityHidden(true)
                     Text(model.configuration.appName).font(.largeTitle.bold())
-                    Text("You train. We remember everything.")
+                    Text("Du trainierst. Wir merken uns alles.")
                         .font(.title3)
                         .foregroundStyle(.secondary)
                 }
                 .padding(.top, 48)
 
                 if model.isCloudAvailable {
-                    credentialsForm
+                    VStack(spacing: 12) {
+                        TextField("E-Mail", text: $email)
+                            .textContentType(.emailAddress)
+                            .keyboardType(.emailAddress)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .focused($focusedField, equals: .email)
+                            .submitLabel(.next)
+                            .onSubmit { focusedField = .password }
+                            .padding()
+                            .background(Theme.cardBackground, in: RoundedRectangle(cornerRadius: 12))
+                        SecureField("Passwort", text: $password)
+                            .textContentType(.password)
+                            .focused($focusedField, equals: .password)
+                            .submitLabel(.go)
+                            .onSubmit(submit)
+                            .padding()
+                            .background(Theme.cardBackground, in: RoundedRectangle(cornerRadius: 12))
+                        if let message {
+                            Text(message).font(.footnote).foregroundStyle(.secondary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        Button(action: submit) {
+                            if isBusy { ProgressView().tint(.white) } else { Text("Anmelden") }
+                        }
+                        .buttonStyle(.primary)
+                        .disabled(isBusy || email.isEmpty || password.isEmpty)
+                    }
                 } else {
                     Card {
-                        Label("Accounts aren't configured in this build.", systemImage: "info.circle")
-                            .font(.subheadline)
-                        Text("Try the full app in Demo mode – everything stays on this device.")
-                            .font(.footnote).foregroundStyle(.secondary)
+                        Label("Konten sind in dieser Version nicht eingerichtet.", systemImage: "info.circle").font(.subheadline)
+                        Text("Starte lokal – alles bleibt auf diesem Gerät.").font(.footnote).foregroundStyle(.secondary)
                     }
                 }
 
-                Button {
-                    model.startDemo()
-                } label: {
-                    Label("Try the demo", systemImage: "play.circle")
-                        .frame(maxWidth: .infinity)
+                VStack(spacing: 12) {
+                    Button {
+                        model.wantsSignIn = false
+                        resetOnboarding()
+                    } label: {
+                        Label("Neu hier? Fragen beantworten", systemImage: "sparkles").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.secondary)
+                    Button("Ohne Konto starten") { model.startLocal() }.font(.subheadline)
+                    Button("Demo mit Beispieldaten") { model.startDemo() }.font(.subheadline).foregroundStyle(.secondary)
                 }
-                .buttonStyle(.secondary)
-                .accessibilityHint("Starts with sample training data stored only on this device")
+                .frame(maxWidth: .infinity)
             }
             .padding(24)
         }
@@ -52,52 +81,9 @@ struct LoginView: View {
         .scrollDismissesKeyboard(.interactively)
     }
 
-    private var credentialsForm: some View {
-        VStack(spacing: 12) {
-            TextField("E-mail", text: $email)
-                .textContentType(.emailAddress)
-                .keyboardType(.emailAddress)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .focused($focusedField, equals: .email)
-                .submitLabel(.next)
-                .onSubmit { focusedField = .password }
-                .padding()
-                .background(Theme.cardBackground, in: RoundedRectangle(cornerRadius: 12))
-
-            SecureField("Password", text: $password)
-                .textContentType(isRegistering ? .newPassword : .password)
-                .focused($focusedField, equals: .password)
-                .submitLabel(.go)
-                .onSubmit(submit)
-                .padding()
-                .background(Theme.cardBackground, in: RoundedRectangle(cornerRadius: 12))
-
-            if let message {
-                Text(message)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityLabel("Message: \(message)")
-            }
-
-            Button(action: submit) {
-                if isBusy {
-                    ProgressView().tint(.white)
-                } else {
-                    Text(isRegistering ? "Create account" : "Sign in")
-                }
-            }
-            .buttonStyle(.primary)
-            .disabled(isBusy || email.isEmpty || password.isEmpty)
-
-            Button(isRegistering ? "I already have an account" : "Create a new account") {
-                isRegistering.toggle()
-                message = nil
-            }
-            .font(.subheadline)
-            .padding(.top, 4)
-        }
+    private func resetOnboarding() {
+        UserDefaults.standard.set(false, forKey: AppModel.onboardingCompletedKey)
+        model.restartOnboarding()
     }
 
     private func submit() {
@@ -107,15 +93,7 @@ struct LoginView: View {
         Task {
             defer { isBusy = false }
             do {
-                if isRegistering {
-                    let outcome = try await model.signUp(email: email, password: password)
-                    if outcome == .confirmationRequired {
-                        message = "Check your inbox to confirm your e-mail, then sign in."
-                        isRegistering = false
-                    }
-                } else {
-                    try await model.signIn(email: email, password: password)
-                }
+                try await model.signIn(email: email, password: password)
                 password = ""
             } catch {
                 message = error.localizedDescription

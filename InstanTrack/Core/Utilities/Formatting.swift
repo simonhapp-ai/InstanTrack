@@ -16,12 +16,17 @@ struct WeightDisplay: Equatable {
     /// Weight per hand label for dumbbell exercises.
     func load(_ kg: Double, exercise: ExerciseDefinition) -> String {
         switch exercise.loadType {
-        case .perHand: "\(withUnit(kg)) / hand"
-        case .bodyweight where kg == 0: "Body weight"
+        case .perHand: "\(withUnit(kg)) / Hand"
+        case .bodyweight where kg == 0: "Körpergewicht"
         case .bodyweight: "+\(withUnit(kg))"
-        case .assistance: "\(withUnit(kg)) assist"
+        case .assistance: "\(withUnit(kg)) Unterstützung"
         case .total: withUnit(kg)
         }
+    }
+
+    /// 5 km time / pace like "25:00" or "6:06".
+    static func minutesSeconds(_ seconds: Int) -> String {
+        String(format: "%d:%02d", seconds / 60, seconds % 60)
     }
 
     func set(_ set: LoggedSet, exercise: ExerciseDefinition) -> String {
@@ -40,7 +45,7 @@ struct WeightDisplay: Equatable {
     func stepLabel(for exercise: ExerciseDefinition) -> String {
         switch unit {
         case .kg: SetFormatter.weight(exercise.incrementKg)
-        case .lb: exercise.incrementKg >= 2.5 ? "5" : "2.5"
+        case .lb: exercise.incrementKg >= 2.5 ? "5" : "2,5"
         }
     }
 
@@ -54,19 +59,25 @@ struct WeightDisplay: Equatable {
 }
 
 enum DateText {
+    static let locale = Locale(identifier: "de_DE")
+
     static func day(_ date: Date) -> String {
-        date.formatted(.dateTime.day().month(.abbreviated))
+        date.formatted(.dateTime.day().month(.abbreviated).locale(locale))
     }
 
     static func dayWithWeekday(_ date: Date) -> String {
-        date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
+        date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).locale(locale))
+    }
+
+    static func weekdayShort(_ date: Date) -> String {
+        date.formatted(.dateTime.weekday(.abbreviated).locale(locale))
     }
 
     static func relativeDay(_ date: Date, now: Date = .now, calendar: Calendar = .current) -> String {
-        if calendar.isDateInToday(date) { return "Today" }
-        if calendar.isDateInYesterday(date) { return "Yesterday" }
+        if calendar.isDateInToday(date) { return "Heute" }
+        if calendar.isDateInYesterday(date) { return "Gestern" }
         let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: date), to: calendar.startOfDay(for: now)).day ?? 0
-        if days < 7 { return date.formatted(.dateTime.weekday(.wide)) }
+        if days < 7 { return date.formatted(.dateTime.weekday(.wide).locale(locale)) }
         return day(date)
     }
 
@@ -86,9 +97,9 @@ enum DateText {
 
     static func greeting(now: Date = .now, calendar: Calendar = .current) -> String {
         switch calendar.component(.hour, from: now) {
-        case 5..<12: "Good morning"
-        case 12..<18: "Good afternoon"
-        default: "Good evening"
+        case 5..<11: "Guten Morgen"
+        case 11..<18: "Hallo"
+        default: "Guten Abend"
         }
     }
 }

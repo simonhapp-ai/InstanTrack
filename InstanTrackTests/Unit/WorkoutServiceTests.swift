@@ -19,16 +19,58 @@ final class WorkoutServiceTests: XCTestCase {
         XCTAssertEqual(entry.plannedSets, 3)
     }
 
-    func testNewExerciseHasEmptyStateAndRequiresWeight() throws {
+    func testNewExerciseGetsAnEstimateFromTheStrengthProfile() throws {
+        let env = try TestEnvironment()
+        let service = env.makeService()
+        service.profileInputs = {
+            StrengthProfileInputs(benchmarks: [StrengthBenchmark(exerciseId: Lib.bench.id, weight: 80, reps: 8)],
+                                  bodyWeight: 80, sex: .male, experience: .oneToThreeYears)
+        }
+        service.refreshStrengthProfile()
+        service.startWorkout(focus: .push)
+        let entry = try XCTUnwrap(service.addExercise(Lib.dbBench))
+
+        XCTAssertNil(service.lastPerformance(for: Lib.dbBench.id))
+        XCTAssertEqual(service.draft(for: entry.id), SetDraft(weight: 26, reps: 10, origin: .profile))
+        let suggestion = try XCTUnwrap(service.startingSuggestions[entry.id])
+        XCTAssertTrue(suggestion.isEstimate, "profile estimates are marked as estimates")
+        guard case .strengthProfile(_, let source) = suggestion.basis else { return XCTFail("expected profile basis") }
+        XCTAssertEqual(source, .benchmark)
+        service.setWeight(24)
+        XCTAssertEqual(service.draft(for: entry.id)?.weight, 24, "always editable")
+    }
+
+    func testWeightExercisesStillRequireAWeight() throws {
         let env = try TestEnvironment()
         let service = env.makeService()
         service.startWorkout(focus: .push)
         let entry = try XCTUnwrap(service.addExercise(Lib.bench))
-
-        XCTAssertNil(service.lastPerformance(for: Lib.bench.id))
+        service.setWeight(0)
         XCTAssertFalse(service.canComplete(entryId: entry.id), "A barbell set needs a weight")
         service.setWeight(60)
         XCTAssertTrue(service.canComplete(entryId: entry.id))
+    }
+
+    func testStartingFromPlanAddsAllExercisesWithPlannedSets() throws {
+        let env = try TestEnvironment()
+        env.seedWorkout(.push, daysAgo: 6, [(Lib.bench, [(80, 10), (80, 9), (75, 10)])])
+        let service = env.makeService()
+        let plan = PlanGenerator.generate(PlanRequest(location: .gym, equipment: TrainingLocation.gym.defaultEquipment,
+                                                      weekdays: [1, 3, 5], sessionMinutes: 45, experience: .oneToThreeYears,
+                                                      goal: .bulk), userId: env.userId)
+        let push = plan.days[0].workout
+
+        service.startWorkout(planned: push)
+
+        XCTAssertEqual(service.entries.map(\.resolvedExerciseId), push.exercises.map(\.exerciseId))
+        XCTAssertEqual(service.entries.map(\.plannedSets), push.exercises.map(\.sets))
+        XCTAssertEqual(service.currentEntryId, service.entries.first?.id)
+        XCTAssertEqual(service.plannedWorkout?.id, push.id)
+        // Bench has history → progression; the others start from the profile.
+        let bench = try XCTUnwrap(service.entries.first { $0.resolvedExerciseId == Lib.bench.id })
+        XCTAssertEqual(service.draft(for: bench.id)?.origin, .progression)
+        XCTAssertEqual(service.draft(for: bench.id)?.weight, 82.5)
+        XCTAssertTrue(service.entries.filter { $0.id != bench.id }.allSatisfy { service.draft(for: $0.id)?.origin == .profile })
     }
 
     func testCompleteSetIsLocalAndPreparesNextSet() throws {

@@ -43,8 +43,8 @@ struct WorkoutStatusWidget: Widget {
             WorkoutStatusWidgetView(entry: entry)
                 .containerBackground(.fill.tertiary, for: .widget)
         }
-        .configurationDisplayName("Workout")
-        .description("Start a workout or see your current set.")
+        .configurationDisplayName("Training")
+        .description("Training starten oder aktuellen Satz sehen.")
         .supportedFamilies([.systemSmall, .systemMedium])
     }
 }
@@ -61,7 +61,7 @@ struct WorkoutStatusWidgetView: View {
                 Text(state.setProgressText).font(.subheadline)
                 Spacer(minLength: 0)
                 if !state.lastPerformance.isEmpty {
-                    Text("Last \(state.lastPerformance)").font(.caption).foregroundStyle(.secondary)
+                    Text("Zuletzt \(state.lastPerformance)").font(.caption).foregroundStyle(.secondary)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -71,11 +71,11 @@ struct WorkoutStatusWidgetView: View {
             VStack(alignment: .leading, spacing: 8) {
                 Image(systemName: "figure.strengthtraining.traditional").font(.title2).foregroundStyle(.tint)
                 Spacer(minLength: 0)
-                Text("START\nWORKOUT").font(.headline.weight(.bold))
+                Text("TRAINING\nSTARTEN").font(.headline.weight(.bold))
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .widgetURL(SharedConfiguration.startWorkoutURL)
-            .accessibilityLabel("Start workout")
+            .accessibilityLabel("Training starten")
         }
     }
 }
@@ -106,10 +106,10 @@ struct WorkoutLiveActivityWidget: Widget {
                     VStack(spacing: 8) {
                         HStack {
                             if !state.lastPerformance.isEmpty {
-                                Text("Last \(state.lastPerformance)").foregroundStyle(.secondary)
+                                Text("Zuletzt \(state.lastPerformance)").foregroundStyle(.secondary)
                             }
                             Spacer()
-                            Text("Today \(state.todayText)").fontWeight(.semibold)
+                            Text("Heute \(state.todayText)").fontWeight(.semibold)
                         }
                         .font(.subheadline.monospacedDigit())
                         QuickActionRow(state: state)
@@ -147,7 +147,7 @@ struct LockScreenWorkoutView: View {
                     Spacer()
                     if !state.lastPerformance.isEmpty {
                         VStack(alignment: .trailing, spacing: 2) {
-                            Text("Last").font(.caption).foregroundStyle(.secondary)
+                            Text("Zuletzt").font(.caption).foregroundStyle(.secondary)
                             Text(state.lastPerformance).font(.headline).monospacedDigit()
                         }
                     }
@@ -155,7 +155,7 @@ struct LockScreenWorkoutView: View {
                 .accessibilityElement(children: .combine)
                 QuickActionRow(state: state)
             } else {
-                Text("Open the app to pick your first exercise.").font(.subheadline).foregroundStyle(.secondary)
+                Text("Öffne die App und wähle deine erste Übung.").font(.subheadline).foregroundStyle(.secondary)
             }
         }
         .foregroundStyle(.white)
@@ -170,24 +170,24 @@ struct QuickActionRow: View {
     var body: some View {
         HStack(spacing: 8) {
             Button(intent: CompleteSetIntent()) {
-                Label("Done", systemImage: "checkmark").frame(maxWidth: .infinity)
+                Label("Fertig", systemImage: "checkmark").frame(maxWidth: .infinity)
             }
             .tint(.orange)
-            .accessibilityLabel("Complete set \(state.setNumber)")
+            .accessibilityLabel("Satz \(state.setNumber) fertig")
             if !state.weightText.isEmpty {
                 Button(intent: IncreaseWeightIntent()) {
                     Text("+\(state.stepText)").frame(maxWidth: .infinity)
                 }
-                .accessibilityLabel("Add \(state.stepText) \(state.unitSymbol)")
+                .accessibilityLabel("Plus \(state.stepText) \(state.unitSymbol)")
             }
             Button(intent: RepeatSetIntent()) {
                 Image(systemName: "arrow.counterclockwise").frame(maxWidth: .infinity)
             }
-            .accessibilityLabel("Repeat last set")
+            .accessibilityLabel("Letzten Satz wiederholen")
             Button(intent: NextExerciseIntent()) {
                 Image(systemName: "forward.end").frame(maxWidth: .infinity)
             }
-            .accessibilityLabel("Next exercise")
+            .accessibilityLabel("Nächste Übung")
         }
         .buttonStyle(.bordered)
         .font(.subheadline.weight(.semibold))
@@ -199,7 +199,7 @@ struct WorkoutTimerText: View {
 
     var body: some View {
         if state.isPaused {
-            Text(Self.clock(state.pausedElapsed)).accessibilityLabel("Paused")
+            Text(Self.clock(state.pausedElapsed)).accessibilityLabel("Pausiert")
         } else {
             Text(timerInterval: state.timerStart...Date.distantFuture, countsDown: false)
                 .multilineTextAlignment(.trailing)

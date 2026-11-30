@@ -26,7 +26,7 @@ public struct WorkoutActivityState: Codable, Hashable, Sendable {
 
     public init(
         exerciseName: String, setNumber: Int, plannedSets: Int, lastPerformance: String,
-        weightText: String, unitSymbol: String, reps: Int, repsLabel: String = "reps",
+        weightText: String, unitSymbol: String, reps: Int, repsLabel: String = "Wdh.",
         timerStart: Date, isPaused: Bool = false, pausedElapsed: TimeInterval = 0,
         completedSets: Int = 0, stepText: String = "2.5"
     ) {
@@ -49,7 +49,7 @@ public struct WorkoutActivityState: Codable, Hashable, Sendable {
     public var todayText: String { weightText.isEmpty ? "\(reps) \(repsLabel)" : "\(weightText) × \(reps)" }
 
     public static let placeholder = WorkoutActivityState(
-        exerciseName: "Bench Press", setNumber: 2, plannedSets: 3, lastPerformance: "80 × 10",
+        exerciseName: "Bankdrücken", setNumber: 2, plannedSets: 3, lastPerformance: "80 × 10",
         weightText: "82.5", unitSymbol: "kg", reps: 10, timerStart: .now.addingTimeInterval(-1_260)
     )
 }

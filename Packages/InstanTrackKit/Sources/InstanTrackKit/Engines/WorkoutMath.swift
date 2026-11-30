@@ -44,7 +44,8 @@ public enum SetFormatter {
         var text = String(format: "%.2f", rounded)
         while text.hasSuffix("0") { text.removeLast() }
         if text.hasSuffix(".") { text.removeLast() }
-        return text
+        // The UI is German: decimal comma ("82,5"). All input parsers accept both.
+        return text.replacingOccurrences(of: ".", with: ",")
     }
 
     public static func set(_ set: LoggedSet, exercise: ExerciseDefinition? = nil, unit: WeightUnit = .kg) -> String {
