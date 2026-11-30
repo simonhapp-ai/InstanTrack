@@ -6,7 +6,8 @@
   "scripts": {
     "gen:seed": "node scripts/generate_seed_sql.mjs",
     "test:rls": "node --test supabase/tests/rls/rls.test.mjs",
-    "test:functions": "node --test supabase/functions/gemini-parser/validate.test.ts"
+    "test:functions": "node --test supabase/functions/gemini-parser/validate.test.ts",
+    "test:remote": "node --test --test-concurrency=1 supabase/tests/remote/remote-smoke.test.mjs"
   },
   "dependencies": {
     "@supabase/server": "^1.9.2"

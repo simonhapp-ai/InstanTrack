@@ -85,7 +85,7 @@ public struct FoodProduct: Codable, Hashable, Sendable, Identifiable {
         return Double(match.1.replacingOccurrences(of: ",", with: "."))
     }
 
-    enum CodingKeys: String, CodingKey {
+    enum CodingKeys: String, CodingKey, CaseIterable {
         case id, barcode, name, brand, source
         case userId = "user_id"
         case caloriesPer100g = "calories_per_100g"
@@ -142,7 +142,7 @@ public struct FoodEntry: Codable, Hashable, Sendable, Identifiable {
         NutritionValues(calories: calories, protein: protein, carbs: carbs, fat: fat)
     }
 
-    enum CodingKeys: String, CodingKey {
+    enum CodingKeys: String, CodingKey, CaseIterable {
         case id, name, amount, unit, calories, protein, carbs, fat
         case userId = "user_id"
         case foodProductId = "food_product_id"

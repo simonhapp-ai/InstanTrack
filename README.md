@@ -87,10 +87,11 @@ npx supabase link --project-ref YOUR-PROJECT-REF
 ```
 
 ```bash
-npx supabase db push
+npx supabase db push --linked
 ```
 
-Alternatively paste the files in `supabase/migrations/` (in order) into the SQL editor.
+(Supabase CLI 3.x: plain `db push` targets a local stack; `--remote` currently can't read the
+keychain login, `--linked` works.) Alternatively paste the files in `supabase/migrations/` (in order) into the SQL editor.
 
 Migrations:
 
@@ -100,6 +101,7 @@ Migrations:
 | `…02_row_level_security.sql` | grants + RLS policies (SELECT/INSERT/UPDATE/DELETE, `auth.uid() = user_id`, parent ownership checks) |
 | `…03_exercise_library_seed.sql` | **generated** by `npm run gen:seed` from the app's JSON library |
 | `…04_account_lifecycle.sql` | profile on sign-up, `delete_my_account()` |
+| `…05_service_role_grants.sql` | table grants for `service_role` (newer projects don't grant them by default) |
 
 Tables: `profiles`, `exercises`, `custom_exercises`, `workout_sessions`, `workout_exercises`,
 `set_logs`, `food_products`, `food_entries`, `body_weight_entries`, `conversion_rules`,
@@ -118,8 +120,10 @@ npx supabase secrets set --env-file supabase/functions/.env
 ```
 
 ```bash
-npx supabase functions deploy gemini-parser
+npx supabase functions deploy gemini-parser --use-api
 ```
+
+(`--use-api` bundles server-side, so no Docker is needed.)
 
 * Model is configured centrally (`GEMINI_MODEL`, default `gemini-3.8-flash`, the current stable
   Flash model at the time of writing). Check current free-tier limits in AI Studio; if the
@@ -161,12 +165,16 @@ cd Packages/InstanTrackKit && swift test
 npm install && npm run test:rls && npm run test:functions
 ```
 
+`npm run test:remote` talks to the project in `.env` and creates (then deletes) two
+temporary users – run it deliberately after schema or function changes.
+
 | Suite | Count | Covers |
 |---|---|---|
-| `InstanTrackKitTests` (`swift test`) | 65 | lastPerformance, suggestNextWeight, calculateVolume, convertWeight, rankExercises, calculateDailyNutrition, calculateRollingAverage, Gemini validation (valid/malformed/missing/invalid), parsers, library, secret scan |
+| `InstanTrackKitTests` (`swift test`) | 68 | lastPerformance, suggestNextWeight, calculateVolume, convertWeight, rankExercises, calculateDailyNutrition, calculateRollingAverage, Gemini validation (valid/malformed/missing/invalid), parsers, library, row encoding vs. SQL columns, secret scan |
 | `InstanTrackTests` (simulator) | 26 | WorkoutService, outbox/offline/retry/coalescing/LWW, analytics privacy, **full acceptance flow** (bench → switch with conversion → finish → sync → next workout) |
-| RLS (`npm run test:rls`) | 14 | real migrations in embedded Postgres (PGlite): own data only, no cross-user reads/writes, parent ownership, LWW, account deletion |
+| RLS (`npm run test:rls`) | 15 | real migrations in embedded Postgres (PGlite): own data only, no cross-user reads/writes, parent ownership, LWW, service role, account deletion |
 | Edge Function (`npm run test:functions`) | 12 | request validation, schema, result validation, rate limit, retry/timeout, key handling |
+| Remote smoke (`npm run test:remote`) | 11 | **against the real project**: creates 2 temporary confirmed users, app-format upserts, idempotency, null clearing, LWW, cursor pull, RLS between users, `gemini-parser` with a real JWT, account deletion – then removes both users |
 
 ## Security
 
@@ -178,8 +186,8 @@ npm install && npm run test:rls && npm run test:functions
 
 ## Known limitations
 
-* Supabase migrations and the Edge Function must be applied/deployed to the project (see above);
-  until then cloud accounts work but sync stays queued ("Saved locally. Syncing later.").
+* `GEMINI_API_KEY` is not set yet: `gemini-parser` answers `ai_unavailable` and the app falls back to
+  deterministic parsing until the secret is added (see "Gemini Edge Function").
 * Sign in with Apple and magic links are not implemented yet (e-mail + password only).
 * Pull uses a `synced_at` cursor with `gt` – rows sharing the exact microsecond across a page
   boundary could be skipped (very unlikely; fine for the MVP).
@@ -190,7 +198,7 @@ npm install && npm run test:rls && npm run test:functions
 
 ## Next steps
 
-1. Apply migrations + deploy `gemini-parser`, then run the cloud acceptance flow on a device.
+1. Add `GEMINI_API_KEY`, then run the cloud acceptance flow on a device.
 2. Sign in with Apple.
 3. Workout templates / repeat last workout in one tap.
 4. Conversion rules tuned with real usage data (`user_conversion_preferences`).

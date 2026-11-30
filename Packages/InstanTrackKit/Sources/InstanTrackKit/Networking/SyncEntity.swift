@@ -65,3 +65,60 @@ public enum SyncCoding {
         return formatter
     }
 }
+
+/// A value stored as one row of a Supabase table. `tableColumns` lists every
+/// column the client writes, so uploads can send explicit `null`s: PostgREST
+/// upserts only touch columns present in the body, and a value cleared on the
+/// device (e.g. `paused_at` after resuming) must be cleared on the server too.
+public protocol SupabaseRow: Codable {
+    static var tableColumns: [String] { get }
+}
+
+extension UserProfile: SupabaseRow {
+    public static var tableColumns: [String] { CodingKeys.allCases.map(\.stringValue) }
+}
+
+extension WorkoutSession: SupabaseRow {
+    public static var tableColumns: [String] { CodingKeys.allCases.map(\.stringValue) }
+}
+
+extension WorkoutExerciseEntry: SupabaseRow {
+    public static var tableColumns: [String] { CodingKeys.allCases.map(\.stringValue) }
+}
+
+extension SetLog: SupabaseRow {
+    public static var tableColumns: [String] { CodingKeys.allCases.map(\.stringValue) }
+}
+
+extension CustomExercise: SupabaseRow {
+    public static var tableColumns: [String] { CodingKeys.allCases.map(\.stringValue) }
+}
+
+extension BodyWeightEntry: SupabaseRow {
+    public static var tableColumns: [String] { CodingKeys.allCases.map(\.stringValue) }
+}
+
+extension ConversionPreference: SupabaseRow {
+    public static var tableColumns: [String] { CodingKeys.allCases.map(\.stringValue) }
+}
+
+extension FoodProduct: SupabaseRow {
+    public static var tableColumns: [String] { CodingKeys.allCases.map(\.stringValue) }
+}
+
+extension FoodEntry: SupabaseRow {
+    public static var tableColumns: [String] { CodingKeys.allCases.map(\.stringValue) }
+}
+
+extension SyncCoding {
+    /// Encodes a row for upload/caching: every column present (missing optionals as `null`),
+    /// keys sorted so equal rows produce equal bytes.
+    public static func encodeRow<T: SupabaseRow>(_ value: T) throws -> Data {
+        let data = try makeEncoder().encode(value)
+        guard var object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { return data }
+        for column in T.tableColumns where object[column] == nil {
+            object[column] = NSNull()
+        }
+        return try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
+    }
+}

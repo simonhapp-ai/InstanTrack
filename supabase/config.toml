@@ -21,7 +21,7 @@ enable_signup = true
 minimum_password_length = 8
 
 [auth.email]
-enable_signup = true
+enabled = true
 enable_confirmations = true
 
 # Signed-in users only. The handler also verifies the JWT itself via

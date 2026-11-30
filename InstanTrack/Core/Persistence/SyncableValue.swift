@@ -2,7 +2,7 @@ import Foundation
 import InstanTrackKit
 
 /// A domain value that is cached locally and synced to one Supabase table.
-protocol SyncableValue: Codable, Sendable, Identifiable where ID == UUID {
+protocol SyncableValue: SupabaseRow, Sendable, Identifiable where ID == UUID {
     static var entityType: SyncEntityType { get }
     var ownerId: UUID { get }
     var parentId: UUID? { get }

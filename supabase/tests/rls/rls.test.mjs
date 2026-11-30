@@ -23,6 +23,7 @@ let db
 const bootstrap = `
   create role anon nologin;
   create role authenticated nologin;
+  create role service_role nologin bypassrls;
   create schema auth;
   create table auth.users (
     id uuid primary key,
@@ -39,7 +40,7 @@ const bootstrap = `
 /** Runs statements as a signed-in user (or anon when uid is null) inside a transaction. */
 async function as(uid, sql, params = []) {
   return db.transaction(async (tx) => {
-    await tx.query(`set local role ${uid ? 'authenticated' : 'anon'}`)
+    await tx.query(`set local role ${uid === 'service' ? 'service_role' : uid ? 'authenticated' : 'anon'}`)
     await tx.query(`select set_config('request.jwt.claims', $1, true)`, [
       JSON.stringify(uid ? { sub: uid, role: 'authenticated' } : { role: 'anon' }),
     ])
@@ -166,6 +167,14 @@ test('clients cannot forge the sync cursor', async () => {
     where id = 'aa000000-0000-4000-8000-000000000001'`)
   const { rows } = await as(USER_A, `select synced_at from public.workout_sessions where id = 'aa000000-0000-4000-8000-000000000001'`)
   assert.ok(rows[0].synced_at.getFullYear() > 2000)
+})
+
+test('service_role (server-side secret key) can read and maintain all rows', async () => {
+  const { rows } = await as('service', 'select count(*)::int as n from public.set_logs')
+  assert.equal(rows[0].n, 3)
+  const update = await as('service', `update public.profiles set display_name = 'Admin fix' where id = $1`, [USER_A])
+  assert.equal(update.affectedRows, 1)
+  assert.ok((await as('service', 'select id from public.sync_metadata')).rows)
 })
 
 test('anon cannot delete accounts; a user deletes only their own account', async () => {

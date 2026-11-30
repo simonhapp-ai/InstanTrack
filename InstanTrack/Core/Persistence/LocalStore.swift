@@ -20,7 +20,6 @@ final class LocalStore {
     /// Called after local writes so the sync engine can schedule an upload.
     @ObservationIgnored var onLocalChange: (() -> Void)?
 
-    @ObservationIgnored private let encoder = SyncCoding.makeEncoder()
     @ObservationIgnored private let decoder = SyncCoding.makeDecoder()
 
     init(context: ModelContext, userId: UUID, isSyncEnabled: Bool) {
@@ -51,7 +50,7 @@ final class LocalStore {
     private func write<T: SyncableValue>(_ value: T, operation: SyncOperation?) {
         let payload: Data
         do {
-            payload = try encoder.encode(value)
+            payload = try SyncCoding.encodeRow(value)
         } catch {
             AppLog.persistence.error("Encoding \(T.entityType.rawValue, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
             assertionFailure("Encoding failed: \(error)")
@@ -223,7 +222,7 @@ final class LocalStore {
     /// Local rows with pending changes that are newer than the server version are kept.
     @discardableResult
     func applyRemote<T: SyncableValue>(_ value: T) -> RemoteApplyResult {
-        guard let payload = try? encoder.encode(value) else { return .unchanged }
+        guard let payload = try? SyncCoding.encodeRow(value) else { return .unchanged }
         let key = CachedRecord.makeKey(T.entityType, value.id)
         if let record = record(forKey: key) {
             if record.payload == payload {

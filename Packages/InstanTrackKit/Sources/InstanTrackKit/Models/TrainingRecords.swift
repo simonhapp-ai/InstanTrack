@@ -61,7 +61,7 @@ public struct UserProfile: Codable, Hashable, Sendable, Identifiable {
         self.updatedAt = updatedAt
     }
 
-    enum CodingKeys: String, CodingKey {
+    enum CodingKeys: String, CodingKey, CaseIterable {
         case id, email, units
         case displayName = "display_name"
         case goalPhase = "goal_phase"
@@ -114,7 +114,7 @@ public struct WorkoutSession: Codable, Hashable, Sendable, Identifiable {
         return max(0, end.timeIntervalSince(startedAt) - TimeInterval(pausedSeconds))
     }
 
-    enum CodingKeys: String, CodingKey {
+    enum CodingKeys: String, CodingKey, CaseIterable {
         case id, focus, notes
         case userId = "user_id"
         case startedAt = "started_at"
@@ -170,7 +170,7 @@ public struct WorkoutExerciseEntry: Codable, Hashable, Sendable, Identifiable {
     /// The id of the exercise regardless of whether it is a system or custom exercise.
     public var resolvedExerciseId: UUID { exerciseId ?? customExerciseId ?? id }
 
-    enum CodingKeys: String, CodingKey {
+    enum CodingKeys: String, CodingKey, CaseIterable {
         case id, position
         case userId = "user_id"
         case workoutId = "workout_id"
@@ -225,7 +225,7 @@ public struct SetLog: Codable, Hashable, Sendable, Identifiable {
         LoggedSet(setNumber: setNumber, weight: weight, reps: reps, rir: rir, completedAt: performedAt)
     }
 
-    enum CodingKeys: String, CodingKey {
+    enum CodingKeys: String, CodingKey, CaseIterable {
         case id, weight, reps, rir, completed
         case userId = "user_id"
         case workoutExerciseId = "workout_exercise_id"
@@ -271,7 +271,7 @@ public struct CustomExercise: Codable, Hashable, Sendable, Identifiable {
                 movementPattern: movementPattern, conversionGroup: conversionGroup)
     }
 
-    enum CodingKeys: String, CodingKey {
+    enum CodingKeys: String, CodingKey, CaseIterable {
         case id, name, equipment
         case userId = "user_id"
         case muscleGroup = "muscle_group"
@@ -305,7 +305,7 @@ public struct BodyWeightEntry: Codable, Hashable, Sendable, Identifiable {
         self.deletedAt = deletedAt
     }
 
-    enum CodingKeys: String, CodingKey {
+    enum CodingKeys: String, CodingKey, CaseIterable {
         case id
         case userId = "user_id"
         case weightKg = "weight_kg"
@@ -343,7 +343,7 @@ public struct ConversionPreference: Codable, Hashable, Sendable, Identifiable {
         self.deletedAt = deletedAt
     }
 
-    enum CodingKeys: String, CodingKey {
+    enum CodingKeys: String, CodingKey, CaseIterable {
         case id
         case userId = "user_id"
         case sourceExercise = "source_exercise"

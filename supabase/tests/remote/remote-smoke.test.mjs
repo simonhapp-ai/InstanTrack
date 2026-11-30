@@ -1,0 +1,244 @@
+// Remote smoke test against the REAL Supabase project from .env.
+//
+//   npm run test:remote
+//
+// It creates two temporary, pre-confirmed users via the Auth admin API (no e-mail
+// is sent), exercises sync payloads exactly as the iOS app sends them, checks RLS
+// between the two users and the gemini-parser function, and deletes both users
+// again – also when a check fails. Passwords are random and never printed.
+import { test, before, after } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { randomBytes, randomUUID } from 'node:crypto'
+
+const env = Object.fromEntries(
+  readFileSync(new URL('../../../.env', import.meta.url), 'utf8')
+    .split('\n')
+    .filter((line) => /^[A-Z_]+=/.test(line))
+    .map((line) => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1).trim()]),
+)
+const URL_ = env.SUPABASE_URL
+const PUBLISHABLE = env.SUPABASE_PUBLISHABLE_KEY
+const SECRET = env.SUPABASE_SECRET_KEY
+assert.ok(URL_ && PUBLISHABLE && SECRET, '.env must contain SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY and SUPABASE_SECRET_KEY')
+
+const BENCH = 'E1000000-0000-4000-8000-000000000001' // uppercase, like Swift's UUID encoding
+const users = {}
+
+// ---- helpers ---------------------------------------------------------------
+
+const iso = (date = new Date()) => date.toISOString() // same shape as SyncCoding (ms + Z)
+const id = () => randomUUID().toUpperCase()
+
+async function admin(path, init = {}) {
+  return fetch(`${URL_}/auth/v1/admin/${path}`, {
+    ...init,
+    headers: { apikey: SECRET, Authorization: `Bearer ${SECRET}`, 'Content-Type': 'application/json', ...init.headers },
+  })
+}
+
+async function createUser(label) {
+  const email = `instantrack-smoke-${label}-${randomBytes(4).toString('hex')}@example.com`
+  const password = randomBytes(18).toString('base64url')
+  const created = await admin('users', { method: 'POST', body: JSON.stringify({ email, password, email_confirm: true }) })
+  assert.equal(created.status, 200, `admin create user ${label}: ${created.status}`)
+  const { id: userId } = await created.json()
+  const signIn = await fetch(`${URL_}/auth/v1/token?grant_type=password`, {
+    method: 'POST',
+    headers: { apikey: PUBLISHABLE, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, password }),
+  })
+  assert.equal(signIn.status, 200, `sign in ${label}: ${signIn.status}`)
+  const { access_token: token } = await signIn.json()
+  return { id: userId, upperId: userId.toUpperCase(), token }
+}
+
+/** PostgREST call as a user – same headers the Swift SDK sends (apikey + user JWT). */
+async function rest(user, path, { method = 'GET', body, prefer } = {}) {
+  const headers = { apikey: PUBLISHABLE, Authorization: `Bearer ${user.token}`, 'Content-Type': 'application/json' }
+  if (prefer) headers.Prefer = prefer
+  const response = await fetch(`${URL_}/rest/v1/${path}`, { method, headers, body: body && JSON.stringify(body) })
+  const text = await response.text()
+  return { status: response.status, json: text ? JSON.parse(text) : null }
+}
+
+/** Upsert exactly like SupabaseSyncClient: on_conflict=id, merge duplicates, minimal return. */
+const upsert = (user, table, row) =>
+  rest(user, `${table}?on_conflict=id`, { method: 'POST', body: row, prefer: 'resolution=merge-duplicates,return=minimal' })
+
+async function serviceSelect(path) {
+  const response = await fetch(`${URL_}/rest/v1/${path}`, { headers: { apikey: SECRET, Authorization: `Bearer ${SECRET}` } })
+  return response.json()
+}
+
+// ---- lifecycle -------------------------------------------------------------
+
+before(async () => {
+  users.a = await createUser('a')
+  users.b = await createUser('b')
+})
+
+after(async () => {
+  for (const user of Object.values(users)) {
+    if (!user?.id) continue
+    const check = await admin(`users/${user.id}`)
+    if (check.status === 200) await admin(`users/${user.id}`, { method: 'DELETE' })
+  }
+})
+
+// ---- data written like the app ---------------------------------------------
+
+const now = new Date()
+const ids = { session: id(), entry: id(), sets: [id(), id(), id()], product: id(), food: id(), weight: id(), pref: id() }
+
+test('sign-up trigger created a profile for each user', async () => {
+  const { status, json } = await rest(users.a, 'profiles?select=id,email')
+  assert.equal(status, 200)
+  assert.equal(json.length, 1)
+  assert.equal(json[0].id, users.a.id)
+})
+
+test('app payloads (uppercase UUIDs, explicit nulls) upsert into every synced table', async () => {
+  const a = users.a.upperId
+  const stamp = { created_at: iso(now), updated_at: iso(now) }
+  const writes = [
+    ['profiles', { id: a, email: null, display_name: 'Smoke', units: 'kg', goal_phase: 'bulk', goal_phase_started_at: iso(now),
+      calorie_target: 2600, protein_target: 170, ...stamp }],
+    ['workout_sessions', { id: ids.session, user_id: a, started_at: iso(now), ended_at: null, duration_seconds: null,
+      paused_at: iso(now), paused_seconds: 0, focus: 'push', notes: null, deleted_at: null, ...stamp }],
+    ['workout_exercises', { id: ids.entry, user_id: a, workout_id: ids.session, exercise_id: BENCH, custom_exercise_id: null,
+      position: 0, source_exercise_id: null, conversion_used: false, conversion_factor: null, planned_sets: 3, deleted_at: null, ...stamp }],
+    ...[[82.5, 10], [82.5, 9], [80, 10]].map(([weight, reps], i) => ['set_logs', {
+      id: ids.sets[i], user_id: a, workout_exercise_id: ids.entry, set_number: i + 1, weight, reps, rir: null,
+      completed: true, performed_at: iso(now), deleted_at: null, ...stamp }]),
+    ['food_products', { id: ids.product, user_id: a, barcode: '4006381333931', name: 'Skyr', brand: null,
+      calories_per_100g: 63, protein_per_100g: 11, carbs_per_100g: 4, fat_per_100g: null, serving_size: '150 g',
+      serving_grams: 150, source: 'open_food_facts', image_url: null, deleted_at: null, ...stamp }],
+    ['food_entries', { id: ids.food, user_id: a, food_product_id: ids.product, name: 'Skyr', amount: 250, unit: 'g',
+      calories: 157.5, protein: 27.5, carbs: 10, fat: null, consumed_at: iso(now), deleted_at: null, ...stamp }],
+    ['body_weight_entries', { id: ids.weight, user_id: a, weight_kg: 80.6, measured_at: iso(now), deleted_at: null, ...stamp }],
+    ['user_conversion_preferences', { id: ids.pref, user_id: a, source_exercise: BENCH,
+      target_exercise: 'E1000000-0000-4000-8000-000000000003', personal_factor: 0.65, sample_count: 1, deleted_at: null, ...stamp }],
+  ]
+  for (const [table, row] of writes) {
+    const { status, json } = await upsert(users.a, table, row)
+    assert.ok(status === 201 || status === 200 || status === 204, `${table}: ${status} ${JSON.stringify(json)}`)
+  }
+  const meta = await upsert(users.a, 'sync_metadata', { id: id(), user_id: a, device_id: 'smoke-test', last_push_at: iso(),
+    last_pull_at: iso(), app_version: '0.1.0', pending_count: 0, updated_at: iso() })
+  assert.ok([200, 201, 204].includes(meta.status), `sync_metadata: ${meta.status}`)
+})
+
+test('retried uploads are idempotent', async () => {
+  const later = new Date(now.getTime() + 1000)
+  await upsert(users.a, 'set_logs', { id: ids.sets[0], user_id: users.a.upperId, workout_exercise_id: ids.entry, set_number: 1,
+    weight: 82.5, reps: 10, rir: null, completed: true, performed_at: iso(now), deleted_at: null, created_at: iso(now), updated_at: iso(later) })
+  const { json } = await rest(users.a, 'set_logs?select=id')
+  assert.equal(json.length, 3)
+})
+
+test('explicit null clears a value on the server (resume after pause)', async () => {
+  const later = new Date(now.getTime() + 2000)
+  await upsert(users.a, 'workout_sessions', { id: ids.session, user_id: users.a.upperId, started_at: iso(now), ended_at: null,
+    duration_seconds: null, paused_at: null, paused_seconds: 60, focus: 'push', notes: null, deleted_at: null,
+    created_at: iso(now), updated_at: iso(later) })
+  const { json } = await rest(users.a, `workout_sessions?select=paused_at,paused_seconds&id=eq.${ids.session}`)
+  assert.equal(json[0].paused_at, null)
+  assert.equal(json[0].paused_seconds, 60)
+})
+
+test('stale writes lose (last write wins) and are logged for the owner only', async () => {
+  const older = new Date(now.getTime() - 60_000)
+  await upsert(users.a, 'body_weight_entries', { id: ids.weight, user_id: users.a.upperId, weight_kg: 70, measured_at: iso(now),
+    deleted_at: null, created_at: iso(now), updated_at: iso(older) })
+  const { json } = await rest(users.a, `body_weight_entries?select=weight_kg&id=eq.${ids.weight}`)
+  assert.equal(Number(json[0].weight_kg), 80.6)
+  const conflicts = await rest(users.a, 'sync_conflicts?select=table_name')
+  assert.ok(conflicts.json.some((row) => row.table_name === 'body_weight_entries'))
+  assert.equal((await rest(users.b, 'sync_conflicts?select=id')).json.length, 0)
+})
+
+test('pull by synced_at cursor returns rows the app can decode', async () => {
+  const { status, json } = await rest(users.a, 'set_logs?select=*&order=synced_at.asc&limit=500')
+  assert.equal(status, 200)
+  assert.equal(json.length, 3)
+  for (const row of json) {
+    assert.match(row.synced_at, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d+\+00:00$/)
+    assert.equal(typeof row.weight, 'number')
+  }
+  const cursor = json[1].synced_at
+  const next = await rest(users.a, `set_logs?select=id&synced_at=gt.${encodeURIComponent(cursor)}&order=synced_at.asc`)
+  assert.equal(next.json.length, 1)
+})
+
+// ---- RLS between two real users ----------------------------------------------
+
+test('user B sees none of user A\'s rows', async () => {
+  for (const table of ['workout_sessions', 'workout_exercises', 'set_logs', 'food_products', 'food_entries',
+    'body_weight_entries', 'user_conversion_preferences', 'sync_metadata']) {
+    const { status, json } = await rest(users.b, `${table}?select=id`)
+    assert.equal(status, 200, table)
+    assert.equal(json.length, 0, `${table} leaked to user B`)
+  }
+  const profiles = await rest(users.b, 'profiles?select=id')
+  assert.deepEqual(profiles.json.map((p) => p.id), [users.b.id])
+})
+
+test('user B cannot change or delete user A\'s rows', async () => {
+  const patch = await rest(users.b, `set_logs?id=eq.${ids.sets[0]}`, { method: 'PATCH', body: { weight: 1 }, prefer: 'return=representation' })
+  assert.deepEqual(patch.json, [])
+  const del = await rest(users.b, `workout_sessions?id=eq.${ids.session}`, { method: 'DELETE', prefer: 'return=representation' })
+  assert.deepEqual(del.json, [])
+  const { json } = await rest(users.a, 'set_logs?select=weight&order=set_number.asc')
+  assert.deepEqual(json.map((r) => Number(r.weight)), [82.5, 82.5, 80])
+})
+
+test('user B cannot write into user A\'s workout or as user A', async () => {
+  const foreignChild = await upsert(users.b, 'set_logs', { id: id(), user_id: users.b.upperId, workout_exercise_id: ids.entry,
+    set_number: 4, weight: 100, reps: 5, rir: null, completed: true, performed_at: iso(), deleted_at: null, created_at: iso(), updated_at: iso() })
+  assert.ok([401, 403].includes(foreignChild.status), `foreign parent accepted: ${foreignChild.status}`)
+  const impersonation = await upsert(users.b, 'workout_sessions', { id: id(), user_id: users.a.upperId, started_at: iso(),
+    ended_at: null, duration_seconds: null, paused_at: null, paused_seconds: 0, focus: 'legs', notes: null, deleted_at: null,
+    created_at: iso(), updated_at: iso() })
+  assert.ok([401, 403].includes(impersonation.status), `impersonation accepted: ${impersonation.status}`)
+})
+
+// ---- gemini-parser ---------------------------------------------------------
+
+test('gemini-parser accepts the signed-in user and validates input', async () => {
+  const call = (body) => fetch(`${URL_}/functions/v1/gemini-parser`, {
+    method: 'POST',
+    headers: { apikey: PUBLISHABLE, Authorization: `Bearer ${users.a.token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  const invalid = await call({ task: 'proxy', input: 'x' })
+  assert.equal(invalid.status, 400)
+  assert.equal((await invalid.json()).error.code, 'invalid_request')
+
+  const real = await call({ task: 'food_parse', input: '250g Skyr und eine Banane' })
+  const body = await real.json()
+  if (real.status === 200) {
+    assert.equal(body.success, true)
+    assert.ok(body.result.items.length >= 1)
+    assert.ok(body.result.items.every((item) => !('calories' in item)), 'no nutrition values from AI')
+  } else {
+    // Without GEMINI_API_KEY the function must fail gracefully, not crash.
+    assert.equal(real.status, 503)
+    assert.equal(body.error.code, 'ai_unavailable')
+  }
+})
+
+// ---- account deletion (also the cleanup) -------------------------------------
+
+test('delete_my_account removes the user and all of their data', async () => {
+  for (const key of ['a', 'b']) {
+    const { status } = await rest(users[key], 'rpc/delete_my_account', { method: 'POST', body: {} })
+    assert.ok(status === 204 || status === 200, `delete ${key}: ${status}`)
+    assert.equal((await admin(`users/${users[key].id}`)).status, 404)
+  }
+  for (const table of ['workout_sessions', 'set_logs', 'food_entries', 'profiles', 'sync_conflicts']) {
+    const column = table === 'profiles' ? 'id' : 'user_id'
+    const rows = await serviceSelect(`${table}?select=${column}&${column}=in.(${users.a.id},${users.b.id})`)
+    assert.deepEqual(rows, [], `${table} still has rows of deleted users`)
+  }
+})

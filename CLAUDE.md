@@ -32,6 +32,9 @@ training assistant, never like a database.
 * Domain types in `InstanTrackKit` are also the Supabase row format (snake_case `CodingKeys`).
   Changing a field = change the type, the migration and the RLS tests together.
 * Client generates UUIDs; uploads are idempotent upserts on `id`; deletes are soft (`deleted_at`).
+* Payloads go through `SyncCoding.encodeRow`, which sends every column (cleared optionals as
+  explicit `null` – PostgREST upserts only touch columns present). New row fields need
+  `CodingKeys: CaseIterable` entries; `SupabaseRowTests` checks them against the migration.
 * `updated_at` (client) decides last-write-wins; `synced_at` (server trigger) is the pull cursor.
 * Schema changes only as new files in `supabase/migrations/` – never edit applied migrations,
   never create tables in the dashboard. Regenerate the seed with `npm run gen:seed` after editing
@@ -54,4 +57,9 @@ training assistant, never like a database.
 cd Packages/InstanTrackKit && swift test
 xcodebuild test -project InstanTrack.xcodeproj -scheme InstanTrack -destination 'platform=iOS Simulator,name=iPhone 17'
 npm run test:rls && npm run test:functions
+# against the real project (creates + deletes 2 temporary users), after schema/function changes:
+npm run test:remote
 ```
+
+Supabase CLI 3.x: run CLI commands in the user's terminal (login token is in the keychain);
+`npx supabase db push --linked --yes`, `npx supabase functions deploy <name> --use-api --yes`.
