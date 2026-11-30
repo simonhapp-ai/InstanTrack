@@ -41,6 +41,8 @@ training assistant, never like a database.
   `Resources/exercise_library.json` or `conversion_rules.json`.
 * Edge Functions use `npm:@supabase/server@1` with `withSupabase({ auth: 'user' })` – see the
   `supabase-server` skill. No legacy anon/service-role keys.
+* Gemini: model + fallback come from secrets (`GEMINI_MODEL`, `GEMINI_FALLBACK_MODEL`); quota
+  errors (429) are never retried on the same model. Re-measure latency before changing defaults.
 
 ## Code style
 

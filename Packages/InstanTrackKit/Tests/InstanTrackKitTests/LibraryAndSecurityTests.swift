@@ -69,6 +69,7 @@ final class SecurityScanTests: XCTestCase {
     func testNoSecretsInRepository() throws {
         let patterns: [(String, Regex<Substring>)] = [
             ("Google API key", /AIza[0-9A-Za-z_\-]{30,}/),
+            ("Google auth key (AI Studio)", /AQ\.[0-9A-Za-z_\-]{40,}/),
             ("Supabase secret key", /sb_secret_[0-9A-Za-z_\-]{20,}/), // placeholders like sb_secret_xxx are fine
             ("JWT (service role or anon key)", /eyJhbGciOi[0-9A-Za-z_\-]{20,}\.[0-9A-Za-z_\-]{20,}/),
             ("Private key", /-----BEGIN (?:RSA |EC )?PRIVATE KEY-----/),

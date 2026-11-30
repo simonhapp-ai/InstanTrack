@@ -52,12 +52,12 @@ export default {
       if (!apiKey) return failure(503, 'ai_unavailable', 'AI input is not configured.')
 
       try {
-        const raw = await generateStructured(request, apiKey, config)
+        const { model, raw } = await generateStructured(request, apiKey, config)
         const result = request.task === 'food_parse'
           ? validateFoodResult(raw)
           : validateAlternativesResult(raw, request.candidates ?? [])
         if (!result.ok) return failure(502, 'ai_invalid_response', result.error)
-        return Response.json({ success: true, task: request.task, model: config.model, result: result.value })
+        return Response.json({ success: true, task: request.task, model, result: result.value })
       } catch (error) {
         if (error instanceof GeminiError) return failure(error.status, error.code, error.message)
         console.error('gemini-parser: unexpected error', error instanceof Error ? error.name : 'unknown')

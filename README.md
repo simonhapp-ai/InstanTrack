@@ -125,9 +125,13 @@ npx supabase functions deploy gemini-parser --use-api
 
 (`--use-api` bundles server-side, so no Docker is needed.)
 
-* Model is configured centrally (`GEMINI_MODEL`, default `gemini-3.8-flash`, the current stable
-  Flash model at the time of writing). Check current free-tier limits in AI Studio; if the
-  key or quota is missing, the app falls back to deterministic parsing.
+* Models are configured centrally via secrets – change them without redeploying:
+  `GEMINI_MODEL` (default `gemini-3.1-flash-lite`) and `GEMINI_FALLBACK_MODEL` (default
+  `gemini-2.5-flash-lite`, used once when the primary is overloaded, out of quota or stalls
+  longer than `GEMINI_PRIMARY_TIMEOUT_MS`, default 4.5 s). Measured on 2026-11-30 with a
+  free-tier key: `gemini-3.8-flash` (newest stable Flash) answered 503 "high demand" / 429 quota,
+  `gemini-3.1-flash-lite` ~1.7–3.7 s, `gemini-2.5-flash-lite` ~0.6–0.8 s. `thinkingLevel` is only
+  sent to Gemini 3 models. If key or quota is missing, the app falls back to deterministic parsing.
 * Auth via `@supabase/server` (`auth: 'user'`), fixed tasks only (no generic proxy), input ≤ 500
   chars, per-user rate limit, timeout + retry with backoff, JSON schema output, server-side
   validation. The key never leaves the server.
@@ -173,7 +177,7 @@ temporary users – run it deliberately after schema or function changes.
 | `InstanTrackKitTests` (`swift test`) | 68 | lastPerformance, suggestNextWeight, calculateVolume, convertWeight, rankExercises, calculateDailyNutrition, calculateRollingAverage, Gemini validation (valid/malformed/missing/invalid), parsers, library, row encoding vs. SQL columns, secret scan |
 | `InstanTrackTests` (simulator) | 26 | WorkoutService, outbox/offline/retry/coalescing/LWW, analytics privacy, **full acceptance flow** (bench → switch with conversion → finish → sync → next workout) |
 | RLS (`npm run test:rls`) | 15 | real migrations in embedded Postgres (PGlite): own data only, no cross-user reads/writes, parent ownership, LWW, service role, account deletion |
-| Edge Function (`npm run test:functions`) | 12 | request validation, schema, result validation, rate limit, retry/timeout, key handling |
+| Edge Function (`npm run test:functions`) | 18 | request validation, schema, result validation, rate limit, retry/timeout, model fallback, thinking-level handling, key handling |
 | Remote smoke (`npm run test:remote`) | 11 | **against the real project**: creates 2 temporary confirmed users, app-format upserts, idempotency, null clearing, LWW, cursor pull, RLS between users, `gemini-parser` with a real JWT, account deletion – then removes both users |
 
 ## Security

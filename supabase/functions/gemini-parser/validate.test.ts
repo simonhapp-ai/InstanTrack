@@ -9,7 +9,7 @@ import {
   validateFoodResult,
   validateRequest,
 } from './validate.ts'
-import { GeminiError, generateStructured, loadConfiguration } from './gemini.ts'
+import { GeminiError, generateStructured, loadConfiguration, supportsThinkingLevel } from './gemini.ts'
 
 test('accepts a valid food_parse request and trims input', () => {
   const result = validateRequest({ task: 'food_parse', input: '  250g Skyr und eine Banane ' })
@@ -90,7 +90,7 @@ test('rate limiter allows a bounded number of requests per window', () => {
   assert.equal(limiter.allow('u', 1500), true)
 })
 
-const config = { ...loadConfiguration(() => undefined), maxRetries: 0, timeoutMs: 200 }
+const config = { ...loadConfiguration(() => undefined), maxRetries: 0, timeoutMs: 200, fallbackModel: '' }
 const request = { task: 'food_parse' as const, input: '250g Skyr' }
 
 test('generateStructured sends key in header, model from config, and parses JSON', async () => {
@@ -103,9 +103,10 @@ test('generateStructured sends key in header, model from config, and parses JSON
     assert.equal(body.generationConfig.responseMimeType, 'application/json')
     return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: '{"items":[]}' }] } }] }))
   }) as unknown as typeof fetch
-  const raw = await generateStructured(request, 'test-key', config, fakeFetch)
+  const { model, raw } = await generateStructured(request, 'test-key', config, fakeFetch)
   assert.deepEqual(raw, { items: [] })
-  assert.ok(seenUrl.includes('/models/gemini-3.8-flash:generateContent'))
+  assert.equal(model, 'gemini-3.1-flash-lite')
+  assert.ok(seenUrl.includes('/models/gemini-3.1-flash-lite:generateContent'))
   assert.ok(!seenUrl.includes('test-key'), 'key must not be in the URL')
   assert.equal(seenKey, 'test-key')
 })
@@ -116,6 +117,72 @@ test('generateStructured maps 429 to rate_limited and bad JSON to ai_invalid_res
 
   const garbage = (async () => new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'not json' }] } }] }))) as unknown as typeof fetch
   await assert.rejects(generateStructured(request, 'k', config, garbage), (e: unknown) => e instanceof GeminiError && e.code === 'ai_invalid_response')
+})
+
+test('quota errors are not retried on the same model', async () => {
+  let calls = 0
+  const limited = (async () => { calls += 1; return new Response('{}', { status: 429 }) }) as unknown as typeof fetch
+  await assert.rejects(generateStructured(request, 'k', { ...config, maxRetries: 3 }, limited))
+  assert.equal(calls, 1)
+})
+
+test('an overloaded primary model is skipped immediately for the fallback', async () => {
+  const seen: { url: string; thinking: unknown }[] = []
+  const fakeFetch = (async (url: string, init: RequestInit) => {
+    const body = JSON.parse(String(init.body))
+    seen.push({ url, thinking: body.generationConfig.thinkingConfig })
+    if (url.includes('gemini-3.8-flash')) return new Response('{}', { status: 503 })
+    return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: '{"items":[{"name":"Skyr","quantity":250,"unit":"g"}]}' }] } }] }))
+  }) as unknown as typeof fetch
+  const result = await generateStructured(request, 'k', { ...config, model: 'gemini-3.8-flash', maxRetries: 2, fallbackModel: 'gemini-flash-lite-latest' }, fakeFetch)
+  assert.equal(result.model, 'gemini-flash-lite-latest')
+  assert.equal(seen.length, 2, 'no retry on the overloaded primary when a fallback exists')
+  assert.deepEqual(seen.map((s) => s.thinking), [{ thinkingLevel: 'low' }, { thinkingLevel: 'low' }])
+})
+
+test('thinkingLevel is only sent to Gemini 3 models', async () => {
+  assert.equal(supportsThinkingLevel('gemini-3.1-flash-lite'), true)
+  assert.equal(supportsThinkingLevel('gemini-flash-lite-latest'), true)
+  assert.equal(supportsThinkingLevel('gemini-2.5-flash-lite'), false)
+  const seen: unknown[] = []
+  const fakeFetch = (async (url: string, init: RequestInit) => {
+    seen.push(JSON.parse(String(init.body)).generationConfig.thinkingConfig)
+    if (url.includes('gemini-3.1')) return new Response('{}', { status: 429 })
+    return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: '{"items":[]}' }] } }] }))
+  }) as unknown as typeof fetch
+  const result = await generateStructured(request, 'k', { ...config, fallbackModel: 'gemini-2.5-flash-lite' }, fakeFetch)
+  assert.equal(result.model, 'gemini-2.5-flash-lite')
+  assert.deepEqual(seen, [{ thinkingLevel: 'low' }, undefined])
+})
+
+test('a stalled primary model gives up early when a fallback exists', async () => {
+  const started = Date.now()
+  const fakeFetch = ((url: string, init: RequestInit) => url.includes('gemini-3.1')
+    ? new Promise((_resolve, reject) => init.signal?.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' }))))
+    : Promise.resolve(new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: '{"items":[]}' }] } }] })))) as unknown as typeof fetch
+  const result = await generateStructured(request, 'k', { ...config, timeoutMs: 5000, primaryTimeoutMs: 100, fallbackModel: 'gemini-2.5-flash-lite' }, fakeFetch)
+  assert.equal(result.model, 'gemini-2.5-flash-lite')
+  assert.ok(Date.now() - started < 1000)
+})
+
+test('a model rejecting thinkingConfig is retried once without it', async () => {
+  const seen: unknown[] = []
+  const fakeFetch = (async (_url: string, init: RequestInit) => {
+    const thinking = JSON.parse(String(init.body)).generationConfig.thinkingConfig
+    seen.push(thinking)
+    if (thinking) return new Response('{"error":{"status":"INVALID_ARGUMENT"}}', { status: 400 })
+    return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: '{"items":[]}' }] } }] }))
+  }) as unknown as typeof fetch
+  const result = await generateStructured(request, 'k', config, fakeFetch)
+  assert.deepEqual(result.raw, { items: [] })
+  assert.deepEqual(seen, [{ thinkingLevel: 'low' }, undefined])
+})
+
+test('invalid responses do not trigger the fallback', async () => {
+  let calls = 0
+  const garbage = (async () => { calls += 1; return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'nope' }] } }] })) }) as unknown as typeof fetch
+  await assert.rejects(generateStructured(request, 'k', { ...config, fallbackModel: 'other' }, garbage))
+  assert.equal(calls, 1)
 })
 
 test('generateStructured times out', async () => {

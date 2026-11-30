@@ -217,6 +217,7 @@ test('gemini-parser accepts the signed-in user and validates input', async () =>
 
   const real = await call({ task: 'food_parse', input: '250g Skyr und eine Banane' })
   const body = await real.json()
+  console.log(`  gemini-parser: HTTP ${real.status}, model ${body.model ?? '-'}, items ${JSON.stringify(body.result?.items ?? body.error)}`)
   if (real.status === 200) {
     assert.equal(body.success, true)
     assert.ok(body.result.items.length >= 1)
