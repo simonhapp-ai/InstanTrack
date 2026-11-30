@@ -2,7 +2,8 @@
 //
 // POST /functions/v1/gemini-parser
 //   { "task": "food_parse", "input": "250g Skyr and a banana" }
-//   { "task": "exercise_alternatives", "input": "...", "candidates": ["Bench Press", ...] }
+//   { "task": "exercise_alternatives", "input": "...", "candidates": ["Bankdrücken", ...] }
+//   { "task": "explain", "input": "Warum wachsen Muskeln?", "candidates": ["<article title>", ...] }
 // -> { "success": true, "task": "...", "model": "...", "result": { ... } }
 // -> { "success": false, "error": { "code": "...", "message": "..." } }
 //
@@ -11,7 +12,7 @@
 
 import { fromSupabaseUrl, withSupabase } from 'npm:@supabase/server@1'
 import { GeminiError, generateStructured, loadConfiguration } from './gemini.ts'
-import { RateLimiter, validateAlternativesResult, validateFoodResult, validateRequest } from './validate.ts'
+import { RateLimiter, validateAlternativesResult, validateExplainResult, validateFoodResult, validateRequest } from './validate.ts'
 
 const config = loadConfiguration((key) => Deno.env.get(key))
 const limiter = new RateLimiter(Number(Deno.env.get('GEMINI_USER_RATE_LIMIT') || 20), 60_000)
@@ -55,7 +56,9 @@ export default {
         const { model, raw } = await generateStructured(request, apiKey, config)
         const result = request.task === 'food_parse'
           ? validateFoodResult(raw)
-          : validateAlternativesResult(raw, request.candidates ?? [])
+          : request.task === 'explain'
+            ? validateExplainResult(raw, request.candidates ?? [])
+            : validateAlternativesResult(raw, request.candidates ?? [])
         if (!result.ok) return failure(502, 'ai_invalid_response', result.error)
         return Response.json({ success: true, task: request.task, model, result: result.value })
       } catch (error) {

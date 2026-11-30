@@ -15,25 +15,25 @@ public enum WorkoutFocus: Hashable, Sendable, Identifiable {
         switch self {
         case .push: "Push"
         case .pull: "Pull"
-        case .legs: "Legs"
-        case .upper: "Upper"
-        case .lower: "Lower"
-        case .fullBody: "Full Body"
+        case .legs: "Beine"
+        case .upper: "Oberkörper"
+        case .lower: "Unterkörper"
+        case .fullBody: "Ganzkörper"
         case .muscle(let group): group.displayName
-        case .free: "Free Workout"
+        case .free: "Freies Training"
         }
     }
 
     public var subtitle: String {
         switch self {
-        case .push: "Chest · Shoulders · Triceps"
-        case .pull: "Back · Biceps · Rear delts"
-        case .legs: "Quads · Hamstrings · Glutes · Calves"
-        case .upper: "Chest · Back · Shoulders · Arms"
-        case .lower: "Legs · Glutes · Core"
-        case .fullBody: "Big compound lifts"
-        case .muscle: "Single muscle group"
-        case .free: "Pick anything"
+        case .push: "Brust · Schultern · Trizeps"
+        case .pull: "Rücken · Bizeps · hintere Schulter"
+        case .legs: "Oberschenkel · Po · Waden"
+        case .upper: "Brust · Rücken · Schultern · Arme"
+        case .lower: "Beine · Po · Core"
+        case .fullBody: "Große Grundübungen"
+        case .muscle: "Eine Muskelgruppe"
+        case .free: "Wähle frei"
         }
     }
 

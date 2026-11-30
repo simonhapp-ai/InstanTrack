@@ -13,6 +13,7 @@ public enum SyncEntityType: String, Codable, CaseIterable, Sendable {
     case foodEntry = "food_entries"
     case bodyWeight = "body_weight_entries"
     case conversionPreference = "user_conversion_preferences"
+    case trainingPlan = "training_plans"
 
     public var tableName: String { rawValue }
 }
@@ -103,6 +104,10 @@ extension ConversionPreference: SupabaseRow {
 }
 
 extension FoodProduct: SupabaseRow {
+    public static var tableColumns: [String] { CodingKeys.allCases.map(\.stringValue) }
+}
+
+extension TrainingPlan: SupabaseRow {
     public static var tableColumns: [String] { CodingKeys.allCases.map(\.stringValue) }
 }
 

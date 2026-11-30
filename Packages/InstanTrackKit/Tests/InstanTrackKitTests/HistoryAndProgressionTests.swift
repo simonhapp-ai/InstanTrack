@@ -63,7 +63,7 @@ final class HistoryTests: XCTestCase {
         XCTAssertEqual(HistoryEngine.progressDescription(today: heavier, previous: previous), .weight(2.5))
         XCTAssertEqual(HistoryEngine.progressDescription(today: moreReps, previous: previous), .reps(1))
         XCTAssertEqual(ProgressDelta.weight(2.5).text(), "+2.5 kg")
-        XCTAssertEqual(ProgressDelta.reps(1).text(), "+1 rep")
+        XCTAssertEqual(ProgressDelta.reps(1).text(), "+1 Wdh.")
         XCTAssertNil(HistoryEngine.progressDescription(today: heavier, previous: nil))
     }
 }
@@ -160,8 +160,8 @@ final class WorkoutMathTests: XCTestCase {
         XCTAssertEqual(SetFormatter.weight(100, unit: .lb), "220.5")
         XCTAssertEqual(SetFormatter.set(LoggedSet(setNumber: 1, weight: 80, reps: 10)), "80 × 10")
         let pullUp = ExerciseLibrary.exercise(named: "Pull-Up")!
-        XCTAssertEqual(SetFormatter.set(LoggedSet(setNumber: 1, weight: 0, reps: 8), exercise: pullUp), "BW × 8")
-        XCTAssertEqual(SetFormatter.set(LoggedSet(setNumber: 1, weight: 0, reps: 60), exercise: Fixtures.plank), "60s")
+        XCTAssertEqual(SetFormatter.set(LoggedSet(setNumber: 1, weight: 0, reps: 8), exercise: pullUp), "8 Wdh.")
+        XCTAssertEqual(SetFormatter.set(LoggedSet(setNumber: 1, weight: 0, reps: 60), exercise: Fixtures.plank), "60 s")
     }
 }
 

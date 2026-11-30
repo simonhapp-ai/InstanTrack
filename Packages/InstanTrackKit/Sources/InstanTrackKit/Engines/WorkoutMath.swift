@@ -48,9 +48,9 @@ public enum SetFormatter {
     }
 
     public static func set(_ set: LoggedSet, exercise: ExerciseDefinition? = nil, unit: WeightUnit = .kg) -> String {
-        let reps = exercise?.unitType == .duration ? "\(set.reps)s" : "\(set.reps)"
+        let reps = exercise?.unitType == .duration ? "\(set.reps) s" : "\(set.reps)"
         if let exercise, !exercise.usesWeight || (exercise.loadType == .bodyweight && set.weight == 0) {
-            return exercise.unitType == .duration ? reps : "BW × \(reps)"
+            return exercise.unitType == .duration ? reps : "\(set.reps) Wdh."
         }
         return "\(weight(set.weight, unit: unit)) × \(reps)"
     }

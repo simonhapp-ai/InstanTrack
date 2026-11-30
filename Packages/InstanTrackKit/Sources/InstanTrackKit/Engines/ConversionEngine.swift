@@ -54,6 +54,8 @@ public struct StartingSuggestion: Hashable, Sendable {
         case ownHistory(lastDate: Date, lastSets: [LoggedSet])
         /// Estimated from another exercise.
         case conversion(sourceExerciseId: UUID, sourceSet: LoggedSet, factor: ConversionFactor)
+        /// Estimated from the user's general strength / endurance profile.
+        case strengthProfile(referenceOneRepMax: Double?, source: StrengthSource)
         /// Nothing to go on.
         case none
     }
@@ -69,8 +71,10 @@ public struct StartingSuggestion: Hashable, Sendable {
     }
 
     public var isEstimate: Bool {
-        if case .conversion = basis { return true }
-        return false
+        switch basis {
+        case .conversion, .strengthProfile: true
+        case .ownHistory, .none: false
+        }
     }
 
     public var conversionFactor: ConversionFactor? {
@@ -148,13 +152,29 @@ public enum ConversionEngine {
         return max(step, WorkoutMath.roundDown(targetLogged, step: step))
     }
 
+    /// Starting point from the general strength profile (exercise never done, nothing to convert from).
+    public static func profileStart(for exercise: ExerciseDefinition, profile: StrengthProfile) -> StartingSuggestion? {
+        if let weight = profile.workingWeight(for: exercise, reps: exercise.targetReps) {
+            return StartingSuggestion(
+                weight: weight, reps: exercise.targetReps,
+                basis: .strengthProfile(referenceOneRepMax: profile.strength(for: exercise)?.referenceOneRepMax,
+                                        source: profile.strength(for: exercise)?.source ?? .estimated)
+            )
+        }
+        if let reps = profile.targetReps(for: exercise) {
+            return StartingSuggestion(weight: 0, reps: reps, basis: .strengthProfile(referenceOneRepMax: nil, source: .estimated))
+        }
+        return nil
+    }
+
     public static func suggestStart(
         for target: ExerciseDefinition,
         switchingFrom source: ExerciseDefinition?,
         sourceSet: LoggedSet?,
         targetLastPerformance: ExercisePerformance?,
         rules: [ConversionRule],
-        personal: ConversionPreference? = nil
+        personal: ConversionPreference? = nil,
+        profile: StrengthProfile? = nil
     ) -> StartingSuggestion {
         // 1. Own history always wins.
         if let last = targetLastPerformance, !last.sets.isEmpty {
@@ -175,6 +195,10 @@ public enum ConversionEngine {
                 reps: reps,
                 basis: .conversion(sourceExerciseId: source.id, sourceSet: sourceSet, factor: factor)
             )
+        }
+        // 3. General strength profile.
+        if let profile, let suggestion = profileStart(for: target, profile: profile) {
+            return suggestion
         }
         return StartingSuggestion(weight: nil, reps: nil, basis: .none)
     }

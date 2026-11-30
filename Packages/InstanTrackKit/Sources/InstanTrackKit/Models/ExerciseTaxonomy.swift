@@ -8,15 +8,15 @@ public enum MuscleGroup: String, Codable, CaseIterable, Sendable, Identifiable, 
 
     public var displayName: String {
         switch self {
-        case .chest: "Chest"
-        case .back: "Back"
-        case .shoulders: "Shoulders"
-        case .quads: "Quads"
-        case .hamstrings: "Hamstrings"
-        case .glutes: "Glutes"
-        case .calves: "Calves"
-        case .biceps: "Biceps"
-        case .triceps: "Triceps"
+        case .chest: "Brust"
+        case .back: "Rücken"
+        case .shoulders: "Schultern"
+        case .quads: "Oberschenkel"
+        case .hamstrings: "Beinbeuger"
+        case .glutes: "Po"
+        case .calves: "Waden"
+        case .biceps: "Bizeps"
+        case .triceps: "Trizeps"
         case .core: "Core"
         }
     }
@@ -59,12 +59,12 @@ public enum Equipment: String, Codable, CaseIterable, Sendable, Hashable {
 
     public var displayName: String {
         switch self {
-        case .barbell: "Barbell"
-        case .dumbbell: "Dumbbell"
-        case .machine: "Machine"
-        case .cable: "Cable"
-        case .bodyweight: "Bodyweight"
-        case .other: "Other"
+        case .barbell: "Langhantel"
+        case .dumbbell: "Kurzhantel"
+        case .machine: "Maschine"
+        case .cable: "Kabel"
+        case .bodyweight: "Körpergewicht"
+        case .other: "Sonstiges"
         }
     }
 }

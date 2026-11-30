@@ -185,8 +185,12 @@ struct SwitchExerciseView: View {
                         Text("≈ " + (suggestion.weight.map { display.load($0, exercise: exercise) } ?? "–"))
                             .font(.subheadline.weight(.semibold))
                         Text("estimated").font(.caption2).foregroundStyle(.secondary)
+                    case .strengthProfile:
+                        Text("≈ " + (suggestion.weight.map { display.load($0, exercise: exercise) } ?? "–"))
+                            .font(.subheadline.weight(.semibold))
+                        Text("aus Kraftprofil").font(.caption2).foregroundStyle(.secondary)
                     case .none:
-                        Text("New").font(.caption).foregroundStyle(.secondary)
+                        Text("Neu").font(.caption).foregroundStyle(.secondary)
                     }
                 }
                 .monospacedDigit()

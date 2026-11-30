@@ -3,11 +3,16 @@ import Foundation
 /// A single exercise, either from the seeded system library or created by the user.
 public struct ExerciseDefinition: Codable, Hashable, Sendable, Identifiable {
     public let id: UUID
+    /// Stable English name (identity for seeds, rules and tests).
     public var name: String
+    /// German name shown in the app.
+    public var displayName: String?
     public var muscleGroup: MuscleGroup
     public var secondaryMuscles: [MuscleGroup]
     public var movementPattern: MovementPattern
     public var equipment: Equipment
+    /// Equipment needed at the location (used to filter plans for home or gym).
+    public var needs: [AvailableEquipment]?
     public var loadType: LoadType
     public var unitType: ExerciseUnitType
     public var instructions: String
@@ -62,6 +67,13 @@ public struct ExerciseDefinition: Codable, Hashable, Sendable, Identifiable {
         self.isSystem = isSystem
     }
 
+    /// Name shown to the user.
+    public var title: String { displayName ?? name }
+
+    public func isAvailable(with equipment: Set<AvailableEquipment>) -> Bool {
+        (needs ?? []).allSatisfy(equipment.contains)
+    }
+
     /// Repetition range used for suggestions, e.g. 8–10 for a target of 10.
     public var repRange: ClosedRange<Int> {
         if unitType == .duration { return max(1, targetReps - 15)...targetReps }
@@ -74,7 +86,7 @@ public struct ExerciseDefinition: Codable, Hashable, Sendable, Identifiable {
     public func matches(_ query: String) -> Bool {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !q.isEmpty else { return true }
-        if name.lowercased().contains(q) { return true }
+        if name.lowercased().contains(q) || (displayName?.lowercased().contains(q) ?? false) { return true }
         return aliases.contains { $0.lowercased().contains(q) }
     }
 
@@ -97,7 +109,7 @@ public struct ExerciseDefinition: Codable, Hashable, Sendable, Identifiable {
         case .barbell, .machine, .cable: 2.5
         case .bodyweight, .other: 2.5
         }
-        return ExerciseDefinition(
+        var definition = ExerciseDefinition(
             id: id,
             name: name,
             muscleGroup: muscleGroup,
@@ -112,5 +124,13 @@ public struct ExerciseDefinition: Codable, Hashable, Sendable, Identifiable {
             symbol: muscleGroup.symbolName,
             isSystem: false
         )
+        definition.needs = switch equipment {
+        case .barbell: [.barbell]
+        case .dumbbell: [.dumbbells]
+        case .machine: [.machines]
+        case .cable: [.cables]
+        case .bodyweight, .other: []
+        }
+        return definition
     }
 }

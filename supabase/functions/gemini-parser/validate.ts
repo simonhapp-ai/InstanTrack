@@ -1,7 +1,7 @@
 // Pure validation + prompt logic for the gemini-parser function.
 // No runtime imports, so it runs under Deno (Edge Functions) and Node (tests).
 
-export const TASKS = ['food_parse', 'exercise_alternatives'] as const
+export const TASKS = ['food_parse', 'exercise_alternatives', 'explain'] as const
 export type Task = (typeof TASKS)[number]
 
 export const FOOD_UNITS = ['g', 'ml', 'piece', 'slice', 'serving'] as const
@@ -15,6 +15,9 @@ export const LIMITS = {
   maxNameLength: 80,
   maxQuantity: 5000,
   maxAlternatives: 5,
+  maxQuestionLength: 300,
+  maxAnswerLength: 1500,
+  maxRelated: 3,
 }
 
 export interface ParserRequest {
@@ -27,6 +30,11 @@ export interface FoodItem {
   name: string
   quantity: number
   unit: FoodUnit
+}
+
+export interface ExplainResult {
+  answer: string
+  related: string[]
 }
 
 export interface ExerciseAlternative {
@@ -60,6 +68,19 @@ export function validateRequest(body: unknown): Result<ParserRequest> {
   if (trimmed.length === 0) return fail('"input" must not be empty.')
   if (trimmed.length > LIMITS.maxInputLength) return fail(`"input" is limited to ${LIMITS.maxInputLength} characters.`)
 
+  if (task === 'explain') {
+    if (trimmed.length > LIMITS.maxQuestionLength) return fail(`Questions are limited to ${LIMITS.maxQuestionLength} characters.`)
+    const titles: string[] = []
+    if (candidates !== undefined) {
+      if (!Array.isArray(candidates) || candidates.length > 30) return fail('"candidates" must be an array of at most 30 titles.')
+      for (const candidate of candidates) {
+        if (typeof candidate !== 'string' || candidate.trim().length === 0 || candidate.length > 120) return fail('Invalid title.')
+        if (!titles.includes(candidate.trim())) titles.push(candidate.trim())
+      }
+    }
+    return ok({ task: 'explain', input: trimmed, candidates: titles })
+  }
+
   if (task === 'exercise_alternatives') {
     if (!Array.isArray(candidates) || candidates.length === 0) {
       return fail('"candidates" must be a non-empty array for exercise_alternatives.')
@@ -80,6 +101,18 @@ export function validateRequest(body: unknown): Result<ParserRequest> {
 
 /** Structured-output schema passed to Gemini (OpenAPI subset). */
 export function responseSchema(request: ParserRequest): Record<string, unknown> {
+  if (request.task === 'explain') {
+    const related: Record<string, unknown> = { type: 'STRING' }
+    if (request.candidates && request.candidates.length > 0) related.enum = request.candidates
+    return {
+      type: 'OBJECT',
+      properties: {
+        answer: { type: 'STRING' },
+        related: { type: 'ARRAY', items: related },
+      },
+      required: ['answer'],
+    }
+  }
   if (request.task === 'food_parse') {
     return {
       type: 'OBJECT',
@@ -121,6 +154,15 @@ export function responseSchema(request: ParserRequest): Record<string, unknown> 
 }
 
 export function systemInstruction(task: Task): string {
+  if (task === 'explain') {
+    return [
+      'Du erklärst Trainings-, Ernährungs- und Biologiefragen für Freizeitsportler auf Deutsch.',
+      'Antworte kurz (höchstens 120 Wörter), klar, evidenzbasiert und ohne Fachchinesisch.',
+      'Keine Diagnosen und keine Behandlungsempfehlungen: Bei Schmerzen oder Verletzungen empfiehl ärztliche oder physiotherapeutische Abklärung.',
+      'Erfinde keine Studien und keine exakten Zahlen, wenn du unsicher bist.',
+      'Wenn passende Artikel in der Liste stehen, nenne bis zu 3 ihrer Titel exakt in "related".',
+    ].join(' ')
+  }
   if (task === 'food_parse') {
     return [
       'You extract foods and amounts from a short meal description for a nutrition log.',
@@ -142,6 +184,10 @@ export function systemInstruction(task: Task): string {
 
 export function userPrompt(request: ParserRequest): string {
   if (request.task === 'food_parse') return request.input
+  if (request.task === 'explain') {
+    const titles = request.candidates ?? []
+    return titles.length > 0 ? `${request.input}\n\nArtikel: ${titles.join(' | ')}` : request.input
+  }
   return `${request.input}\n\nCandidates: ${(request.candidates ?? []).join(' | ')}`
 }
 
@@ -171,6 +217,22 @@ export function validateFoodResult(raw: unknown): Result<{ items: FoodItem[] }> 
     items.push({ name, quantity, unit: unit as FoodUnit })
   }
   return ok({ items })
+}
+
+/** Validates an explanation; related titles must come from the offered list. */
+export function validateExplainResult(raw: unknown, titles: string[]): Result<ExplainResult> {
+  if (!isRecord(raw)) return fail('Result is not an object.')
+  const answer = typeof raw.answer === 'string' ? raw.answer.trim() : ''
+  if (answer.length === 0) return fail('Missing "answer".')
+  if (answer.length > LIMITS.maxAnswerLength) return fail('Answer too long.')
+  const allowed = new Map(titles.map((title) => [title.toLowerCase(), title]))
+  const related: string[] = []
+  for (const entry of Array.isArray(raw.related) ? raw.related : []) {
+    const title = typeof entry === 'string' ? allowed.get(entry.trim().toLowerCase()) : undefined
+    if (title && !related.includes(title)) related.push(title)
+    if (related.length >= LIMITS.maxRelated) break
+  }
+  return ok({ answer, related })
 }
 
 /** Validates alternatives and keeps only names from the candidate list. */

@@ -1,0 +1,236 @@
+import XCTest
+@testable import InstanTrackKit
+
+final class StrengthProfileTests: XCTestCase {
+    private func lib(_ name: String) -> ExerciseDefinition { ExerciseLibrary.exercise(named: name)! }
+
+    func testBenchmarksBecomeAProfileForEveryExercise() throws {
+        let profile = StrengthProfileBuilder.build(
+            performances: [],
+            benchmarks: [StrengthBenchmark(exerciseId: lib("Bench Press").id, weight: 80, reps: 8)],
+            endurance: nil, bodyWeight: 80, sex: .male, experience: .oneToThreeYears
+        )
+        // Bench 80×8 → e1RM ≈ 101.3 kg, measured from the user's own value.
+        let bench = try XCTUnwrap(profile.domains["horizontal_press"])
+        XCTAssertEqual(bench.referenceOneRepMax, 101.33, accuracy: 0.01)
+        XCTAssertEqual(bench.source, .benchmark)
+        XCTAssertEqual(profile.measuredDomainCount, 1)
+
+        // Applied to an exercise never done: dumbbell bench (75 % total, per hand), 10 reps @ 2 RIR.
+        XCTAssertEqual(profile.workingWeight(for: lib("Dumbbell Bench Press"), reps: 10), 26)
+        // Other movement families are estimated from the same overall level – and say so.
+        let squat = try XCTUnwrap(profile.domains["squat"])
+        XCTAssertEqual(squat.source, .estimated)
+        XCTAssertEqual(squat.relativeToStandard, profile.strengthIndex, accuracy: 0.0001)
+        XCTAssertNotNil(profile.workingWeight(for: lib("Leg Press"), reps: 10))
+    }
+
+    func testHistoryBeatsBenchmarks() {
+        let performance = ExercisePerformance(workoutId: UUID(), exerciseId: lib("Bench Press").id, date: .now,
+                                              sets: [LoggedSet(setNumber: 1, weight: 90, reps: 6)])
+        let profile = StrengthProfileBuilder.build(
+            performances: [performance],
+            benchmarks: [StrengthBenchmark(exerciseId: lib("Bench Press").id, weight: 60, reps: 8)],
+            endurance: nil, bodyWeight: 80, sex: .male, experience: .new
+        )
+        XCTAssertEqual(profile.domains["horizontal_press"]?.source, .history)
+        XCTAssertEqual(profile.domains["horizontal_press"]?.referenceOneRepMax ?? 0, 108, accuracy: 0.01)
+    }
+
+    func testWithoutDataTheExperienceLevelIsUsed() {
+        let beginner = StrengthProfileBuilder.build(performances: [], benchmarks: [], endurance: nil,
+                                                    bodyWeight: 70, sex: .female, experience: .new)
+        let advanced = StrengthProfileBuilder.build(performances: [], benchmarks: [], endurance: nil,
+                                                    bodyWeight: 70, sex: .female, experience: .moreThanThreeYears)
+        XCTAssertEqual(beginner.level, .starter)
+        XCTAssertEqual(advanced.level, .strong)
+        let press = lib("Machine Chest Press")
+        XCTAssertLessThan(beginner.workingWeight(for: press, reps: 10)!, advanced.workingWeight(for: press, reps: 10)!)
+        XCTAssertTrue(beginner.domains.values.allSatisfy { $0.source == .estimated })
+    }
+
+    func testMedianIndexIsRobustAgainstOneOutlier() {
+        let profile = StrengthProfileBuilder.build(
+            performances: [],
+            benchmarks: [
+                StrengthBenchmark(exerciseId: lib("Bench Press").id, weight: 84, reps: 1),     // ratio 1.0
+                StrengthBenchmark(exerciseId: lib("Squat").id, weight: 112, reps: 1),          // ratio 1.0
+                StrengthBenchmark(exerciseId: lib("Barbell Curl").id, weight: 100, reps: 1),   // absurd outlier
+            ],
+            endurance: nil, bodyWeight: 80, sex: .male, experience: nil
+        )
+        XCTAssertEqual(profile.strengthIndex, 1.0, accuracy: 0.001)
+        XCTAssertEqual(profile.level, .intermediate)
+    }
+
+    func testEnduranceIsAppliedToBodyweightExercises() {
+        let profile = StrengthProfileBuilder.build(
+            performances: [], benchmarks: [],
+            endurance: EnduranceBenchmarks(fiveKSeconds: 25 * 60, maxPushUps: 30, maxPullUps: 8, plankSeconds: 90),
+            bodyWeight: 80, sex: .male, experience: .oneToThreeYears, age: 30
+        )
+        XCTAssertEqual(profile.targetReps(for: lib("Push-Up")), 18)
+        XCTAssertEqual(profile.targetReps(for: lib("Pull-Up")), 4)
+        XCTAssertEqual(profile.targetReps(for: lib("Plank")), 50)
+        XCTAssertEqual(profile.endurance.vo2max ?? 0, 38.3, accuracy: 0.3)
+        XCTAssertEqual(profile.endurance.cardioLevel, .fair)
+        XCTAssertEqual(profile.endurance.easyPaceSecondsPerKm, 366) // ≈ 6:06 min/km
+    }
+
+    func testProfileIsUsedForStartingSuggestionsOnlyAsLastResort() {
+        let profile = StrengthProfileBuilder.build(
+            performances: [], benchmarks: [StrengthBenchmark(exerciseId: lib("Bench Press").id, weight: 80, reps: 8)],
+            endurance: nil, bodyWeight: 80, sex: .male, experience: .oneToThreeYears
+        )
+        let target = lib("Incline Dumbbell Press")
+        let fromProfile = ConversionEngine.suggestStart(for: target, switchingFrom: nil, sourceSet: nil,
+                                                        targetLastPerformance: nil, rules: [], profile: profile)
+        XCTAssertTrue(fromProfile.isEstimate)
+        guard case .strengthProfile = fromProfile.basis else { return XCTFail("expected profile basis") }
+        XCTAssertNotNil(fromProfile.weight)
+
+        let own = ExercisePerformance(workoutId: UUID(), exerciseId: target.id, date: .now,
+                                      sets: [LoggedSet(setNumber: 1, weight: 20, reps: 10)])
+        let fromHistory = ConversionEngine.suggestStart(for: target, switchingFrom: nil, sourceSet: nil,
+                                                        targetLastPerformance: own, rules: [], profile: profile)
+        guard case .ownHistory = fromHistory.basis else { return XCTFail("own history must win") }
+    }
+
+    func testVo2maxRejectsImplausibleTimes() {
+        XCTAssertNil(StrengthProfileBuilder.vo2max(fiveKSeconds: 300))
+        XCTAssertNil(StrengthProfileBuilder.vo2max(fiveKSeconds: 10_000))
+        XCTAssertGreaterThan(StrengthProfileBuilder.vo2max(fiveKSeconds: 20 * 60)!, StrengthProfileBuilder.vo2max(fiveKSeconds: 30 * 60)!)
+    }
+}
+
+final class PlanGeneratorTests: XCTestCase {
+    private func lib(_ name: String) -> ExerciseDefinition { ExerciseLibrary.exercise(named: name)! }
+
+    func testGymPlanUsesSplitByDaysAndSessionLength() {
+        let plan = PlanGenerator.generate(PlanRequest(
+            location: .gym, equipment: TrainingLocation.gym.defaultEquipment, weekdays: [1, 3, 5],
+            sessionMinutes: 60, experience: .oneToThreeYears, goal: .bulk
+        ), userId: UUID())
+        XCTAssertEqual(plan.days.map(\.weekday), [1, 3, 5])
+        XCTAssertEqual(plan.days.map(\.workout.title), ["Push – Drücken", "Pull – Ziehen", "Beine"])
+        XCTAssertTrue(plan.days.allSatisfy { $0.workout.exercises.count == 6 })
+        XCTAssertTrue(plan.days.allSatisfy { Set($0.workout.exercises.map(\.exerciseId)).count == $0.workout.exercises.count })
+        XCTAssertEqual(plan.days[0].workout.exercises.first?.exerciseId, lib("Bench Press").id)
+    }
+
+    func testBeginnerGetsFullBodyAndFewerSets() {
+        let plan = PlanGenerator.generate(PlanRequest(
+            location: .gym, equipment: TrainingLocation.gym.defaultEquipment, weekdays: [2, 4, 6],
+            sessionMinutes: 45, experience: .new, goal: .maintenance
+        ), userId: UUID())
+        XCTAssertTrue(plan.days.allSatisfy { $0.workout.title.hasPrefix("Ganzkörper") })
+        XCTAssertTrue(plan.days.allSatisfy { $0.workout.exercises.count == 5 })
+        XCTAssertTrue(plan.days.flatMap(\.workout.exercises).allSatisfy { $0.sets <= 3 })
+    }
+
+    func testHomePlanOnlyUsesAvailableEquipment() {
+        let equipment: Set<AvailableEquipment> = [.dumbbells, .pullUpBar]
+        let plan = PlanGenerator.generate(PlanRequest(
+            location: .home, equipment: equipment, weekdays: [1, 2, 4, 5],
+            sessionMinutes: 45, experience: .underOneYear, goal: .cut
+        ), userId: UUID())
+        let exercises = plan.days.flatMap(\.workout.exercises).compactMap { ExerciseLibrary.exercise(id: $0.exerciseId) }
+        XCTAssertFalse(exercises.isEmpty)
+        XCTAssertTrue(exercises.allSatisfy { $0.isAvailable(with: equipment) }, exercises.map(\.name).joined(separator: ", "))
+        XCTAssertEqual(plan.days.map(\.workout.title), ["Oberkörper A", "Unterkörper A", "Oberkörper B", "Unterkörper B"])
+    }
+
+    func testInjuriesPreferencesAndSubGoals() {
+        let plan = PlanGenerator.generate(PlanRequest(
+            location: .gym, equipment: TrainingLocation.gym.defaultEquipment, weekdays: [1, 4],
+            sessionMinutes: 60, experience: .oneToThreeYears, goal: .bulk,
+            subGoals: [.coreStrength], injuries: [.lowerBack, .shoulder],
+            preferredExerciseIds: [lib("Hack Squat").id]
+        ), userId: UUID())
+        let names = plan.days.flatMap(\.workout.exercises).compactMap { ExerciseLibrary.exercise(id: $0.exerciseId)?.name }
+        XCTAssertFalse(names.contains("Deadlift"))
+        XCTAssertFalse(names.contains("Overhead Press"))
+        XCTAssertTrue(names.contains("Hack Squat"), "preferred exercise is used")
+        XCTAssertTrue(plan.days.allSatisfy { day in
+            day.workout.exercises.contains { ExerciseLibrary.exercise(id: $0.exerciseId)?.muscleGroup == .core }
+        }, "core strength sub-goal adds core work to every day")
+    }
+
+    func testStrengthGoalUsesLowRepsForMainLifts() {
+        let plan = PlanGenerator.generate(PlanRequest(
+            location: .gym, equipment: TrainingLocation.gym.defaultEquipment, weekdays: [1, 3, 5],
+            sessionMinutes: 60, experience: .moreThanThreeYears, goal: .maintenance, subGoals: [.strength]
+        ), userId: UUID())
+        let main = plan.days[0].workout.exercises[0]
+        XCTAssertEqual(main.repMin...main.repMax, 4...6)
+        XCTAssertEqual(main.sets, 4)
+    }
+
+    func testWeekdayHelpersAndDuration() {
+        XCTAssertEqual(PlanGenerator.suggestedWeekdays(count: 3), [1, 3, 5])
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Europe/Berlin")!
+        let monday = calendar.date(from: DateComponents(year: 2026, month: 11, day: 30))!
+        XCTAssertEqual(TrainingPlan.weekday(of: monday, calendar: calendar), 1)
+        XCTAssertEqual(TrainingPlan.weekday(of: monday.addingTimeInterval(6 * 86_400), calendar: calendar), 7)
+        let workout = PlannedWorkout(title: "x", focus: .push, exercises: [PlannedExercise(exerciseId: lib("Bench Press").id, sets: 3, repMin: 8, repMax: 10)])
+        XCTAssertEqual(workout.estimatedMinutes(exercise: ExerciseLibrary.exercise(id:)), 10)
+    }
+}
+
+final class BioAgeTests: XCTestCase {
+    func testHealthyHabitsLowerTheEstimate() {
+        let result = BioAgeEstimator.estimate(
+            age: 35, sex: .male,
+            answers: BioAgeAnswers(smoking: .never, sleepHours: 8, activeDaysPerWeek: 5, stress: .low, alcoholDrinksPerWeek: 1),
+            vo2max: 50, maxPushUps: 40, bodyMassIndex: 23
+        )
+        XCTAssertLessThan(result.estimatedAge, 35)
+        XCTAssertTrue(result.factors.allSatisfy { $0.years < 0 })
+    }
+
+    func testRiskFactorsRaiseTheEstimateAndAreClamped() {
+        let result = BioAgeEstimator.estimate(
+            age: 40, sex: .female,
+            answers: BioAgeAnswers(smoking: .current, sleepHours: 5, activeDaysPerWeek: 0, stress: .high, alcoholDrinksPerWeek: 20),
+            vo2max: 20, maxPushUps: 0, bodyMassIndex: 38
+        )
+        XCTAssertEqual(result.estimatedAge, 52, "clamped to +12 years")
+        XCTAssertEqual(result.factors.first?.label, "Rauchen")
+    }
+
+    func testBMI() {
+        XCTAssertEqual(BioAgeEstimator.bodyMassIndex(weightKg: 80, heightCm: 180) ?? 0, 24.69, accuracy: 0.01)
+        XCTAssertNil(BioAgeEstimator.bodyMassIndex(weightKg: 80, heightCm: nil))
+    }
+}
+
+final class ArticleAndExplainTests: XCTestCase {
+    func testArticlesLoadAndSearch() {
+        XCTAssertGreaterThanOrEqual(ArticleLibrary.bundled.count, 8)
+        XCTAssertEqual(Set(ArticleLibrary.bundled.map(\.id)).count, ArticleLibrary.bundled.count)
+        XCTAssertEqual(ArticleLibrary.search("Wie wachsen Muskeln").first?.slug, "wie-muskeln-wachsen")
+        XCTAssertFalse(ArticleLibrary.articles(for: .chest).isEmpty)
+        XCTAssertTrue(ArticleLibrary.search("xyz").isEmpty)
+    }
+
+    func testExplainValidation() throws {
+        let data = Data(#"{"success":true,"result":{"answer":"Muskeln wachsen durch Spannung.","related":["Wie Muskeln wachsen","Erfunden","Wie Muskeln wachsen"]}}"#.utf8)
+        let answer = try GeminiResponseValidator.validateExplain(data, allowedTitles: ["Wie Muskeln wachsen"])
+        XCTAssertEqual(answer.related, ["Wie Muskeln wachsen"])
+        XCTAssertThrowsError(try GeminiResponseValidator.validateExplain(Data(#"{"answer":"  "}"#.utf8), allowedTitles: []))
+        XCTAssertThrowsError(try GeminiResponseValidator.validateExplain(Data(#"{"related":[]}"#.utf8), allowedTitles: []))
+        let long = String(repeating: "a", count: 1_600)
+        XCTAssertThrowsError(try GeminiResponseValidator.validateExplain(Data("{\"answer\":\"\(long)\"}".utf8), allowedTitles: []))
+    }
+
+    func testEveryExerciseHasGermanNameAndNeeds() {
+        for exercise in ExerciseLibrary.exercises {
+            XCTAssertNotNil(exercise.displayName, exercise.name)
+            XCTAssertNotNil(exercise.needs, exercise.name)
+        }
+        XCTAssertEqual(ExerciseLibrary.exercise(named: "Bench Press")?.title, "Bankdrücken")
+        XCTAssertFalse(ExerciseLibrary.exercise(named: "Bench Press")!.isAvailable(with: [.dumbbells]))
+        XCTAssertTrue(ExerciseLibrary.exercise(named: "Push-Up")!.isAvailable(with: []))
+    }
+}

@@ -1,0 +1,102 @@
+[
+  {
+    "id": "A1000000-0000-4000-8000-000000000001",
+    "slug": "progressive-ueberlastung",
+    "title": "Progressive Überlastung: Warum du dich steigern musst",
+    "summary": "Dein Körper passt sich nur an, wenn er etwas mehr leisten muss als gewohnt.",
+    "body": "Muskeln und Nervensystem passen sich an das an, was du regelmäßig von ihnen verlangst. Machst du jede Woche exakt dasselbe, gibt es keinen Grund für Veränderung.\n\n**Progressive Überlastung** heißt: Du erhöhst den Reiz in kleinen Schritten – mehr Gewicht, mehr Wiederholungen, ein Satz mehr oder sauberere Technik.\n\n### So nutzt du es\n- Arbeite in einem Wiederholungsbereich, z. B. 8–10.\n- Schaffst du im ersten Satz 10 saubere Wiederholungen, erhöhe beim nächsten Mal leicht (2,5 kg bei großen Übungen, 1–2 kg bei kleinen).\n- Schaffst du weniger, bleib beim Gewicht und hol dir eine Wiederholung mehr.\n\nGenau diese Regel nutzt die App für ihre Vorschläge. Du entscheidest trotzdem immer selbst.",
+    "tags": ["training", "grundlagen"],
+    "muscle_groups": [],
+    "reading_minutes": 2
+  },
+  {
+    "id": "A1000000-0000-4000-8000-000000000002",
+    "slug": "wie-muskeln-wachsen",
+    "title": "Wie Muskeln wachsen",
+    "summary": "Spannung, genug Volumen und Erholung – mehr braucht Muskelaufbau nicht.",
+    "body": "Muskelwachstum entsteht vor allem durch **mechanische Spannung**: Die Muskelfasern arbeiten gegen einen Widerstand, der sie fordert. Besonders die letzten, schweren Wiederholungen eines Satzes zählen.\n\n### Die drei Hebel\n1. **Spannung** – Sätze nahe am Muskelversagen (1–3 Wiederholungen im Tank).\n2. **Volumen** – etwa 10–20 harte Sätze pro Muskel und Woche reichen den meisten.\n3. **Erholung** – Wachstum passiert zwischen den Einheiten: Schlaf, Eiweiß, Pausentage.\n\nMehr ist nicht automatisch besser: Wer sich nicht erholt, wird nicht stärker, sondern müde.",
+    "tags": ["training", "biologie"],
+    "muscle_groups": [],
+    "reading_minutes": 2
+  },
+  {
+    "id": "A1000000-0000-4000-8000-000000000003",
+    "slug": "rir-intensitaet",
+    "title": "RIR: Wie nah ans Muskelversagen?",
+    "summary": "Reps in Reserve helfen dir, hart, aber kontrolliert zu trainieren.",
+    "body": "**RIR** steht für *Reps in Reserve* – wie viele saubere Wiederholungen du am Satzende noch geschafft hättest.\n\n- **RIR 0:** Nichts geht mehr.\n- **RIR 1–2:** Sehr hart, aber kontrolliert – ideal für die meisten Sätze.\n- **RIR 4+:** Eher Aufwärmen.\n\nFür Muskelaufbau reichen meist 1–3 RIR. Bei schweren Grundübungen wie Kniebeuge oder Kreuzheben sind 2–3 RIR sicherer. Die Startgewichte der App sind bewusst so berechnet, dass etwa 2 Wiederholungen übrig bleiben.",
+    "tags": ["training", "intensität"],
+    "muscle_groups": [],
+    "reading_minutes": 2
+  },
+  {
+    "id": "A1000000-0000-4000-8000-000000000004",
+    "slug": "brust-verstehen",
+    "title": "Brust: Bankdrücken, Schrägbank und Fliegende",
+    "summary": "Welche Übung welchen Teil der Brust trifft – und wie sie zusammenhängen.",
+    "body": "Der große Brustmuskel hat einen oberen (Schlüsselbein-) und einen unteren (Brustbein-)Anteil.\n\n- **Bankdrücken flach** trifft vor allem den mittleren und unteren Teil und ist die stärkste Druckübung.\n- **Schrägbank (30–45°)** verlagert die Arbeit nach oben und zu den vorderen Schultern. Du schaffst dort meist ~85 % deines Flachbank-Gewichts.\n- **Kurzhanteln** erlauben mehr Bewegungsfreiheit; gesamt bewegst du etwa 75 % des Langhantelgewichts.\n- **Fliegende** dehnen den Muskel stark – gut als Ergänzung, nicht als Hauptübung.\n\nDiese Zusammenhänge nutzt die App, wenn du eine Übung wechselst.",
+    "tags": ["übungen", "brust"],
+    "muscle_groups": ["chest"],
+    "reading_minutes": 2
+  },
+  {
+    "id": "A1000000-0000-4000-8000-000000000005",
+    "slug": "ruecken-ziehen",
+    "title": "Rücken: Vertikal und horizontal ziehen",
+    "summary": "Latzug und Klimmzug bauen Breite, Rudern baut Dicke und Haltung.",
+    "body": "Dein Rücken besteht aus vielen Muskeln, die du mit zwei Bewegungsrichtungen trainierst:\n\n- **Vertikal ziehen** (Klimmzug, Latzug): vor allem der breite Rückenmuskel (Latissimus).\n- **Horizontal ziehen** (Rudern): mittlerer Rücken, Rhomboiden, hintere Schulter – wichtig für eine aufrechte Haltung.\n\nEine gute Faustregel: Mindestens so viele Zugsätze wie Drücksätze pro Woche. Das beugt Dysbalancen vor, besonders wenn du viel sitzt.",
+    "tags": ["übungen", "rücken", "haltung"],
+    "muscle_groups": ["back"],
+    "reading_minutes": 2
+  },
+  {
+    "id": "A1000000-0000-4000-8000-000000000006",
+    "slug": "beine-grunduebungen",
+    "title": "Beine: Kniebeuge, Kreuzheben und Po",
+    "summary": "Kniedominant oder hüftdominant – warum du beides brauchst.",
+    "body": "Beinübungen lassen sich grob in zwei Familien teilen:\n\n- **Kniedominant** (Kniebeuge, Beinpresse, Ausfallschritte): vor allem die vordere Oberschenkelmuskulatur.\n- **Hüftdominant** (Kreuzheben, Rumänisches Kreuzheben, Hip Thrust): Beinbeuger und Po.\n\nEin ausgewogener Beintag enthält aus beiden Familien mindestens eine Übung. Wenn das Knie zwickt, sind Hüftübungen und die Beinpresse oft angenehmer als tiefe Kniebeugen – im Zweifel lass Schmerzen ärztlich abklären.",
+    "tags": ["übungen", "beine"],
+    "muscle_groups": ["quads", "hamstrings", "glutes"],
+    "reading_minutes": 2
+  },
+  {
+    "id": "A1000000-0000-4000-8000-000000000007",
+    "slug": "schultern-gesund",
+    "title": "Schultern stark und gesund trainieren",
+    "summary": "Vordere, seitliche und hintere Schulter brauchen unterschiedliche Übungen.",
+    "body": "Der Deltamuskel hat drei Anteile:\n\n- **Vorne** – arbeitet bei jedem Drücken mit (Bankdrücken, Schulterdrücken).\n- **Seitlich** – sorgt für breite Schultern; am besten mit Seitheben.\n- **Hinten** – wird oft vergessen, ist aber wichtig für Haltung und Schultergesundheit (Reverse Flys, Face Pulls, Rudern).\n\nTipp: Leichte, kontrollierte Wiederholungen beim Seitheben bringen mehr als Schwung mit schweren Hanteln.",
+    "tags": ["übungen", "schultern", "haltung"],
+    "muscle_groups": ["shoulders"],
+    "reading_minutes": 2
+  },
+  {
+    "id": "A1000000-0000-4000-8000-000000000008",
+    "slug": "core-stabilitaet",
+    "title": "Core: Stabilität statt nur Crunches",
+    "summary": "Dein Rumpf soll vor allem Bewegung verhindern können.",
+    "body": "Der Core ist mehr als das Sixpack: Bauch, seitliche Bauchmuskeln, tiefe Rumpfmuskulatur und unterer Rücken arbeiten zusammen.\n\n- **Anti-Streckung** (Plank, Dead Bug): Der Rumpf bleibt stabil, obwohl Arme oder Beine arbeiten.\n- **Anti-Seitneigung** (Seitstütz): stabilisiert seitlich.\n- **Einrollen** (Crunch, Beinheben): klassisches Bauchtraining.\n\nEin starker Core macht Kniebeuge, Kreuzheben und Überkopfdrücken sicherer und stärker.",
+    "tags": ["übungen", "core"],
+    "muscle_groups": ["core"],
+    "reading_minutes": 2
+  },
+  {
+    "id": "A1000000-0000-4000-8000-000000000009",
+    "slug": "schlaf-regeneration",
+    "title": "Schlaf: Dein unterschätzter Trainingspartner",
+    "summary": "Wer zu wenig schläft, wird langsamer stärker und hat mehr Hunger.",
+    "body": "Im Schlaf repariert dein Körper die Muskeln, die du im Training gefordert hast, und das Nervensystem erholt sich.\n\n- **7–9 Stunden** sind für die meisten Erwachsenen ideal.\n- Schon wenige kurze Nächte senken Kraft und Motivation messbar.\n- Schlafmangel steigert den Appetit – gerade in einer Diät wichtig.\n\nTipps: feste Zeiten, dunkles und kühles Zimmer, kein schweres Training direkt vor dem Schlafengehen.",
+    "tags": ["erholung", "schlaf"],
+    "muscle_groups": [],
+    "reading_minutes": 2
+  },
+  {
+    "id": "A1000000-0000-4000-8000-000000000010",
+    "slug": "eiweiss-kalorien",
+    "title": "Eiweiß und Kalorien im Aufbau und in der Diät",
+    "summary": "Die Phase bestimmt die Kalorien, Eiweiß bleibt immer wichtig.",
+    "body": "- **Aufbau:** leichter Überschuss (~200–300 kcal über Bedarf) reicht. Mehr macht vor allem Fett.\n- **Definition:** moderates Defizit (~300–500 kcal), damit die Kraft erhalten bleibt.\n- **Halten:** Gewicht stabil, Fokus auf Leistung.\n\n**Eiweiß:** etwa 1,6–2,2 g pro kg Körpergewicht und Tag – in der Diät eher am oberen Ende.\n\nDie App zeigt dir deine Tageswerte. Fehlen bei einem Produkt Nährwerte, bleiben sie unbekannt statt geschätzt.",
+    "tags": ["ernährung"],
+    "muscle_groups": [],
+    "reading_minutes": 2
+  }
+]

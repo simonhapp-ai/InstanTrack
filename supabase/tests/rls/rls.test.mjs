@@ -177,6 +177,42 @@ test('service_role (server-side secret key) can read and maintain all rows', asy
   assert.ok((await as('service', 'select id from public.sync_metadata')).rows)
 })
 
+test('fitness profile fields are writable by the owner only', async () => {
+  await as(USER_A, `update public.profiles set sex = 'male', birth_year = 1994, height_cm = 182, experience = 'one_to_three_years',
+    injuries = array['knee'], sub_goals = array['core_strength'],
+    strength_benchmarks = '[{"exercise_id":"E1000000-0000-4000-8000-000000000001","weight":80,"reps":8}]'::jsonb,
+    endurance = '{"five_k_seconds":1500}'::jsonb, updated_at = now() where id = $1`, [USER_A])
+  const { rows } = await as(USER_A, 'select experience, strength_benchmarks from public.profiles')
+  assert.equal(rows[0].experience, 'one_to_three_years')
+  assert.equal(rows[0].strength_benchmarks[0].weight, 80)
+  const foreign = await as(USER_B, `update public.profiles set experience = 'new' where id = $1`, [USER_A])
+  assert.equal(foreign.affectedRows, 0)
+  await rejects(as(USER_A, `update public.profiles set experience = 'pro' where id = $1`, [USER_A]), /check constraint/)
+})
+
+test('training plans are private to their owner', async () => {
+  const plan = 'aa000000-0000-4000-8000-0000000000c1'
+  await as(USER_A, `insert into public.training_plans (id, user_id, name, location, equipment, session_minutes, sub_goals,
+    preferred_exercise_ids, days) values ($1, $2, 'Gym-Plan', 'gym', array['barbell'], 60, array['muscle'],
+    array['e1000000-0000-4000-8000-000000000001']::uuid[],
+    '[{"weekday":1,"workout":{"id":"aa000000-0000-4000-8000-0000000000c2","title":"Push","focus":"push","exercises":[]}}]'::jsonb)`, [plan, USER_A])
+  assert.equal((await as(USER_A, 'select id from public.training_plans')).rows.length, 1)
+  assert.equal((await as(USER_B, 'select id from public.training_plans')).rows.length, 0)
+  assert.equal((await as(USER_B, `update public.training_plans set name = 'x' where id = $1`, [plan])).affectedRows, 0)
+  await rejects(as(USER_B, `insert into public.training_plans (id, user_id, name, location, session_minutes)
+    values (gen_random_uuid(), $1, 'x', 'gym', 60)`, [USER_A]), /row-level security/)
+  await rejects(as(null, 'select * from public.training_plans'), /permission denied/)
+})
+
+test('articles and the exercise library (German names) are public, read-only content', async () => {
+  const articles = await as(null, 'select slug, title from public.articles')
+  assert.ok(articles.rows.length >= 8)
+  const bench = await as(null, `select display_name, needs from public.exercises where id = 'e1000000-0000-4000-8000-000000000001'`)
+  assert.deepEqual(bench.rows[0], { display_name: 'Bankdrücken', needs: ['barbell', 'bench'] })
+  assert.ok((await as(null, 'select count(*)::int as n from public.exercises')).rows[0].n >= 52)
+  await rejects(as(USER_A, `update public.articles set title = 'x'`), /permission denied/)
+})
+
 test('anon cannot delete accounts; a user deletes only their own account', async () => {
   await rejects(as(null, 'select public.delete_my_account()'), /permission denied/)
   await as(USER_B, `insert into public.workout_sessions (id, user_id, started_at, focus) values (gen_random_uuid(), $1, now(), 'legs')`, [USER_B])

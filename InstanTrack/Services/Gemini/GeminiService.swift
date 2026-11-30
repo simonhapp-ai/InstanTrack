@@ -9,8 +9,8 @@ enum GeminiServiceError: LocalizedError, Equatable {
 
     var errorDescription: String? {
         switch self {
-        case .unavailable, .invalidResponse: "AI input isn't available right now."
-        case .rateLimited: "AI input is busy right now. Try again in a minute."
+        case .unavailable, .invalidResponse: "Die KI ist gerade nicht verfügbar."
+        case .rateLimited: "Die KI ist gerade ausgelastet. Versuch es in einer Minute noch mal."
         }
     }
 }
@@ -22,6 +22,8 @@ protocol GeminiService: AnyObject {
     var isAvailable: Bool { get }
     func parseFood(_ text: String) async throws -> [FoodParseItem]
     func exerciseAlternatives(for exercise: String, situation: String, candidates: [String]) async throws -> [ExerciseAlternativeSuggestion]
+    /// Short explanation for a training question; related titles come from `articleTitles` only.
+    func explain(_ question: String, articleTitles: [String]) async throws -> ExplainAnswer
 }
 
 /// Calls the `gemini-parser` Edge Function with the user's session.
@@ -52,7 +54,7 @@ final class SupabaseGeminiService: GeminiService {
     }
 
     func exerciseAlternatives(for exercise: String, situation: String, candidates: [String]) async throws -> [ExerciseAlternativeSuggestion] {
-        let input = Self.limit("Current exercise: \(exercise). Situation: \(situation)")
+        let input = Self.limit("Aktuelle Übung: \(exercise). Situation: \(situation)")
         let data = try await invoke(GeminiParserRequest(task: .exerciseAlternatives, input: input, candidates: candidates))
         do {
             let result = try GeminiResponseValidator.validateExerciseAlternatives(data, allowedNames: candidates)
@@ -60,6 +62,19 @@ final class SupabaseGeminiService: GeminiService {
             return result
         } catch {
             analytics.track(.geminiFailure, ["task": GeminiTask.exerciseAlternatives.rawValue, "reason": "validation"])
+            throw Self.map(error)
+        }
+    }
+
+    func explain(_ question: String, articleTitles: [String]) async throws -> ExplainAnswer {
+        let input = String(question.trimmingCharacters(in: .whitespacesAndNewlines).prefix(300))
+        let data = try await invoke(GeminiParserRequest(task: .explain, input: input, candidates: Array(articleTitles.prefix(30))))
+        do {
+            let answer = try GeminiResponseValidator.validateExplain(data, allowedTitles: articleTitles)
+            analytics.track(.geminiSuccess, ["task": GeminiTask.explain.rawValue])
+            return answer
+        } catch {
+            analytics.track(.geminiFailure, ["task": GeminiTask.explain.rawValue, "reason": "validation"])
             throw Self.map(error)
         }
     }
@@ -100,6 +115,7 @@ final class UnavailableGeminiService: GeminiService {
     func exerciseAlternatives(for exercise: String, situation: String, candidates: [String]) async throws -> [ExerciseAlternativeSuggestion] {
         throw GeminiServiceError.unavailable
     }
+    func explain(_ question: String, articleTitles: [String]) async throws -> ExplainAnswer { throw GeminiServiceError.unavailable }
 }
 
 #if DEBUG
@@ -122,6 +138,11 @@ final class MockGeminiService: GeminiService {
     func exerciseAlternatives(for exercise: String, situation: String, candidates: [String]) async throws -> [ExerciseAlternativeSuggestion] {
         if shouldFail { throw GeminiServiceError.unavailable }
         return alternatives.filter { candidates.contains($0.exercise) }
+    }
+
+    func explain(_ question: String, articleTitles: [String]) async throws -> ExplainAnswer {
+        if shouldFail { throw GeminiServiceError.unavailable }
+        return ExplainAnswer(answer: "Beispielantwort für die Vorschau.", related: Array(articleTitles.prefix(1)))
     }
 }
 #endif

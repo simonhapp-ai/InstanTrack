@@ -162,6 +162,7 @@ final class SyncEngine {
         case .foodEntry: return try decodeAndApply(FoodEntry.self)
         case .bodyWeight: return try decodeAndApply(BodyWeightEntry.self)
         case .conversionPreference: return try decodeAndApply(ConversionPreference.self)
+        case .trainingPlan: return try decodeAndApply(TrainingPlan.self)
         }
     }
 

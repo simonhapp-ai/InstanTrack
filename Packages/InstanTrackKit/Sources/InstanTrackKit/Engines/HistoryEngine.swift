@@ -110,9 +110,9 @@ public enum ProgressDelta: Hashable, Sendable {
             return "\(sign)\(SetFormatter.weight(abs(kg), unit: unit)) \(unit.symbol)"
         case .reps(let reps):
             let sign = reps > 0 ? "+" : "−"
-            return "\(sign)\(abs(reps)) rep\(abs(reps) == 1 ? "" : "s")"
+            return "\(sign)\(abs(reps)) Wdh."
         case .same:
-            return "Matched last time"
+            return "Wie letztes Mal"
         }
     }
 }

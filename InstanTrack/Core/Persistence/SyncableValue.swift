@@ -71,6 +71,12 @@ extension BodyWeightEntry: SyncableValue {
     var sortDate: Date { measuredAt }
 }
 
+extension TrainingPlan: SyncableValue {
+    static var entityType: SyncEntityType { .trainingPlan }
+    var ownerId: UUID { userId }
+    var sortDate: Date { createdAt }
+}
+
 extension ConversionPreference: SyncableValue {
     static var entityType: SyncEntityType { .conversionPreference }
     var ownerId: UUID { userId }

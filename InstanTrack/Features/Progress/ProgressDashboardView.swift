@@ -33,7 +33,7 @@ struct ProgressDashboardView: View {
             .background(Theme.background)
             .navigationTitle("Progress")
             .task {
-                healthWeights = await session.health.bodyMass(days: 90)
+                healthWeights = []
                 if selectedExerciseId == nil { selectedExerciseId = trained.first?.id }
             }
         }

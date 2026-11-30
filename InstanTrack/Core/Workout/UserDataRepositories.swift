@@ -118,3 +118,57 @@ final class ProfileRepository {
         store.save(CustomExercise(userId: store.userId, name: name, muscleGroup: muscleGroup, equipment: equipment))
     }
 }
+
+/// Training plans (one per location; the most recently used active plan is "current").
+@MainActor
+final class PlanRepository {
+    let store: LocalStore
+
+    init(store: LocalStore) {
+        self.store = store
+    }
+
+    func plans() -> [TrainingPlan] {
+        store.all(TrainingPlan.self).sorted { $0.updatedAt > $1.updatedAt }
+    }
+
+    func currentPlan(location: TrainingLocation? = nil) -> TrainingPlan? {
+        let candidates = plans().filter(\.isActive)
+        if let location { return candidates.first { $0.location == location } }
+        return candidates.first
+    }
+
+    /// Saves a plan; an active plan replaces the previous active plan of the same location.
+    @discardableResult
+    func save(_ plan: TrainingPlan) -> TrainingPlan {
+        if plan.isActive {
+            for var other in plans() where other.id != plan.id && other.isActive && other.location == plan.location {
+                other.isActive = false
+                store.save(other)
+            }
+        }
+        return store.save(plan)
+    }
+
+    func delete(_ plan: TrainingPlan) { store.softDelete(plan) }
+
+    /// Marks a plan as used (it becomes the current plan shown first).
+    func touch(_ plan: TrainingPlan) { store.save(plan) }
+}
+
+/// Bio-age answers stay on this device only (lifestyle/health information).
+@MainActor
+struct BioAgeStore {
+    let userId: UUID
+    var defaults: UserDefaults = .standard
+
+    private var key: String { "bioage.answers.\(userId)" }
+
+    func load() -> BioAgeAnswers? {
+        defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(BioAgeAnswers.self, from: $0) }
+    }
+
+    func save(_ answers: BioAgeAnswers) {
+        if let data = try? JSONEncoder().encode(answers) { defaults.set(data, forKey: key) }
+    }
+}

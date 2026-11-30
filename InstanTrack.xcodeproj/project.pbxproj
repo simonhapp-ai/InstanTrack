@@ -240,9 +240,10 @@
 				};
 			};
 			buildConfigurationList = AA00000000000000000000A0 /* Build configuration list for PBXProject "InstanTrack" */;
-			developmentRegion = en;
+			developmentRegion = de;
 			hasScannedForEncodings = 0;
 			knownRegions = (
+				de,
 				en,
 				Base,
 			);
@@ -406,8 +407,8 @@
 				INFOPLIST_FILE = "Config/InstanTrack-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = "$(APP_DISPLAY_NAME)";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.healthcare-fitness";
-				INFOPLIST_KEY_NSCameraUsageDescription = "The camera is used to scan food barcodes. Images are not stored.";
-				INFOPLIST_KEY_NSHealthShareUsageDescription = "Your steps, active energy and body weight are shown as context next to your training. Health data stays on this device and is never used for advertising.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Die Kamera wird zum Scannen von Lebensmittel-Barcodes genutzt. Es werden keine Bilder gespeichert.";
+				INFOPLIST_KEY_NSHealthShareUsageDescription = "InstanTrack zeigt deine Schritte und deinen Schlaf neben deinem Training an. Die Daten bleiben auf deinem Gerät und werden nie für Werbung genutzt.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -441,8 +442,8 @@
 				INFOPLIST_FILE = "Config/InstanTrack-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = "$(APP_DISPLAY_NAME)";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.healthcare-fitness";
-				INFOPLIST_KEY_NSCameraUsageDescription = "The camera is used to scan food barcodes. Images are not stored.";
-				INFOPLIST_KEY_NSHealthShareUsageDescription = "Your steps, active energy and body weight are shown as context next to your training. Health data stays on this device and is never used for advertising.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Die Kamera wird zum Scannen von Lebensmittel-Barcodes genutzt. Es werden keine Bilder gespeichert.";
+				INFOPLIST_KEY_NSHealthShareUsageDescription = "InstanTrack zeigt deine Schritte und deinen Schlaf neben deinem Training an. Die Daten bleiben auf deinem Gerät und werden nie für Werbung genutzt.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;

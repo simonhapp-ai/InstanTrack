@@ -1,0 +1,69 @@
+import Foundation
+import InstanTrackKit
+
+/// Everything the onboarding collects. Kept on the device until an account exists,
+/// then applied once to the profile (and turned into the first training plan).
+struct OnboardingDraft: Codable, Equatable {
+    var name = ""
+    var birthYear: Int?
+    var sex: Sex?
+    var heightCm: Double?
+    var weightKg: Double?
+    var units: WeightUnit = .kg
+    var goal: GoalPhase = .maintenance
+    var programWeeks = 12
+    var experience: ExperienceLevel = .underOneYear
+    var benchmarks: [StrengthBenchmark] = []
+    var endurance = EnduranceBenchmarks()
+    var injuries: [Injury] = []
+    // Plan
+    var location: TrainingLocation = .gym
+    var equipment: Set<AvailableEquipment> = TrainingLocation.gym.defaultEquipment
+    var weekdays: [Int] = [1, 3, 5]
+    var sessionMinutes = 60
+    var subGoals: [SubGoal] = [.muscle]
+    var preferredExerciseIds: [UUID] = []
+    // Optional extras
+    var bioAge: BioAgeAnswers?
+    var wantsHealth = false
+
+    var age: Int? { birthYear.map { Calendar.current.component(.year, from: .now) - $0 } }
+
+    var planRequest: PlanRequest {
+        PlanRequest(location: location, equipment: equipment, weekdays: weekdays, sessionMinutes: sessionMinutes,
+                    experience: experience, goal: goal, subGoals: subGoals, injuries: injuries,
+                    preferredExerciseIds: preferredExerciseIds)
+    }
+
+    /// Profile preview while the user is still typing.
+    func strengthProfile(history: [ExercisePerformance] = []) -> StrengthProfile {
+        StrengthProfileBuilder.build(performances: history, benchmarks: benchmarks, endurance: endurance,
+                                     bodyWeight: weightKg, sex: sex, experience: experience, age: age)
+    }
+
+    // MARK: Persistence
+
+    private static let key = "onboarding.draft.v2"
+
+    static func load(from defaults: UserDefaults = .standard) -> OnboardingDraft? {
+        defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(OnboardingDraft.self, from: $0) }
+    }
+
+    func save(to defaults: UserDefaults = .standard) {
+        if let data = try? JSONEncoder().encode(self) { defaults.set(data, forKey: Self.key) }
+    }
+
+    static func clear(from defaults: UserDefaults = .standard) {
+        defaults.removeObject(forKey: key)
+    }
+}
+
+/// Inputs the strength profile needs from the user profile.
+struct StrengthProfileInputs {
+    var benchmarks: [StrengthBenchmark] = []
+    var endurance: EnduranceBenchmarks?
+    var bodyWeight: Double?
+    var sex: Sex?
+    var experience: ExperienceLevel?
+    var age: Int?
+}

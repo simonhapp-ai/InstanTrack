@@ -24,9 +24,17 @@ public enum GoalPhase: String, Codable, CaseIterable, Sendable, Hashable {
 
     public var displayName: String {
         switch self {
-        case .bulk: "Bulk"
-        case .cut: "Cut"
-        case .maintenance: "Maintenance"
+        case .bulk: "Aufbau"
+        case .cut: "Definition"
+        case .maintenance: "Halten"
+        }
+    }
+
+    public var detail: String {
+        switch self {
+        case .bulk: "Muskeln aufbauen, leichter Kalorienüberschuss"
+        case .cut: "Fett verlieren, Kraft halten"
+        case .maintenance: "Stärker werden bei stabilem Gewicht"
         }
     }
 }
@@ -40,6 +48,17 @@ public struct UserProfile: Codable, Hashable, Sendable, Identifiable {
     public var goalPhaseStartedAt: Date?
     public var calorieTarget: Int?
     public var proteinTarget: Int?
+    /// End of the current program (e.g. a 12-week cut).
+    public var goalEndDate: Date?
+    public var sex: Sex?
+    public var birthYear: Int?
+    public var heightCm: Double?
+    public var experience: ExperienceLevel?
+    public var injuries: [Injury]?
+    public var subGoals: [SubGoal]?
+    public var strengthBenchmarks: [StrengthBenchmark]?
+    public var endurance: EnduranceBenchmarks?
+    public var onboardingCompletedAt: Date?
     public var createdAt: Date
     public var updatedAt: Date
 
@@ -61,13 +80,23 @@ public struct UserProfile: Codable, Hashable, Sendable, Identifiable {
         self.updatedAt = updatedAt
     }
 
+    public func age(now: Date = .now, calendar: Calendar = .current) -> Int? {
+        birthYear.map { calendar.component(.year, from: now) - $0 }
+    }
+
     enum CodingKeys: String, CodingKey, CaseIterable {
-        case id, email, units
+        case id, email, units, sex, experience, injuries, endurance
         case displayName = "display_name"
         case goalPhase = "goal_phase"
         case goalPhaseStartedAt = "goal_phase_started_at"
         case calorieTarget = "calorie_target"
         case proteinTarget = "protein_target"
+        case goalEndDate = "goal_end_date"
+        case birthYear = "birth_year"
+        case heightCm = "height_cm"
+        case subGoals = "sub_goals"
+        case strengthBenchmarks = "strength_benchmarks"
+        case onboardingCompletedAt = "onboarding_completed_at"
         case createdAt = "created_at"
         case updatedAt = "updated_at"
     }

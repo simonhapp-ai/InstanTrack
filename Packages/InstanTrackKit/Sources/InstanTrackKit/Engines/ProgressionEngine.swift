@@ -25,10 +25,10 @@ public struct ProgressionSuggestion: Hashable, Sendable {
     }
 
     public func text(unit: WeightUnit = .kg, exercise: ExerciseDefinition? = nil) -> String {
-        if exercise?.unitType == .duration { return "\(reps)s" }
+        if exercise?.unitType == .duration { return "\(reps) s" }
         let range = repRange.lowerBound == repRange.upperBound
             ? "\(repRange.upperBound)" : "\(repRange.lowerBound)–\(repRange.upperBound)"
-        if let exercise, exercise.loadType == .bodyweight, weight == 0 { return "BW × \(range)" }
+        if let exercise, exercise.loadType == .bodyweight, weight == 0 { return "\(range) Wdh." }
         return "\(SetFormatter.weight(weight, unit: unit)) × \(range)"
     }
 }

@@ -198,7 +198,7 @@ struct HomeView: View {
     private func loadHealth() async {
         guard session.health.hasRequestedAuthorization else { return }
         steps = await session.health.todaySteps()
-        activeEnergy = await session.health.todayActiveEnergy()
+        activeEnergy = nil
     }
 }
 

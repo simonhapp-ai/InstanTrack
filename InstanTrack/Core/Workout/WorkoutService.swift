@@ -5,7 +5,7 @@ import InstanTrackKit
 /// The values prepared for the next set of an exercise.
 struct SetDraft: Equatable, Sendable {
     enum Origin: String, Sendable {
-        case progression, lastTime, conversion, repeatPrevious, manual, empty
+        case progression, lastTime, conversion, profile, repeatPrevious, manual, empty
     }
 
     var weight: Double
@@ -28,6 +28,8 @@ final class WorkoutService {
     @ObservationIgnored private let liveActivity: LiveActivityControlling
     @ObservationIgnored private let widgetPublisher: WidgetSnapshotPublishing
     @ObservationIgnored private let clock: () -> Date
+    /// Profile values (benchmarks, body weight …) for the strength profile.
+    @ObservationIgnored var profileInputs: () -> StrengthProfileInputs
 
     // MARK: State
     var unit: WeightUnit = .kg {
@@ -42,7 +44,13 @@ final class WorkoutService {
     private(set) var startingSuggestions: [UUID: StartingSuggestion] = [:]
     private(set) var catalog = ExerciseCatalog()
     private(set) var history: [ExercisePerformance] = []
+    /// What the app knows about the user's general strength and endurance.
+    private(set) var strengthProfile: StrengthProfile = StrengthProfileBuilder.build(
+        performances: [], benchmarks: [], endurance: nil, bodyWeight: nil, sex: nil, experience: nil
+    )
     private(set) var lastSummary: WorkoutSummary?
+    /// Planned workout the current session was started from, if any.
+    private(set) var plannedWorkout: PlannedWorkout?
     private var conversionPreferences: [ConversionPreference] = []
 
     init(
@@ -50,12 +58,14 @@ final class WorkoutService {
         analytics: ProductAnalytics,
         liveActivity: LiveActivityControlling,
         widgetPublisher: WidgetSnapshotPublishing,
+        profileInputs: @escaping () -> StrengthProfileInputs = { StrengthProfileInputs() },
         clock: @escaping () -> Date = { .now }
     ) {
         self.repository = repository
         self.analytics = analytics
         self.liveActivity = liveActivity
         self.widgetPublisher = widgetPublisher
+        self.profileInputs = profileInputs
         self.clock = clock
         reloadHistory()
         restoreActiveWorkout()
@@ -126,8 +136,22 @@ final class WorkoutService {
             sourceSet: source.flatMap(sourceSetForConversion),
             targetLastPerformance: lastPerformance(for: target.id),
             rules: catalog.rules,
-            personal: source.flatMap { personalPreference(source: $0.id, target: target.id) }
+            personal: source.flatMap { personalPreference(source: $0.id, target: target.id) },
+            profile: strengthProfile
         )
+    }
+
+    /// Suggested start for an exercise outside a switch (plan preview, picker):
+    /// own history first, otherwise the strength profile.
+    func suggestedStart(for exercise: ExerciseDefinition, reps: Int? = nil) -> StartingSuggestion {
+        if let last = lastPerformance(for: exercise.id) {
+            return ConversionEngine.suggestStart(for: exercise, switchingFrom: nil, sourceSet: nil,
+                                                 targetLastPerformance: last, rules: [], profile: nil)
+        }
+        var target = exercise
+        if let reps { target.targetReps = reps }
+        return ConversionEngine.profileStart(for: target, profile: strengthProfile)
+            ?? StartingSuggestion(weight: nil, reps: nil, basis: .none)
     }
 
     func canComplete(entryId: UUID) -> Bool {
@@ -144,6 +168,16 @@ final class WorkoutService {
         catalog = ExerciseCatalog(custom: repository.customExercises().map(\.definition))
         history = repository.allPerformances()
         conversionPreferences = repository.conversionPreferences()
+        refreshStrengthProfile()
+    }
+
+    /// Recomputes the strength profile (after new sets, benchmarks or body weight).
+    func refreshStrengthProfile() {
+        let inputs = profileInputs()
+        strengthProfile = StrengthProfileBuilder.build(
+            library: catalog.all, performances: history, benchmarks: inputs.benchmarks, endurance: inputs.endurance,
+            bodyWeight: inputs.bodyWeight, sex: inputs.sex, experience: inputs.experience, age: inputs.age, now: clock()
+        )
     }
 
     func restoreActiveWorkout() {
@@ -156,7 +190,9 @@ final class WorkoutService {
         let sets = repository.sets(entryIds: entries.map(\.id)).filter(\.completed)
         setsByEntry = Dictionary(grouping: sets, by: \.workoutExerciseId)
         for entry in entries where drafts[entry.id] == nil {
-            drafts[entry.id] = initialDraft(for: entry)
+            let initial = initialDraft(for: entry)
+            drafts[entry.id] = initial.draft
+            if let suggestion = initial.suggestion { startingSuggestions[entry.id] = suggestion }
         }
         if currentEntryId == nil || !entries.contains(where: { $0.id == currentEntryId }) {
             currentEntryId = entries.last?.id
@@ -172,6 +208,7 @@ final class WorkoutService {
         let now = clock()
         let new = repository.save(WorkoutSession(userId: repository.userId, startedAt: now, focus: focus))
         clearState()
+        plannedWorkout = nil
         session = new
         lastSummary = nil
         analytics.track(.workoutStarted, ["focus": focus.rawValue])
@@ -247,8 +284,24 @@ final class WorkoutService {
 
     // MARK: Exercises
 
+    /// Starts a workout from a plan day: all planned exercises are added in order with
+    /// their sets, and every first set is prepared from history or the strength profile.
     @discardableResult
-    func addExercise(_ exercise: ExerciseDefinition) -> WorkoutExerciseEntry? {
+    func startWorkout(planned: PlannedWorkout) -> WorkoutSession {
+        if let session, session.isActive { return session }
+        let session = startWorkout(focus: planned.focus)
+        plannedWorkout = planned
+        for item in planned.exercises {
+            guard let exercise = catalog.exercise(id: item.exerciseId) else { continue }
+            addExercise(exercise, planned: item)
+        }
+        if let first = entries.first { currentEntryId = first.id }
+        publish()
+        return session
+    }
+
+    @discardableResult
+    func addExercise(_ exercise: ExerciseDefinition, planned: PlannedExercise? = nil) -> WorkoutExerciseEntry? {
         guard let session, session.isActive else { return nil }
         if let existing = entries.first(where: { $0.resolvedExerciseId == exercise.id }) {
             currentEntryId = existing.id
@@ -261,11 +314,13 @@ final class WorkoutService {
             workoutId: session.id,
             exercise: exercise,
             position: (entries.map(\.position).max() ?? -1) + 1,
-            plannedSets: max(last?.sets.count ?? 3, 1),
+            plannedSets: planned?.sets ?? max(last?.sets.count ?? 3, 1),
             createdAt: clock()
         ))
         entries.append(entry)
-        drafts[entry.id] = initialDraft(for: entry)
+        let initial = initialDraft(for: entry, planned: planned)
+        drafts[entry.id] = initial.draft
+        if let suggestion = initial.suggestion { startingSuggestions[entry.id] = suggestion }
         currentEntryId = entry.id
         analytics.track(.exerciseSelected, ["exercise": exercise.name, "origin": last == nil ? "new" : "history"])
         publish()
@@ -331,11 +386,13 @@ final class WorkoutService {
         entries.append(entry)
         entries.sort { $0.position < $1.position }
         startingSuggestions[entry.id] = suggestion
-        drafts[entry.id] = SetDraft(
-            weight: suggestion.weight ?? 0,
-            reps: suggestion.reps ?? target.targetReps,
-            origin: suggestion.isEstimate ? .conversion : (suggestion.weight == nil ? .empty : .progression)
-        )
+        let origin: SetDraft.Origin = switch suggestion.basis {
+        case .conversion: .conversion
+        case .strengthProfile: .profile
+        case .ownHistory: .progression
+        case .none: .empty
+        }
+        drafts[entry.id] = SetDraft(weight: suggestion.weight ?? 0, reps: suggestion.reps ?? target.targetReps, origin: origin)
         currentEntryId = entry.id
 
         analytics.track(.exerciseSwitched, ["exercise": target.name, "source": source.name])
@@ -545,22 +602,30 @@ final class WorkoutService {
 
     // MARK: Helpers
 
-    private func initialDraft(for entry: WorkoutExerciseEntry) -> SetDraft {
-        guard let exercise = exercise(for: entry) else { return SetDraft(weight: 0, reps: 10, origin: .empty) }
+    /// First draft of an exercise: today's previous set → progression from last time →
+    /// strength profile estimate → empty.
+    private func initialDraft(for entry: WorkoutExerciseEntry, planned: PlannedExercise? = nil)
+        -> (draft: SetDraft, suggestion: StartingSuggestion?) {
+        guard let exercise = exercise(for: entry) else { return (SetDraft(weight: 0, reps: 10, origin: .empty), nil) }
         let done = completedSets(for: entry.id)
         if let previous = done.last {
             let next = ProgressionEngine.nextSetDraft(after: previous.asLoggedSet, exercise: exercise)
-            return SetDraft(weight: next.weight, reps: next.reps, origin: .repeatPrevious)
+            return (SetDraft(weight: next.weight, reps: next.reps, origin: .repeatPrevious), nil)
         }
         if let last = lastPerformance(for: exercise.id) {
             if let suggestion = ProgressionEngine.suggestNextWeight(lastSets: last.sets, exercise: exercise) {
-                return SetDraft(weight: suggestion.weight, reps: suggestion.reps, origin: .progression)
+                return (SetDraft(weight: suggestion.weight, reps: suggestion.reps, origin: .progression), nil)
             }
             if let top = last.topSet {
-                return SetDraft(weight: top.weight, reps: top.reps, origin: .lastTime)
+                return (SetDraft(weight: top.weight, reps: top.reps, origin: .lastTime), nil)
             }
         }
-        return SetDraft(weight: 0, reps: exercise.targetReps, origin: .empty)
+        var target = exercise
+        if let planned, exercise.unitType == .weightReps { target.targetReps = planned.repMax }
+        if let suggestion = ConversionEngine.profileStart(for: target, profile: strengthProfile) {
+            return (SetDraft(weight: suggestion.weight ?? 0, reps: suggestion.reps ?? target.targetReps, origin: .profile), suggestion)
+        }
+        return (SetDraft(weight: 0, reps: planned?.repMax ?? exercise.targetReps, origin: .empty), nil)
     }
 
     private func sourceSetForConversion(_ source: ExerciseDefinition) -> LoggedSet? {
@@ -599,7 +664,7 @@ final class WorkoutService {
 
     private func updateDraft(_ change: (inout SetDraft) -> Void) {
         guard let entry = currentEntry else { return }
-        var draft = drafts[entry.id] ?? initialDraft(for: entry)
+        var draft = drafts[entry.id] ?? initialDraft(for: entry).draft
         change(&draft)
         drafts[entry.id] = draft
         publish()
@@ -612,6 +677,7 @@ final class WorkoutService {
 
     private func clearState() {
         session = nil
+        plannedWorkout = nil
         entries = []
         setsByEntry = [:]
         currentEntryId = nil

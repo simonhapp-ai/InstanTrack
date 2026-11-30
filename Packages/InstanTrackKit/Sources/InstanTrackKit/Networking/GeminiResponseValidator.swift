@@ -3,6 +3,19 @@ import Foundation
 public enum GeminiTask: String, Codable, Sendable {
     case foodParse = "food_parse"
     case exerciseAlternatives = "exercise_alternatives"
+    /// Short explanation for a training / biology question ("Verstehen").
+    case explain
+}
+
+/// Validated AI explanation. `related` only contains titles the app offered.
+public struct ExplainAnswer: Hashable, Sendable {
+    public var answer: String
+    public var related: [String]
+
+    public init(answer: String, related: [String]) {
+        self.answer = answer
+        self.related = related
+    }
 }
 
 /// Request body for the `gemini-parser` Supabase Edge Function.
@@ -100,6 +113,24 @@ public enum GeminiResponseValidator {
         }
         guard !validated.isEmpty else { throw GeminiValidationError.emptyResult }
         return validated.sorted { $0.confidence > $1.confidence }
+    }
+
+    public static let maxAnswerLength = 1_500
+
+    /// Validates an explanation: non-empty text of bounded length, related titles restricted to `allowedTitles`.
+    public static func validateExplain(_ data: Data, allowedTitles: [String]) throws -> ExplainAnswer {
+        let result = try unwrapEnvelope(data)
+        guard let rawAnswer = result["answer"] else { throw GeminiValidationError.missingField("answer") }
+        guard let answer = (rawAnswer as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !answer.isEmpty else {
+            throw GeminiValidationError.invalidValue("answer")
+        }
+        guard answer.count <= maxAnswerLength else { throw GeminiValidationError.invalidValue("answer.length") }
+        let allowed = Dictionary(allowedTitles.map { ($0.lowercased(), $0) }, uniquingKeysWith: { first, _ in first })
+        let related = ((result["related"] as? [Any]) ?? [])
+            .compactMap { ($0 as? String).flatMap { allowed[$0.trimmingCharacters(in: .whitespaces).lowercased()] } }
+        var seen = Set<String>()
+        let unique = related.filter { seen.insert($0).inserted }
+        return ExplainAnswer(answer: answer, related: Array(unique.prefix(3)))
     }
 
     /// Accepts either the edge function envelope `{success, result}` or a bare result object.

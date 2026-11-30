@@ -35,6 +35,7 @@ public enum ExerciseLibrary {
     public static func exercise(named name: String) -> ExerciseDefinition? {
         let lowered = name.lowercased()
         return exercises.first { $0.name.lowercased() == lowered }
+            ?? exercises.first { $0.displayName?.lowercased() == lowered }
             ?? exercises.first { $0.aliases.contains { $0.lowercased() == lowered } }
     }
 

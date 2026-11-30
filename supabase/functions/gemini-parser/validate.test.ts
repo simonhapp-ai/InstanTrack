@@ -6,6 +6,7 @@ import {
   extractCandidateText,
   responseSchema,
   validateAlternativesResult,
+  validateExplainResult,
   validateFoodResult,
   validateRequest,
 } from './validate.ts'
@@ -33,6 +34,22 @@ test('exercise_alternatives requires a bounded candidate list', () => {
   const result = validateRequest({ task: 'exercise_alternatives', input: 'x', candidates: ['Bench Press', 'Bench Press'] })
   assert.ok(result.ok)
   assert.deepEqual(result.ok && result.value.candidates, ['Bench Press'])
+})
+
+test('explain requests are short questions with optional article titles', () => {
+  const ok = validateRequest({ task: 'explain', input: 'Warum wachsen Muskeln?', candidates: ['Wie Muskeln wachsen'] })
+  assert.ok(ok.ok)
+  assert.equal(validateRequest({ task: 'explain', input: 'x'.repeat(301) }).ok, false)
+  assert.ok(validateRequest({ task: 'explain', input: 'Was ist RIR?' }).ok)
+  const schema = responseSchema({ task: 'explain', input: 'x', candidates: ['A'] }) as any
+  assert.deepEqual(schema.properties.related.items.enum, ['A'])
+})
+
+test('explain results keep only offered titles', () => {
+  const result = validateExplainResult({ answer: ' Spannung, Volumen, Erholung. ', related: ['wie muskeln wachsen', 'Erfunden', 'Wie Muskeln wachsen'] }, ['Wie Muskeln wachsen'])
+  assert.deepEqual(result, { ok: true, value: { answer: 'Spannung, Volumen, Erholung.', related: ['Wie Muskeln wachsen'] } })
+  assert.equal(validateExplainResult({ answer: '' }, []).ok, false)
+  assert.equal(validateExplainResult({ answer: 'x'.repeat(1501) }, []).ok, false)
 })
 
 test('schema restricts exercise names to the candidates', () => {

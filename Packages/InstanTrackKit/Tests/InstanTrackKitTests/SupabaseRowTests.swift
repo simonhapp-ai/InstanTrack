@@ -23,12 +23,15 @@ final class SupabaseRowTests: XCTestCase {
 
     /// Every column the app writes must exist in the Postgres schema.
     func testSwiftColumnsMatchMigrations() throws {
-        let migration = URL(fileURLWithPath: #filePath)
+        let directory = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("supabase/migrations/20261130000001_core_schema.sql")
-        // Drop "--" comments, they may contain ";".
-        let sql = try String(contentsOf: migration, encoding: .utf8)
+            .appendingPathComponent("supabase/migrations")
+        let files = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+            .filter { $0.pathExtension == "sql" }
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+        // All migrations in order; drop "--" comments, they may contain ";".
+        let sql = try files.map { try String(contentsOf: $0, encoding: .utf8) }.joined(separator: "\n")
             .split(separator: "\n", omittingEmptySubsequences: false)
             .map { line in line.range(of: "--").map { String(line[..<$0.lowerBound]) } ?? String(line) }
             .joined(separator: "\n")
@@ -43,6 +46,7 @@ final class SupabaseRowTests: XCTestCase {
             .foodEntry: FoodEntry.tableColumns,
             .bodyWeight: BodyWeightEntry.tableColumns,
             .conversionPreference: ConversionPreference.tableColumns,
+            .trainingPlan: TrainingPlan.tableColumns,
         ]
         XCTAssertEqual(Set(tables.keys), Set(SyncEntityType.allCases))
 
@@ -51,11 +55,21 @@ final class SupabaseRowTests: XCTestCase {
             let start = try XCTUnwrap(sql.range(of: header), "missing table \(type.tableName)")
             let rest = sql[start.upperBound...]
             let body = rest[..<(rest.range(of: "\n);")?.lowerBound ?? rest.endIndex)]
-            let sqlColumns = Set(body.split(separator: "\n").compactMap { line -> String? in
+            var sqlColumns = Set(body.split(separator: "\n").compactMap { line -> String? in
                 let word = line.trimmingCharacters(in: .whitespaces).split(separator: " ").first.map(String.init)
                 guard let word, let first = word.first, first.isLetter, !["check", "unique", "primary"].contains(word) else { return nil }
                 return word
             })
+            // Columns added later: "alter table public.<table> … add column [if not exists] <name>".
+            var searchStart = sql.startIndex
+            while let alter = sql.range(of: "alter table public.\(type.tableName)\n", range: searchStart..<sql.endIndex)
+                ?? sql.range(of: "alter table public.\(type.tableName) ", range: searchStart..<sql.endIndex) {
+                let statement = sql[alter.upperBound...].prefix { $0 != ";" }
+                for match in statement.matches(of: /add column (?:if not exists )?([a-z_0-9]+)/) {
+                    sqlColumns.insert(String(match.1))
+                }
+                searchStart = alter.upperBound
+            }
             for column in columns {
                 XCTAssertTrue(sqlColumns.contains(column), "\(type.tableName).\(column) is missing in the migration")
             }
