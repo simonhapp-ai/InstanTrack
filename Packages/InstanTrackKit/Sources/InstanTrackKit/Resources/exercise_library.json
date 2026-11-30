@@ -1,0 +1,989 @@
+[
+  {
+    "id": "E1000000-0000-4000-8000-000000000001",
+    "name": "Bench Press",
+    "muscle_group": "chest",
+    "secondary_muscles": [
+      "triceps",
+      "shoulders"
+    ],
+    "movement_pattern": "horizontal_push",
+    "equipment": "barbell",
+    "load_type": "total",
+    "unit_type": "weight_reps",
+    "instructions": "Lie on the bench, eyes under the bar. Lower the bar to mid-chest with control, press back up to straight arms.",
+    "aliases": [
+      "Barbell Bench Press",
+      "Flat Bench",
+      "Bankdrücken"
+    ],
+    "conversion_group": "horizontal_press",
+    "relative_load": 1,
+    "increment_kg": 2.5,
+    "target_reps": 10,
+    "is_compound": true,
+    "symbol": "figure.strengthtraining.traditional",
+    "is_system": true
+  },
+  {
+    "id": "E1000000-0000-4000-8000-000000000002",
+    "name": "Incline Bench Press",
+    "muscle_group": "chest",
+    "secondary_muscles": [
+      "shoulders",
+      "triceps"
+    ],
+    "movement_pattern": "incline_push",
+    "equipment": "barbell",
+    "load_type": "total",
+    "unit_type": "weight_reps",
+    "instructions": "Bench at 30–45°. Lower the bar to the upper chest, press up and slightly back.",
+    "aliases": [
+      "Incline Barbell Press",
+      "Schrägbankdrücken"
+    ],
+    "conversion_group": "incline_press",
+    "relative_load": 1,
+    "increment_kg": 2.5,
+    "target_reps": 10,
+    "is_compound": true,
+    "symbol": "figure.strengthtraining.traditional",
+    "is_system": true
+  },
+  {
+    "id": "E1000000-0000-4000-8000-000000000003",
+    "name": "Dumbbell Bench Press",
+    "muscle_group": "chest",
+    "secondary_muscles": [
+      "triceps",
+      "shoulders"
+    ],
+    "movement_pattern": "horizontal_push",
+    "equipment": "dumbbell",
+    "load_type": "per_hand",
+    "unit_type": "weight_reps",
+    "instructions": "Lie flat with a dumbbell in each hand. Lower to chest level, press up until the arms are straight.",
+    "aliases": [
+      "DB Bench Press",
+      "Kurzhantel Bankdrücken"
+    ],
+    "conversion_group": "horizontal_press",
+    "relative_load": 0.75,
+    "increment_kg": 2,
+    "target_reps": 10,
+    "is_compound": true,
+    "symbol": "dumbbell.fill",
+    "is_system": true
+  },
+  {
+    "id": "E1000000-0000-4000-8000-000000000004",
+    "name": "Incline Dumbbell Press",
+    "muscle_group": "chest",
+    "secondary_muscles": [
+      "shoulders",
+      "triceps"
+    ],
+    "movement_pattern": "incline_push",
+    "equipment": "dumbbell",
+    "load_type": "per_hand",
+    "unit_type": "weight_reps",
+    "instructions": "Bench at 30–45°. Lower the dumbbells beside the upper chest, press up.",
+    "aliases": [
+      "Incline DB Press",
+      "Schrägbank Kurzhantel"
+    ],
+    "conversion_group": "incline_press",
+    "relative_load": 0.75,
+    "increment_kg": 2,
+    "target_reps": 10,
+    "is_compound": true,
+    "symbol": "dumbbell.fill",
+    "is_system": true
+  },
+  {
+    "id": "E1000000-0000-4000-8000-000000000005",
+    "name": "Machine Chest Press",
+    "muscle_group": "chest",
+    "secondary_muscles": [
+      "triceps",
+      "shoulders"
+    ],
+    "movement_pattern": "horizontal_push",
+    "equipment": "machine",
+    "load_type": "total",
+    "unit_type": "weight_reps",
+    "instructions": "Set the handles at mid-chest height. Press forward until the arms are straight, return slowly.",
+    "aliases": [
+      "Chest Press Machine",
+      "Brustpresse"
+    ],
+    "conversion_group": "horizontal_press",
+    "relative_load": 0.9,
+    "increment_kg": 2.5,
+    "target_reps": 10,
+    "is_compound": true,
+    "symbol": "figure.strengthtraining.traditional",
+    "is_system": true
+  },
+  {
+    "id": "E1000000-0000-4000-8000-000000000006",
+    "name": "Cable Chest Press",
+    "muscle_group": "chest",
+    "secondary_muscles": [
+      "triceps",
+      "shoulders"
+    ],
+    "movement_pattern": "horizontal_push",
+    "equipment": "cable",
+    "load_type": "total",
+    "unit_type": "weight_reps",
+    "instructions": "Stand between the cables, handles at chest height. Press forward and together, return with control.",
+    "aliases": [
+      "Standing Cable Press"
+    ],
+    "conversion_group": "horizontal_press",
+    "relative_load": null,
+    "increment_kg": 2.5,
+    "target_reps": 10,
+    "is_compound": true,
+    "symbol": "figure.strengthtraining.traditional",
+    "is_system": true
+  },
+  {
+    "id": "E1000000-0000-4000-8000-000000000007",
+    "name": "Cable Fly",
+    "muscle_group": "chest",
+    "secondary_muscles": [
+      "shoulders"
+    ],
+    "movement_pattern": "chest_fly",
+    "equipment": "cable",
+    "load_type": "total",
+    "unit_type": "weight_reps",
+    "instructions": "Slight bend in the elbows. Bring the handles together in a wide arc in front of the chest.",
+    "aliases": [
+      "Cable Crossover",
+      "Kabelzug Fliegende"
+    ],
+    "conversion_group": "chest_fly",
+    "relative_load": null,
+    "increment_kg": 2.5,
+    "target_reps": 12,
+    "is_compound": false,
+    "symbol": "figure.strengthtraining.traditional",
+    "is_system": true
+  },
+  {
+    "id": "E1000000-0000-4000-8000-000000000008",
+    "name": "Lat Pulldown",
+    "muscle_group": "back",
+    "secondary_muscles": [
+      "biceps"
+    ],
+    "movement_pattern": "vertical_pull",
+    "equipment": "cable",
+    "load_type": "total",
+    "unit_type": "weight_reps",
+    "instructions": "Grip slightly wider than shoulders. Pull the bar to the upper chest, elbows down and back.",
+    "aliases": [
+      "Pulldown",
+      "Latzug"
+    ],
+    "conversion_group": "vertical_pull",
+    "relative_load": 1,
+    "increment_kg": 2.5,
+    "target_reps": 10,
+    "is_compound": true,
+    "symbol": "figure.rower",
+    "is_system": true
+  },
+  {
+    "id": "E1000000-0000-4000-8000-000000000009",
+    "name": "Pull-Up",
+    "muscle_group": "back",
+    "secondary_muscles": [
+      "biceps"
+    ],
+    "movement_pattern": "vertical_pull",
+    "equipment": "bodyweight",
+    "load_type": "bodyweight",
+    "unit_type": "bodyweight_reps",
+    "instructions": "Hang with straight arms. Pull until the chin is over the bar, lower fully. Log added weight, 0 for body weight.",
+    "aliases": [
+      "Pullup",
+      "Klimmzug"
+    ],
+    "conversion_group": null,
+    "relative_load": null,
+    "increment_kg": 2.5,
+    "target_reps": 10,
+    "is_compound": true,
+    "symbol": "figure.rower",
+    "is_system": true
+  },
+  {
+    "id": "E1000000-0000-4000-8000-000000000010",
+    "name": "Assisted Pull-Up",
+    "muscle_group": "back",
+    "secondary_muscles": [
+      "biceps"
+    ],
+    "movement_pattern": "vertical_pull",
+    "equipment": "machine",
+    "load_type": "assistance",
+    "unit_type": "weight_reps",
+    "instructions": "Kneel on the pad. Log the assistance weight – less assistance means more work.",
+    "aliases": [
+      "Assisted Pullup",
+      "Klimmzug unterstützt"
+    ],
+    "conversion_group": null,
+    "relative_load": null,
+    "increment_kg": 2.5,
+    "target_reps": 10,
+    "is_compound": true,
+    "symbol": "figure.rower",
+    "is_system": true
+  },
+  {
+    "id": "E1000000-0000-4000-8000-000000000011",
+    "name": "Seated Cable Row",
+    "muscle_group": "back",
+    "secondary_muscles": [
+      "biceps"
+    ],
+    "movement_pattern": "horizontal_pull",
+    "equipment": "cable",
+    "load_type": "total",
+    "unit_type": "weight_reps",
+    "instructions": "Sit tall, chest up. Pull the handle to the stomach, squeeze the shoulder blades, return slowly.",
+    "aliases": [
+      "Cable Row",
+      "Rudern am Kabel"
+    ],
+    "conversion_group": "horizontal_row",
+    "relative_load": 1,
+    "increment_kg": 2.5,
+    "target_reps": 10,
+    "is_compound": true,
+    "symbol": "figure.rower",
+    "is_system": true
+  },
+  {
+    "id": "E1000000-0000-4000-8000-000000000012",
+    "name": "Chest Supported Row",
+    "muscle_group": "back",
+    "secondary_muscles": [
+      "biceps",
+      "shoulders"
+    ],
+    "movement_pattern": "horizontal_pull",
+    "equipment": "machine",
+    "load_type": "total",
+    "unit_type": "weight_reps",
+    "instructions": "Chest against the pad. Pull the handles back, elbows close, pause briefly.",
+    "aliases": [
+      "Machine Row",
+      "T-Bar Row Machine"
+    ],
+    "conversion_group": "horizontal_row",
+    "relative_load": 0.9,
+    "increment_kg": 2.5,
+    "target_reps": 10,
+    "is_compound": true,
+    "symbol": "figure.rower",
+    "is_system": true
+  },
+  {
+    "id": "E1000000-0000-4000-8000-000000000013",
+    "name": "One Arm Dumbbell Row",
+    "muscle_group": "back",
+    "secondary_muscles": [
+      "biceps"
+    ],
+    "movement_pattern": "horizontal_pull",
+    "equipment": "dumbbell",
+    "load_type": "per_hand",
+    "unit_type": "weight_reps",
+    "instructions": "One hand and knee on the bench. Pull the dumbbell to the hip, lower with control. Log per side.",
+    "aliases": [
+      "DB Row",
+      "Single Arm Row",
+      "Kurzhantelrudern"
+    ],
+    "conversion_group": "horizontal_row",
+    "relative_load": 1,
+    "increment_kg": 2,
+    "target_reps": 10,
+    "is_compound": true,
+    "symbol": "dumbbell.fill",
+    "is_system": true
+  },
+  {
+    "id": "E1000000-0000-4000-8000-000000000014",
+    "name": "Barbell Row",
+    "muscle_group": "back",
+    "secondary_muscles": [
+      "biceps",
+      "hamstrings"
+    ],
+    "movement_pattern": "horizontal_pull",
+    "equipment": "barbell",
+    "load_type": "total",
+    "unit_type": "weight_reps",
+    "instructions": "Hinge forward with a flat back. Pull the bar to the lower ribs, lower under control.",
+    "aliases": [
+      "Bent Over Row",
+      "Langhantelrudern"
+    ],
+    "conversion_group": "horizontal_row",
+    "relative_load": 1,
+    "increment_kg": 2.5,
+    "target_reps": 10,
+    "is_compound": true,
+    "symbol": "figure.rower",
+    "is_system": true
+  },
+  {
+    "id": "E1000000-0000-4000-8000-000000000015",
+    "name": "Deadlift",
+    "muscle_group": "back",
+    "secondary_muscles": [
+      "hamstrings",
+      "glutes"
+    ],
+    "movement_pattern": "hinge",
+    "equipment": "barbell",
+    "load_type": "total",
+    "unit_type": "weight_reps",
+    "instructions": "Bar over mid-foot. Brace, push the floor away, stand tall, lower with a flat back.",
+    "aliases": [
+      "Conventional Deadlift",
+      "Kreuzheben"
+    ],
+    "conversion_group": "hinge",
+    "relative_load": 1,
+    "increment_kg": 5,
+    "target_reps": 8,
+    "is_compound": true,
+    "symbol": "figure.strengthtraining.functional",
+    "is_system": true
+  },
+  {
+    "id": "E1000000-0000-4000-8000-000000000016",
+    "name": "Overhead Press",
+    "muscle_group": "shoulders",
+    "secondary_muscles": [
+      "triceps"
+    ],
+    "movement_pattern": "vertical_push",
+    "equipment": "barbell",
+    "load_type": "total",
+    "unit_type": "weight_reps",
+    "instructions": "Stand tall, bar on the front delts. Press overhead, head through at the top.",
+    "aliases": [
+      "OHP",
+      "Military Press",
+      "Schulterdrücken"
+    ],
+    "conversion_group": "vertical_press",
+    "relative_load": 1,
+    "increment_kg": 2.5,
+    "target_reps": 8,
+    "is_compound": true,
+    "symbol": "figure.strengthtraining.traditional",
+    "is_system": true
+  },
+  {
+    "id": "E1000000-0000-4000-8000-000000000017",
+    "name": "Dumbbell Shoulder Press",
+    "muscle_group": "shoulders",
+    "secondary_muscles": [
+      "triceps"
+    ],
+    "movement_pattern": "vertical_push",
+    "equipment": "dumbbell",
+    "load_type": "per_hand",
+    "unit_type": "weight_reps",
+    "instructions": "Seated or standing, dumbbells at shoulder height. Press up until the arms are straight.",
+    "aliases": [
+      "DB Shoulder Press",
+      "Kurzhantel Schulterdrücken"
+    ],
+    "conversion_group": "vertical_press",
+    "relative_load": 0.8,
+    "increment_kg": 2,
+    "target_reps": 10,
+    "is_compound": true,
+    "symbol": "dumbbell.fill",
+    "is_system": true
+  },
+  {
+    "id": "E1000000-0000-4000-8000-000000000018",
+    "name": "Machine Shoulder Press",
+    "muscle_group": "shoulders",
+    "secondary_muscles": [
+      "triceps"
+    ],
+    "movement_pattern": "vertical_push",
+    "equipment": "machine",
+    "load_type": "total",
+    "unit_type": "weight_reps",
+    "instructions": "Handles at shoulder height. Press up, return slowly without resting at the bottom.",
+    "aliases": [
+      "Shoulder Press Machine"
+    ],
+    "conversion_group": "vertical_press",
+    "relative_load": 0.9,
+    "increment_kg": 2.5,
+    "target_reps": 10,
+    "is_compound": true,
+    "symbol": "figure.strengthtraining.traditional",
+    "is_system": true
+  },
+  {
+    "id": "E1000000-0000-4000-8000-000000000019",
+    "name": "Lateral Raise",
+    "muscle_group": "shoulders",
+    "secondary_muscles": [],
+    "movement_pattern": "shoulder_abduction",
+    "equipment": "dumbbell",
+    "load_type": "per_hand",
+    "unit_type": "weight_reps",
+    "instructions": "Slight bend in the elbows. Raise the dumbbells out to shoulder height, lower slowly.",
+    "aliases": [
+      "Side Raise",
+      "Seitheben"
+    ],
+    "conversion_group": "lateral_raise",
+    "relative_load": 1,
+    "increment_kg": 1,
+    "target_reps": 12,
+    "is_compound": false,
+    "symbol": "dumbbell.fill",
+    "is_system": true
+  },
+  {
+    "id": "E1000000-0000-4000-8000-000000000020",
+    "name": "Cable Lateral Raise",
+    "muscle_group": "shoulders",
+    "secondary_muscles": [],
+    "movement_pattern": "shoulder_abduction",
+    "equipment": "cable",
+    "load_type": "per_hand",
+    "unit_type": "weight_reps",
+    "instructions": "Cable at the lowest setting, one arm at a time. Raise to shoulder height. Log per side.",
+    "aliases": [
+      "Cable Side Raise",
+      "Seitheben Kabel"
+    ],
+    "conversion_group": "lateral_raise",
+    "relative_load": 0.6,
+    "increment_kg": 1,
+    "target_reps": 12,
+    "is_compound": false,
+    "symbol": "figure.strengthtraining.traditional",
+    "is_system": true
+  },
+  {
+    "id": "E1000000-0000-4000-8000-000000000021",
+    "name": "Reverse Fly",
+    "muscle_group": "shoulders",
+    "secondary_muscles": [
+      "back"
+    ],
+    "movement_pattern": "rear_delt_fly",
+    "equipment": "dumbbell",
+    "load_type": "per_hand",
+    "unit_type": "weight_reps",
+    "instructions": "Hinge forward or use the pec-deck in reverse. Open the arms wide, squeeze the rear delts.",
+    "aliases": [
+      "Rear Delt Fly",
+      "Reverse Butterfly"
+    ],
+    "conversion_group": "rear_delt",
+    "relative_load": null,
+    "increment_kg": 1,
+    "target_reps": 12,
+    "is_compound": false,
+    "symbol": "dumbbell.fill",
+    "is_system": true
+  },
+  {
+    "id": "E1000000-0000-4000-8000-000000000022",
+    "name": "Squat",
+    "muscle_group": "quads",
+    "secondary_muscles": [
+      "glutes",
+      "hamstrings"
+    ],
+    "movement_pattern": "squat",
+    "equipment": "barbell",
+    "load_type": "total",
+    "unit_type": "weight_reps",
+    "instructions": "Bar on the upper back. Sit down between the hips to at least parallel, drive up.",
+    "aliases": [
+      "Back Squat",
+      "Kniebeuge"
+    ],
+    "conversion_group": "squat",
+    "relative_load": 1,
+    "increment_kg": 2.5,
+    "target_reps": 8,
+    "is_compound": true,
+    "symbol": "figure.strengthtraining.functional",
+    "is_system": true
+  },
+  {
+    "id": "E1000000-0000-4000-8000-000000000023",
+    "name": "Leg Press",
+    "muscle_group": "quads",
+    "secondary_muscles": [
+      "glutes"
+    ],
+    "movement_pattern": "squat",
+    "equipment": "machine",
+    "load_type": "total",
+    "unit_type": "weight_reps",
+    "instructions": "Feet shoulder-width on the platform. Lower until the knees are around 90°, press without locking out.",
+    "aliases": [
+      "Beinpresse"
+    ],
+    "conversion_group": "squat",
+    "relative_load": 2,
+    "increment_kg": 5,
+    "target_reps": 10,
+    "is_compound": true,
+    "symbol": "figure.strengthtraining.functional",
+    "is_system": true
+  },
+  {
+    "id": "E1000000-0000-4000-8000-000000000024",
+    "name": "Romanian Deadlift",
+    "muscle_group": "hamstrings",
+    "secondary_muscles": [
+      "glutes",
+      "back"
+    ],
+    "movement_pattern": "hinge",
+    "equipment": "barbell",
+    "load_type": "total",
+    "unit_type": "weight_reps",
+    "instructions": "Soft knees, push the hips back and lower the bar along the legs until a stretch, stand up.",
+    "aliases": [
+      "RDL",
+      "Rumänisches Kreuzheben"
+    ],
+    "conversion_group": "hinge",
+    "relative_load": 0.8,
+    "increment_kg": 2.5,
+    "target_reps": 10,
+    "is_compound": true,
+    "symbol": "figure.strengthtraining.functional",
+    "is_system": true
+  },
+  {
+    "id": "E1000000-0000-4000-8000-000000000025",
+    "name": "Leg Curl",
+    "muscle_group": "hamstrings",
+    "secondary_muscles": [],
+    "movement_pattern": "knee_flexion",
+    "equipment": "machine",
+    "load_type": "total",
+    "unit_type": "weight_reps",
+    "instructions": "Pad above the heels. Curl as far as possible, lower slowly.",
+    "aliases": [
+      "Hamstring Curl",
+      "Beinbeuger"
+    ],
+    "conversion_group": "leg_curl",
+    "relative_load": 1,
+    "increment_kg": 2.5,
+    "target_reps": 12,
+    "is_compound": false,
+    "symbol": "figure.strengthtraining.functional",
+    "is_system": true
+  },
+  {
+    "id": "E1000000-0000-4000-8000-000000000026",
+    "name": "Leg Extension",
+    "muscle_group": "quads",
+    "secondary_muscles": [],
+    "movement_pattern": "knee_extension",
+    "equipment": "machine",
+    "load_type": "total",
+    "unit_type": "weight_reps",
+    "instructions": "Pad on the lower shins. Extend the knees fully, lower slowly.",
+    "aliases": [
+      "Beinstrecker"
+    ],
+    "conversion_group": "leg_extension",
+    "relative_load": 1,
+    "increment_kg": 2.5,
+    "target_reps": 12,
+    "is_compound": false,
+    "symbol": "figure.strengthtraining.functional",
+    "is_system": true
+  },
+  {
+    "id": "E1000000-0000-4000-8000-000000000027",
+    "name": "Bulgarian Split Squat",
+    "muscle_group": "quads",
+    "secondary_muscles": [
+      "glutes"
+    ],
+    "movement_pattern": "lunge",
+    "equipment": "dumbbell",
+    "load_type": "per_hand",
+    "unit_type": "weight_reps",
+    "instructions": "Rear foot on a bench. Lower straight down until the front thigh is about parallel. Log per hand.",
+    "aliases": [
+      "Split Squat",
+      "Bulgarische Kniebeuge"
+    ],
+    "conversion_group": "lunge",
+    "relative_load": 1,
+    "increment_kg": 2,
+    "target_reps": 10,
+    "is_compound": true,
+    "symbol": "dumbbell.fill",
+    "is_system": true
+  },
+  {
+    "id": "E1000000-0000-4000-8000-000000000028",
+    "name": "Hip Thrust",
+    "muscle_group": "glutes",
+    "secondary_muscles": [
+      "hamstrings"
+    ],
+    "movement_pattern": "hip_extension",
+    "equipment": "barbell",
+    "load_type": "total",
+    "unit_type": "weight_reps",
+    "instructions": "Upper back on a bench, bar over the hips. Drive the hips up, squeeze, lower with control.",
+    "aliases": [
+      "Barbell Hip Thrust",
+      "Hüftstoßen"
+    ],
+    "conversion_group": "hip_thrust",
+    "relative_load": 1,
+    "increment_kg": 5,
+    "target_reps": 10,
+    "is_compound": true,
+    "symbol": "figure.strengthtraining.functional",
+    "is_system": true
+  },
+  {
+    "id": "E1000000-0000-4000-8000-000000000029",
+    "name": "Calf Raise",
+    "muscle_group": "calves",
+    "secondary_muscles": [],
+    "movement_pattern": "calf_raise",
+    "equipment": "machine",
+    "load_type": "total",
+    "unit_type": "weight_reps",
+    "instructions": "Balls of the feet on the edge. Rise as high as possible, pause, lower into a full stretch.",
+    "aliases": [
+      "Standing Calf Raise",
+      "Wadenheben"
+    ],
+    "conversion_group": "calf_raise",
+    "relative_load": 1,
+    "increment_kg": 5,
+    "target_reps": 12,
+    "is_compound": false,
+    "symbol": "figure.strengthtraining.functional",
+    "is_system": true
+  },
+  {
+    "id": "E1000000-0000-4000-8000-000000000030",
+    "name": "Barbell Curl",
+    "muscle_group": "biceps",
+    "secondary_muscles": [],
+    "movement_pattern": "elbow_flexion",
+    "equipment": "barbell",
+    "load_type": "total",
+    "unit_type": "weight_reps",
+    "instructions": "Elbows at your sides. Curl the bar up without swinging, lower slowly.",
+    "aliases": [
+      "EZ Bar Curl",
+      "Langhantel Curl"
+    ],
+    "conversion_group": "curl",
+    "relative_load": 1,
+    "increment_kg": 2.5,
+    "target_reps": 10,
+    "is_compound": false,
+    "symbol": "dumbbell.fill",
+    "is_system": true
+  },
+  {
+    "id": "E1000000-0000-4000-8000-000000000031",
+    "name": "Dumbbell Curl",
+    "muscle_group": "biceps",
+    "secondary_muscles": [],
+    "movement_pattern": "elbow_flexion",
+    "equipment": "dumbbell",
+    "load_type": "per_hand",
+    "unit_type": "weight_reps",
+    "instructions": "Palms forward, elbows still. Curl up, lower slowly. Log per hand.",
+    "aliases": [
+      "DB Curl",
+      "Bizeps Curl"
+    ],
+    "conversion_group": "curl",
+    "relative_load": 0.8,
+    "increment_kg": 2,
+    "target_reps": 10,
+    "is_compound": false,
+    "symbol": "dumbbell.fill",
+    "is_system": true
+  },
+  {
+    "id": "E1000000-0000-4000-8000-000000000032",
+    "name": "Hammer Curl",
+    "muscle_group": "biceps",
+    "secondary_muscles": [],
+    "movement_pattern": "elbow_flexion",
+    "equipment": "dumbbell",
+    "load_type": "per_hand",
+    "unit_type": "weight_reps",
+    "instructions": "Neutral grip (thumbs up). Curl up without swinging. Log per hand.",
+    "aliases": [
+      "Hammercurl"
+    ],
+    "conversion_group": "curl",
+    "relative_load": 0.9,
+    "increment_kg": 2,
+    "target_reps": 10,
+    "is_compound": false,
+    "symbol": "dumbbell.fill",
+    "is_system": true
+  },
+  {
+    "id": "E1000000-0000-4000-8000-000000000033",
+    "name": "Cable Curl",
+    "muscle_group": "biceps",
+    "secondary_muscles": [],
+    "movement_pattern": "elbow_flexion",
+    "equipment": "cable",
+    "load_type": "total",
+    "unit_type": "weight_reps",
+    "instructions": "Cable at the lowest setting. Curl the handle up, elbows fixed.",
+    "aliases": [
+      "Kabel Curl"
+    ],
+    "conversion_group": "curl",
+    "relative_load": 0.9,
+    "increment_kg": 2.5,
+    "target_reps": 12,
+    "is_compound": false,
+    "symbol": "dumbbell.fill",
+    "is_system": true
+  },
+  {
+    "id": "E1000000-0000-4000-8000-000000000034",
+    "name": "Triceps Pushdown",
+    "muscle_group": "triceps",
+    "secondary_muscles": [],
+    "movement_pattern": "elbow_extension",
+    "equipment": "cable",
+    "load_type": "total",
+    "unit_type": "weight_reps",
+    "instructions": "Elbows tucked at your sides. Push the rope or bar down until the arms are straight.",
+    "aliases": [
+      "Cable Pushdown",
+      "Trizepsdrücken am Kabel"
+    ],
+    "conversion_group": "triceps_extension",
+    "relative_load": 1,
+    "increment_kg": 2.5,
+    "target_reps": 12,
+    "is_compound": false,
+    "symbol": "figure.strengthtraining.traditional",
+    "is_system": true
+  },
+  {
+    "id": "E1000000-0000-4000-8000-000000000035",
+    "name": "Overhead Triceps Extension",
+    "muscle_group": "triceps",
+    "secondary_muscles": [],
+    "movement_pattern": "elbow_extension",
+    "equipment": "cable",
+    "load_type": "total",
+    "unit_type": "weight_reps",
+    "instructions": "Face away from the cable, rope behind the head. Extend the arms overhead.",
+    "aliases": [
+      "Overhead Cable Extension",
+      "French Press"
+    ],
+    "conversion_group": "triceps_extension",
+    "relative_load": 0.8,
+    "increment_kg": 2.5,
+    "target_reps": 12,
+    "is_compound": false,
+    "symbol": "figure.strengthtraining.traditional",
+    "is_system": true
+  },
+  {
+    "id": "E1000000-0000-4000-8000-000000000036",
+    "name": "Dips",
+    "muscle_group": "triceps",
+    "secondary_muscles": [
+      "chest",
+      "shoulders"
+    ],
+    "movement_pattern": "vertical_push",
+    "equipment": "bodyweight",
+    "load_type": "bodyweight",
+    "unit_type": "bodyweight_reps",
+    "instructions": "Lower until the upper arms are about parallel, press up. Log added weight, 0 for body weight.",
+    "aliases": [
+      "Bar Dips",
+      "Barrenstütz"
+    ],
+    "conversion_group": null,
+    "relative_load": null,
+    "increment_kg": 2.5,
+    "target_reps": 10,
+    "is_compound": true,
+    "symbol": "figure.strengthtraining.traditional",
+    "is_system": true
+  },
+  {
+    "id": "E1000000-0000-4000-8000-000000000037",
+    "name": "Cable Crunch",
+    "muscle_group": "core",
+    "secondary_muscles": [],
+    "movement_pattern": "core_flexion",
+    "equipment": "cable",
+    "load_type": "total",
+    "unit_type": "weight_reps",
+    "instructions": "Kneel facing the cable, rope by the head. Crunch down by rounding the spine.",
+    "aliases": [
+      "Kneeling Cable Crunch",
+      "Kabel Crunch"
+    ],
+    "conversion_group": "core_flexion",
+    "relative_load": null,
+    "increment_kg": 2.5,
+    "target_reps": 15,
+    "is_compound": false,
+    "symbol": "figure.core.training",
+    "is_system": true
+  },
+  {
+    "id": "E1000000-0000-4000-8000-000000000038",
+    "name": "Hanging Leg Raise",
+    "muscle_group": "core",
+    "secondary_muscles": [],
+    "movement_pattern": "core_flexion",
+    "equipment": "bodyweight",
+    "load_type": "bodyweight",
+    "unit_type": "bodyweight_reps",
+    "instructions": "Hang from a bar. Raise the legs by curling the pelvis up, lower slowly.",
+    "aliases": [
+      "Leg Raise",
+      "Beinheben hängend"
+    ],
+    "conversion_group": null,
+    "relative_load": null,
+    "increment_kg": 2.5,
+    "target_reps": 15,
+    "is_compound": false,
+    "symbol": "figure.core.training",
+    "is_system": true
+  },
+  {
+    "id": "E1000000-0000-4000-8000-000000000039",
+    "name": "Ab Crunch",
+    "muscle_group": "core",
+    "secondary_muscles": [],
+    "movement_pattern": "core_flexion",
+    "equipment": "machine",
+    "load_type": "total",
+    "unit_type": "weight_reps",
+    "instructions": "Use the crunch machine or a mat. Curl the upper body toward the hips, exhale at the top.",
+    "aliases": [
+      "Crunch Machine",
+      "Bauchmaschine"
+    ],
+    "conversion_group": "core_flexion",
+    "relative_load": null,
+    "increment_kg": 2.5,
+    "target_reps": 15,
+    "is_compound": false,
+    "symbol": "figure.core.training",
+    "is_system": true
+  },
+  {
+    "id": "E1000000-0000-4000-8000-000000000040",
+    "name": "Plank",
+    "muscle_group": "core",
+    "secondary_muscles": [],
+    "movement_pattern": "anti_extension",
+    "equipment": "bodyweight",
+    "load_type": "bodyweight",
+    "unit_type": "duration",
+    "instructions": "Forearms under the shoulders, body in a straight line. Hold. Log seconds.",
+    "aliases": [
+      "Front Plank",
+      "Unterarmstütz"
+    ],
+    "conversion_group": null,
+    "relative_load": null,
+    "increment_kg": 0,
+    "target_reps": 60,
+    "is_compound": false,
+    "symbol": "figure.core.training",
+    "is_system": true
+  },
+  {
+    "id": "E1000000-0000-4000-8000-000000000041",
+    "name": "Hack Squat",
+    "muscle_group": "quads",
+    "secondary_muscles": [
+      "glutes"
+    ],
+    "movement_pattern": "squat",
+    "equipment": "machine",
+    "load_type": "total",
+    "unit_type": "weight_reps",
+    "instructions": "Back against the pad. Lower until the thighs are about parallel, drive up.",
+    "aliases": [
+      "Hackenschmidt"
+    ],
+    "conversion_group": "squat",
+    "relative_load": 1.1,
+    "increment_kg": 5,
+    "target_reps": 10,
+    "is_compound": true,
+    "symbol": "figure.strengthtraining.functional",
+    "is_system": true
+  },
+  {
+    "id": "E1000000-0000-4000-8000-000000000042",
+    "name": "Push-Up",
+    "muscle_group": "chest",
+    "secondary_muscles": [
+      "triceps",
+      "shoulders"
+    ],
+    "movement_pattern": "horizontal_push",
+    "equipment": "bodyweight",
+    "load_type": "bodyweight",
+    "unit_type": "bodyweight_reps",
+    "instructions": "Hands under the shoulders, body straight. Lower the chest to the floor, press up.",
+    "aliases": [
+      "Pushup",
+      "Liegestütz"
+    ],
+    "conversion_group": null,
+    "relative_load": null,
+    "increment_kg": 2.5,
+    "target_reps": 15,
+    "is_compound": true,
+    "symbol": "figure.strengthtraining.traditional",
+    "is_system": true
+  }
+]

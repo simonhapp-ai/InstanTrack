@@ -1,0 +1,182 @@
+// Row level security tests, run against the real migrations in an embedded
+// Postgres (PGlite) – no Docker or Supabase CLI needed.
+//
+//   npm run test:rls
+//
+// The bootstrap below recreates the parts of Supabase the migrations rely on:
+// the anon/authenticated roles, auth.users and auth.uid() (reading the JWT
+// claims the same way PostgREST sets them).
+import { test, before } from 'node:test'
+import assert from 'node:assert/strict'
+import { readdirSync, readFileSync } from 'node:fs'
+import { join, dirname } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { PGlite } from '@electric-sql/pglite'
+
+const migrationsDir = join(dirname(fileURLToPath(import.meta.url)), '../../migrations')
+const USER_A = '0a000000-0000-4000-8000-00000000000a'
+const USER_B = '0b000000-0000-4000-8000-00000000000b'
+const BENCH = 'e1000000-0000-4000-8000-000000000001'
+
+let db
+
+const bootstrap = `
+  create role anon nologin;
+  create role authenticated nologin;
+  create schema auth;
+  create table auth.users (
+    id uuid primary key,
+    email text,
+    raw_user_meta_data jsonb default '{}'::jsonb
+  );
+  create function auth.uid() returns uuid language sql stable as $$
+    select nullif(current_setting('request.jwt.claims', true)::jsonb ->> 'sub', '')::uuid
+  $$;
+  grant usage on schema auth to anon, authenticated;
+  grant execute on function auth.uid() to anon, authenticated;
+`
+
+/** Runs statements as a signed-in user (or anon when uid is null) inside a transaction. */
+async function as(uid, sql, params = []) {
+  return db.transaction(async (tx) => {
+    await tx.query(`set local role ${uid ? 'authenticated' : 'anon'}`)
+    await tx.query(`select set_config('request.jwt.claims', $1, true)`, [
+      JSON.stringify(uid ? { sub: uid, role: 'authenticated' } : { role: 'anon' }),
+    ])
+    return tx.query(sql, params)
+  })
+}
+
+async function rejects(promise, pattern) {
+  await assert.rejects(promise, (error) => pattern.test(String(error.message)), `expected error matching ${pattern}`)
+}
+
+before(async () => {
+  db = new PGlite()
+  await db.exec(bootstrap)
+  for (const file of readdirSync(migrationsDir).filter((f) => f.endsWith('.sql')).sort()) {
+    await db.exec(readFileSync(join(migrationsDir, file), 'utf8'))
+  }
+  await db.query(`insert into auth.users (id, email, raw_user_meta_data) values
+    ($1, 'a@example.test', '{"display_name":"A"}'), ($2, 'b@example.test', '{}')`, [USER_A, USER_B])
+
+  // User A logs a workout: session → exercise → 3 sets.
+  await as(USER_A, `insert into public.workout_sessions (id, user_id, started_at, focus, updated_at)
+    values ('aa000000-0000-4000-8000-000000000001', $1, now() - interval '1 hour', 'push', now())`, [USER_A])
+  await as(USER_A, `insert into public.workout_exercises (id, user_id, workout_id, exercise_id, position)
+    values ('aa000000-0000-4000-8000-000000000002', $1, 'aa000000-0000-4000-8000-000000000001', $2, 0)`, [USER_A, BENCH])
+  for (const [n, w, r] of [[1, 80, 10], [2, 80, 9], [3, 75, 10]]) {
+    await as(USER_A, `insert into public.set_logs (id, user_id, workout_exercise_id, set_number, weight, reps, performed_at)
+      values (gen_random_uuid(), $1, 'aa000000-0000-4000-8000-000000000002', $2, $3, $4, now())`, [USER_A, n, w, r])
+  }
+})
+
+test('migrations seed the exercise library and conversion rules', async () => {
+  const { rows } = await db.query('select count(*)::int as n from public.exercises')
+  assert.ok(rows[0].n >= 30)
+  const rules = await db.query('select count(*)::int as n from public.conversion_rules')
+  assert.ok(rules.rows[0].n > 0)
+})
+
+test('system exercises are readable by anon and signed-in users', async () => {
+  assert.ok((await as(null, 'select id from public.exercises')).rows.length >= 30)
+  assert.ok((await as(USER_B, 'select id from public.conversion_rules')).rows.length > 0)
+})
+
+test('system data cannot be modified by users', async () => {
+  await rejects(as(USER_A, `update public.exercises set name = 'Hacked' where id = $1`, [BENCH]), /permission denied/)
+  await rejects(as(USER_A, `delete from public.conversion_rules`), /permission denied/)
+})
+
+test('sign-up creates a profile', async () => {
+  const { rows } = await as(USER_A, 'select id, display_name from public.profiles')
+  assert.deepEqual(rows, [{ id: USER_A, display_name: 'A' }])
+})
+
+test('user A can read own workouts and sets', async () => {
+  assert.equal((await as(USER_A, 'select id from public.workout_sessions')).rows.length, 1)
+  assert.equal((await as(USER_A, 'select id from public.set_logs')).rows.length, 3)
+})
+
+test('user B cannot read user A data', async () => {
+  for (const table of ['workout_sessions', 'workout_exercises', 'set_logs', 'profiles']) {
+    const { rows } = await as(USER_B, `select * from public.${table} where ${table === 'profiles' ? 'id' : 'user_id'} = $1`, [USER_A])
+    assert.equal(rows.length, 0, `${table} leaked`)
+  }
+})
+
+test('anon cannot read any user data', async () => {
+  await rejects(as(null, 'select * from public.workout_sessions'), /permission denied/)
+  await rejects(as(null, 'select * from public.set_logs'), /permission denied/)
+})
+
+test('user B cannot update or delete user A data', async () => {
+  const update = await as(USER_B, `update public.set_logs set weight = 1 where user_id = $1`, [USER_A])
+  assert.equal(update.affectedRows, 0)
+  const del = await as(USER_B, `delete from public.workout_sessions where user_id = $1`, [USER_A])
+  assert.equal(del.affectedRows, 0)
+  const { rows } = await as(USER_A, 'select weight from public.set_logs order by set_number')
+  assert.deepEqual(rows.map((r) => Number(r.weight)), [80, 80, 75])
+})
+
+test('users cannot write rows owned by someone else', async () => {
+  await rejects(as(USER_B, `insert into public.workout_sessions (id, user_id, started_at, focus)
+    values (gen_random_uuid(), $1, now(), 'push')`, [USER_A]), /row-level security/)
+  await rejects(as(USER_A, `update public.workout_sessions set user_id = $1`, [USER_B]), /row-level security/)
+})
+
+test('users cannot attach children to someone else\'s parent rows', async () => {
+  // B owns the set row but points it at A's workout exercise.
+  await rejects(as(USER_B, `insert into public.set_logs (id, user_id, workout_exercise_id, set_number, weight, reps, performed_at)
+    values (gen_random_uuid(), $1, 'aa000000-0000-4000-8000-000000000002', 4, 100, 5, now())`, [USER_B]), /row-level security/)
+  await rejects(as(USER_B, `insert into public.workout_exercises (id, user_id, workout_id, exercise_id, position)
+    values (gen_random_uuid(), $1, 'aa000000-0000-4000-8000-000000000001', $2, 1)`, [USER_B, BENCH]), /row-level security/)
+})
+
+test('food entries cannot reference another user\'s product', async () => {
+  await as(USER_A, `insert into public.food_products (id, user_id, name, source) values
+    ('aa000000-0000-4000-8000-0000000000f1', $1, 'Skyr', 'manual')`, [USER_A])
+  await rejects(as(USER_B, `insert into public.food_entries (id, user_id, food_product_id, name, amount, unit, consumed_at)
+    values (gen_random_uuid(), $1, 'aa000000-0000-4000-8000-0000000000f1', 'Skyr', 250, 'g', now())`, [USER_B]), /row-level security/)
+  assert.equal((await as(USER_B, 'select * from public.food_products')).rows.length, 0)
+})
+
+test('upserts are idempotent and stale writes lose (last write wins)', async () => {
+  const id = 'aa000000-0000-4000-8000-0000000000b1'
+  const upsert = (weight, updatedAt) => as(USER_A, `insert into public.body_weight_entries (id, user_id, weight_kg, measured_at, updated_at)
+    values ($1, $2, $3, now(), $4)
+    on conflict (id) do update set weight_kg = excluded.weight_kg, updated_at = excluded.updated_at`, [id, USER_A, weight, updatedAt])
+
+  await upsert(80.4, '2026-11-30T10:00:00Z')
+  await upsert(80.4, '2026-11-30T10:00:00Z') // retry of the same outbox item: no duplicate
+  await upsert(80.9, '2026-11-30T11:00:00Z') // newer edit wins
+  await upsert(79.0, '2026-11-30T09:00:00Z') // stale edit from another device is rejected
+
+  const { rows } = await as(USER_A, 'select weight_kg, synced_at from public.body_weight_entries where id = $1', [id])
+  assert.equal(rows.length, 1)
+  assert.equal(Number(rows[0].weight_kg), 80.9)
+  assert.ok(rows[0].synced_at instanceof Date)
+  const conflicts = await as(USER_A, 'select table_name from public.sync_conflicts where row_id = $1', [id])
+  assert.deepEqual(conflicts.rows, [{ table_name: 'body_weight_entries' }])
+  assert.equal((await as(USER_B, 'select * from public.sync_conflicts')).rows.length, 0)
+})
+
+test('clients cannot forge the sync cursor', async () => {
+  await as(USER_A, `update public.workout_sessions set synced_at = '2000-01-01', updated_at = now()
+    where id = 'aa000000-0000-4000-8000-000000000001'`)
+  const { rows } = await as(USER_A, `select synced_at from public.workout_sessions where id = 'aa000000-0000-4000-8000-000000000001'`)
+  assert.ok(rows[0].synced_at.getFullYear() > 2000)
+})
+
+test('anon cannot delete accounts; a user deletes only their own account', async () => {
+  await rejects(as(null, 'select public.delete_my_account()'), /permission denied/)
+  await as(USER_B, `insert into public.workout_sessions (id, user_id, started_at, focus) values (gen_random_uuid(), $1, now(), 'legs')`, [USER_B])
+
+  await as(USER_A, 'select public.delete_my_account()')
+
+  const remainingA = await db.query('select count(*)::int as n from public.set_logs where user_id = $1', [USER_A])
+  assert.equal(remainingA.rows[0].n, 0)
+  const users = await db.query('select id from auth.users order by email')
+  assert.deepEqual(users.rows.map((r) => r.id), [USER_B])
+  assert.equal((await as(USER_B, 'select * from public.workout_sessions')).rows.length, 1)
+})

@@ -1,0 +1,233 @@
+import XCTest
+@testable import InstanTrack
+import InstanTrackKit
+
+@MainActor
+final class WorkoutServiceTests: XCTestCase {
+    func testAddingExerciseShowsLastPerformanceAndProgressionDraft() throws {
+        let env = try TestEnvironment()
+        env.seedWorkout(.push, daysAgo: 6, [(Lib.bench, [(80, 10), (80, 9), (75, 10)])])
+        let service = env.makeService()
+
+        service.startWorkout(focus: .push)
+        let entry = try XCTUnwrap(service.addExercise(Lib.bench))
+
+        let last = try XCTUnwrap(service.lastPerformance(for: Lib.bench.id))
+        XCTAssertEqual(last.sets.map(\.weight), [80, 80, 75])
+        XCTAssertEqual(last.sets.map(\.reps), [10, 9, 10])
+        XCTAssertEqual(service.draft(for: entry.id), SetDraft(weight: 82.5, reps: 10, origin: .progression))
+        XCTAssertEqual(entry.plannedSets, 3)
+    }
+
+    func testNewExerciseHasEmptyStateAndRequiresWeight() throws {
+        let env = try TestEnvironment()
+        let service = env.makeService()
+        service.startWorkout(focus: .push)
+        let entry = try XCTUnwrap(service.addExercise(Lib.bench))
+
+        XCTAssertNil(service.lastPerformance(for: Lib.bench.id))
+        XCTAssertFalse(service.canComplete(entryId: entry.id), "A barbell set needs a weight")
+        service.setWeight(60)
+        XCTAssertTrue(service.canComplete(entryId: entry.id))
+    }
+
+    func testCompleteSetIsLocalAndPreparesNextSet() throws {
+        let env = try TestEnvironment()
+        let service = env.makeService()
+        service.startWorkout(focus: .push)
+        let entry = try XCTUnwrap(service.addExercise(Lib.bench))
+        service.setWeight(82.5)
+        service.setReps(10)
+
+        let log = try XCTUnwrap(service.completeSet())
+
+        XCTAssertEqual(log.setNumber, 1)
+        XCTAssertEqual(env.repository.allSets().count, 1, "Saved to SwiftData immediately")
+        XCTAssertEqual(service.draft(for: entry.id)?.weight, 82.5)
+        XCTAssertEqual(service.draft(for: entry.id)?.reps, 10)
+        XCTAssertEqual(service.activityState()?.setNumber, 2)
+        XCTAssertEqual(env.widget.last?.state?.setNumber, 2)
+        XCTAssertTrue(env.liveActivity.isShowing)
+    }
+
+    func testQuickActionsAdjustWeightAndRepeat() throws {
+        let env = try TestEnvironment()
+        let service = env.makeService()
+        service.startWorkout(focus: .push)
+        let entry = try XCTUnwrap(service.addExercise(Lib.bench))
+        service.setWeight(80)
+        service.setReps(10)
+        service.adjustWeight(steps: 1)
+        XCTAssertEqual(service.draft(for: entry.id)?.weight, 82.5)
+        service.adjustWeight(steps: -2)
+        XCTAssertEqual(service.draft(for: entry.id)?.weight, 77.5)
+        service.adjustWeight(byKilograms: 1)
+        XCTAssertEqual(service.draft(for: entry.id)?.weight, 78.5)
+
+        service.completeSet()
+        service.setWeight(60)
+        service.repeatLastSet()
+        XCTAssertEqual(service.draft(for: entry.id)?.weight, 78.5)
+    }
+
+    func testQuickInputParsing() throws {
+        let env = try TestEnvironment()
+        let service = env.makeService()
+        service.startWorkout(focus: .push)
+        let entry = try XCTUnwrap(service.addExercise(Lib.bench))
+        XCTAssertTrue(service.applyQuickInput("80kg x 8"))
+        XCTAssertEqual(service.draft(for: entry.id)?.weight, 80)
+        XCTAssertEqual(service.draft(for: entry.id)?.reps, 8)
+        XCTAssertFalse(service.applyQuickInput("heavy"))
+    }
+
+    func testDeleteSetRenumbersAndRemovesFromHistory() throws {
+        let env = try TestEnvironment()
+        let service = env.makeService()
+        service.startWorkout(focus: .push)
+        let entry = try XCTUnwrap(service.addExercise(Lib.bench))
+        service.setWeight(80)
+        let first = try XCTUnwrap(service.completeSet())
+        service.completeSet()
+        service.completeSet()
+
+        service.deleteSet(first.id)
+
+        XCTAssertEqual(service.completedSets(for: entry.id).map(\.setNumber), [1, 2])
+        XCTAssertEqual(env.repository.allSets().count, 2, "Deleted set is soft-deleted, not visible")
+        XCTAssertEqual(env.store.all(SetLog.self, includeDeleted: true).count, 3, "…but never silently lost")
+    }
+
+    func testSwitchingUsesOwnHistoryBeforeConversion() throws {
+        let env = try TestEnvironment()
+        env.seedWorkout(.push, daysAgo: 10, [(Lib.dbBench, [(32, 10)])])
+        let service = env.makeService()
+        service.startWorkout(focus: .push)
+        service.addExercise(Lib.bench)
+        service.setWeight(80)
+        service.completeSet()
+
+        let entry = try XCTUnwrap(service.switchExercise(to: Lib.dbBench))
+
+        XCTAssertFalse(entry.conversionUsed)
+        XCTAssertEqual(service.draft(for: entry.id)?.weight, 34)
+        guard case .ownHistory = service.startingSuggestions[entry.id]?.basis else {
+            return XCTFail("Expected own history")
+        }
+    }
+
+    func testSwitchingFromUntouchedExerciseReplacesIt() throws {
+        let env = try TestEnvironment()
+        let service = env.makeService()
+        service.startWorkout(focus: .push)
+        service.addExercise(Lib.bench)
+
+        service.switchExercise(to: Lib.dbBench)
+
+        XCTAssertEqual(service.entries.count, 1)
+        XCTAssertEqual(service.currentExercise?.id, Lib.dbBench.id)
+    }
+
+    func testIntentBridgeDrivesTheSameService() async throws {
+        let env = try TestEnvironment()
+        let service = env.makeService()
+        service.startWorkout(focus: .push)
+        let entry = try XCTUnwrap(service.addExercise(Lib.bench))
+        service.setWeight(80)
+        WorkoutIntentBridge.handler = { action in service.handle(action) }
+        defer { WorkoutIntentBridge.handler = nil }
+
+        await WorkoutIntentBridge.perform(.adjustWeight(steps: 1))
+        await WorkoutIntentBridge.perform(.completeSet)
+
+        XCTAssertEqual(service.completedSets(for: entry.id).map(\.weight), [82.5])
+        XCTAssertTrue(env.analytics.recordedEvents.contains { $0.0 == .liveActivityAction })
+    }
+
+    func testNextExerciseActionAddsTopSuggestion() throws {
+        let env = try TestEnvironment()
+        let service = env.makeService()
+        service.startWorkout(focus: .push)
+        let suggestion = try XCTUnwrap(service.nextSuggestedExercise)
+
+        service.handle(.nextExercise)
+
+        XCTAssertEqual(service.currentExercise?.id, suggestion.id)
+        XCTAssertTrue(WorkoutFocus.push.includes(suggestion))
+    }
+
+    func testPauseExcludesTimeFromDuration() throws {
+        let env = try TestEnvironment()
+        var now = Date(timeIntervalSince1970: 1_800_000_000)
+        let service = env.makeService(clock: { now })
+        service.startWorkout(focus: .legs)
+        service.addExercise(Lib.legPress)
+        service.setWeight(180)
+        now += 600
+        service.pause()
+        now += 300
+        service.resume()
+        service.completeSet()
+        now += 600
+
+        let summary = try XCTUnwrap(service.finishWorkout())
+        XCTAssertEqual(summary.duration, 1_200, accuracy: 1)
+    }
+
+    func testFinishWithoutSetsIsRefusedAndDiscardCleansUp() throws {
+        let env = try TestEnvironment()
+        let service = env.makeService()
+        service.startWorkout(focus: .pull)
+        service.addExercise(Lib.latPulldown)
+
+        XCTAssertNil(service.finishWorkout())
+        service.discardWorkout()
+
+        XCTAssertFalse(service.isActive)
+        XCTAssertNil(env.repository.activeWorkout())
+        XCTAssertEqual(env.widget.last, .inactive)
+    }
+
+    func testActiveWorkoutIsRestoredAfterRelaunch() throws {
+        let env = try TestEnvironment()
+        let first = env.makeService()
+        first.startWorkout(focus: .push)
+        let entry = try XCTUnwrap(first.addExercise(Lib.bench))
+        first.setWeight(80)
+        first.completeSet()
+
+        let relaunched = env.makeService()
+
+        XCTAssertTrue(relaunched.isActive)
+        XCTAssertEqual(relaunched.currentEntryId, entry.id)
+        XCTAssertEqual(relaunched.completedSets(for: entry.id).count, 1)
+        XCTAssertEqual(relaunched.draft(for: entry.id)?.weight, 80)
+    }
+}
+
+@MainActor
+final class AnalyticsPrivacyTests: XCTestCase {
+    func testOnlyAllowListedPropertiesAreRecorded() {
+        let analytics = LocalProductAnalytics()
+        analytics.track(.healthkitConnected, ["steps": "8432", "body_mass": "80.4", "mode": "read"])
+        analytics.track(.foodAdded, ["calories": "250", "email": "someone@example.com", "source": "manual"])
+        #if DEBUG
+        XCTAssertEqual(analytics.recordedEvents[0].1, ["mode": "read"])
+        XCTAssertEqual(analytics.recordedEvents[1].1, ["source": "manual"])
+        #endif
+        XCTAssertFalse(LocalProductAnalytics.allowedPropertyKeys.contains("steps"))
+        XCTAssertFalse(LocalProductAnalytics.allowedPropertyKeys.contains("weight"))
+    }
+
+    func testAppConfigurationRefusesSecretKeys() {
+        let config = AppConfiguration.load()
+        XCTAssertFalse(config.supabasePublishableKey?.hasPrefix("sb_secret_") ?? false)
+        let info = Bundle.main.infoDictionary ?? [:]
+        for (_, value) in info {
+            if let text = value as? String {
+                XCTAssertFalse(text.hasPrefix("sb_secret_"), "Secret key in Info.plist")
+                XCTAssertFalse(text.hasPrefix("AIza"), "Google API key in Info.plist")
+            }
+        }
+    }
+}

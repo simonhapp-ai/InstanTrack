@@ -1,0 +1,124 @@
+import XCTest
+@testable import InstanTrack
+import InstanTrackKit
+
+/// The main acceptance flow of the product spec, end to end through the real
+/// WorkoutService, SwiftData store, outbox and (mocked) Supabase.
+@MainActor
+final class CoreLoopIntegrationTests: XCTestCase {
+    func testFullWorkoutLoopWithSwitchConversionSyncAndNextWorkout() async throws {
+        let env = try TestEnvironment(syncEnabled: true)
+        let remote = MockRemoteSyncClient()
+        let sync = SyncEngine(store: env.store, remote: remote, defaults: isolatedDefaults())
+        // History: last push day.
+        env.seedWorkout(.push, daysAgo: 6, [(Lib.bench, [(80, 10), (80, 9), (75, 10)])])
+        await sync.syncNow()
+        let service = env.makeService()
+
+        // Start Workout → Push → suggestions include Bench Press.
+        service.startWorkout(focus: .push)
+        XCTAssertTrue(service.suggestedExercises().contains { $0.id == Lib.bench.id })
+
+        // Bench Press → Last performance 80×10 / 80×9 / 75×10, current 82.5×10.
+        let bench = try XCTUnwrap(service.addExercise(Lib.bench))
+        XCTAssertEqual(service.lastPerformance(for: Lib.bench.id)?.sets.map { SetFormatter.set($0) },
+                       ["80 × 10", "80 × 9", "75 × 10"])
+        XCTAssertEqual(service.draft(for: bench.id)?.weight, 82.5)
+        XCTAssertEqual(service.draft(for: bench.id)?.reps, 10)
+
+        // Complete Set → set 2 prepared automatically → Complete.
+        service.completeSet()
+        XCTAssertEqual(service.activityState()?.setNumber, 2)
+        XCTAssertEqual(service.draft(for: bench.id)?.weight, 82.5)
+        service.completeSet()
+
+        // Switch Exercise → Dumbbell Bench Press → suggested 30 kg / hand (estimate).
+        let preview = service.startingSuggestion(forSwitchTo: Lib.dbBench)
+        XCTAssertTrue(preview.isEstimate)
+        XCTAssertEqual(preview.weight, 30)
+        let dumbbell = try XCTUnwrap(service.switchExercise(to: Lib.dbBench))
+        XCTAssertTrue(dumbbell.conversionUsed)
+        XCTAssertEqual(dumbbell.sourceExerciseId, Lib.bench.id)
+        XCTAssertEqual(dumbbell.conversionFactor, 0.75)
+        XCTAssertEqual(service.draft(for: dumbbell.id)?.weight, 30)
+        XCTAssertEqual(service.entries.count, 2, "Bench keeps its sets; DB bench is added")
+        XCTAssertEqual(service.completedSets(for: bench.id).map(\.weight), [82.5, 82.5], "Source data unchanged")
+
+        // User changes to 28 kg → Complete.
+        service.setWeight(28)
+        let dbSet = try XCTUnwrap(service.completeSet())
+        XCTAssertEqual(dbSet.weight, 28)
+        XCTAssertEqual(env.repository.conversionPreferences().first?.sampleCount, 1, "Correction is remembered")
+        XCTAssertTrue(env.analytics.recordedEvents.contains { $0.0 == .conversionAdjusted })
+
+        // Finish Workout → Summary → progress.
+        let summary = try XCTUnwrap(service.finishWorkout())
+        XCTAssertEqual(summary.exerciseCount, 2)
+        XCTAssertEqual(summary.setCount, 3)
+        XCTAssertEqual(summary.totalReps, 30)
+        XCTAssertEqual(summary.volume, 825 + 825 + 560, accuracy: 0.01)
+        XCTAssertEqual(summary.lines.first { $0.exerciseId == Lib.bench.id }?.delta, .weight(2.5))
+        XCTAssertFalse(service.isActive)
+        XCTAssertFalse(env.liveActivity.isShowing)
+
+        // Saved locally → synced.
+        XCTAssertGreaterThan(env.store.pendingCount(), 0)
+        await sync.syncNow()
+        XCTAssertEqual(env.store.pendingCount(), 0)
+        let uploadedSets = await remote.count("set_logs")
+        XCTAssertEqual(uploadedSets, 6, "3 historical + 3 new sets")
+
+        // Next workout → previous performance appears.
+        service.startWorkout(focus: .push)
+        let nextBench = try XCTUnwrap(service.addExercise(Lib.bench))
+        XCTAssertEqual(service.lastPerformance(for: Lib.bench.id)?.sets.map(\.weight), [82.5, 82.5])
+        XCTAssertEqual(service.draft(for: nextBench.id)?.weight, 85, "82.5 × 10 reached → +2.5 kg")
+        let nextDB = try XCTUnwrap(service.switchExercise(to: Lib.dbBench))
+        XCTAssertFalse(nextDB.conversionUsed, "Own history now beats conversion")
+        XCTAssertEqual(service.lastPerformance(for: Lib.dbBench.id)?.sets.map(\.weight), [28])
+    }
+
+    func testHistoryAndSummaryForCompletedWorkout() throws {
+        let env = try TestEnvironment()
+        let session = env.seedWorkout(.pull, daysAgo: 2, [(Lib.latPulldown, [(65, 10), (65, 9), (60, 11)])])
+        let service = env.makeService()
+
+        let summary = WorkoutInsights.summary(for: session, repository: env.repository, catalog: service.catalog,
+                                              history: service.history, unit: .kg)
+        XCTAssertEqual(summary.setCount, 3)
+        XCTAssertEqual(summary.volume, 650 + 585 + 660, accuracy: 0.01)
+        XCTAssertEqual(env.repository.completedWorkouts().map(\.id), [session.id])
+        XCTAssertEqual(HistoryEngine.history(for: Lib.latPulldown.id, in: service.history).count, 1)
+    }
+
+    func testDemoSeedMatchesSpec() throws {
+        let env = try TestEnvironment()
+        DemoDataSeeder.seed(store: env.store)
+        let service = env.makeService()
+        XCTAssertEqual(service.lastPerformance(for: Lib.bench.id)?.sets.map { SetFormatter.set($0) }, ["80 × 10", "80 × 9", "75 × 10"])
+        XCTAssertEqual(service.lastPerformance(for: Lib.latPulldown.id)?.sets.map { SetFormatter.set($0) }, ["65 × 10", "65 × 9", "60 × 11"])
+        XCTAssertEqual(service.lastPerformance(for: Lib.legPress.id)?.sets.map { SetFormatter.set($0) }, ["180 × 10", "180 × 9", "170 × 11"])
+        let totals = LocalNutritionRepository(store: env.store).dailyTotals(on: .now)
+        XCTAssertEqual(totals.calories, 2350)
+        XCTAssertEqual(totals.protein, 165)
+        XCTAssertEqual(totals.carbs, 230)
+        XCTAssertEqual(totals.fat, 70)
+    }
+
+    func testNutritionLoggingFromProduct() throws {
+        let env = try TestEnvironment()
+        let nutrition = LocalNutritionRepository(store: env.store)
+        let product = nutrition.saveProduct(FoodProduct(
+            userId: env.userId, barcode: "4006381333931", name: "Skyr",
+            per100g: NutritionValues(calories: 63, protein: 11, carbs: 4, fat: nil), source: .openFoodFacts
+        ))
+        nutrition.addEntry(product: product, amount: 250, unit: "g", at: .now)
+
+        let totals = nutrition.dailyTotals(on: .now)
+        XCTAssertEqual(totals.calories, 157.5, accuracy: 0.01)
+        XCTAssertEqual(totals.protein, 27.5, accuracy: 0.01)
+        XCTAssertEqual(totals.entriesWithUnknownValues, 1, "Unknown fat stays unknown")
+        XCTAssertEqual(nutrition.recentProducts(limit: 5).map(\.id), [product.id])
+        XCTAssertEqual(nutrition.product(barcode: "4006381333931")?.id, product.id)
+    }
+}

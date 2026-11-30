@@ -1,0 +1,17 @@
+{
+  "name": "instantrack-tooling",
+  "private": true,
+  "description": "Server-side tooling for InstanTrack (Supabase helpers, seed generation, RLS tests). Not shipped in the iOS app.",
+  "type": "module",
+  "scripts": {
+    "gen:seed": "node scripts/generate_seed_sql.mjs",
+    "test:rls": "node --test supabase/tests/rls/rls.test.mjs",
+    "test:functions": "node --test supabase/functions/gemini-parser/validate.test.ts"
+  },
+  "dependencies": {
+    "@supabase/server": "^1.9.2"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.1"
+  }
+}

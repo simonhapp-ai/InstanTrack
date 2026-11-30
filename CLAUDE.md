@@ -1,0 +1,57 @@
+# InstanTrack – engineering rules
+
+Product thesis: *You train. We remember everything.* The app must feel like a fast personal
+training assistant, never like a database.
+
+## Non-negotiables
+
+1. **Local first.** A set is saved to SwiftData before anything else. Never `await` the network
+   before updating the UI. Sync happens via the outbox (`LocalStore` → `SyncEngine`).
+2. **Single source of truth.** All workout mutations go through `WorkoutService`. SwiftUI, the
+   Live Activity, the widget and App Intents (`Shared/Intents`, via `WorkoutIntentBridge`) must
+   not duplicate workout logic.
+3. **Core UX beats features.** Logging a set = 1–2 taps. Last performance is visible without
+   navigation. No unnecessary modals, confirmations or spinners in the workout flow.
+4. **Conversion is an estimate.** Own history of the target exercise always wins. Estimated
+   values are labelled as such and always editable.
+5. **No invented data.** Unknown nutrition values stay `nil`/"unknown". Gemini never produces
+   nutrition values or training data; its output is validated before use.
+6. **AI is optional.** Everything works without Gemini; deterministic rules decide the UI.
+
+## Security
+
+* iOS app: Supabase URL + **publishable** key only (from `Config/Local.xcconfig`, git-ignored).
+  Never put `sb_secret_…`/service-role keys or `GEMINI_API_KEY` into Swift, Info.plist, the
+  widget, logs or git. `.env` files are git-ignored; `SecurityScanTests` scans the repo.
+* Every user table has RLS (`auth.uid() = user_id`) – add policies + RLS tests for new tables.
+* HealthKit data stays on device: no upload, no analytics. Analytics properties are allow-listed.
+* Logs: no passwords, tokens, e-mails, health/food/body values (`AppLog`, `privacy: .private`).
+
+## Data & sync
+
+* Domain types in `InstanTrackKit` are also the Supabase row format (snake_case `CodingKeys`).
+  Changing a field = change the type, the migration and the RLS tests together.
+* Client generates UUIDs; uploads are idempotent upserts on `id`; deletes are soft (`deleted_at`).
+* `updated_at` (client) decides last-write-wins; `synced_at` (server trigger) is the pull cursor.
+* Schema changes only as new files in `supabase/migrations/` – never edit applied migrations,
+  never create tables in the dashboard. Regenerate the seed with `npm run gen:seed` after editing
+  `Resources/exercise_library.json` or `conversion_rules.json`.
+* Edge Functions use `npm:@supabase/server@1` with `withSupabase({ auth: 'user' })` – see the
+  `supabase-server` skill. No legacy anon/service-role keys.
+
+## Code style
+
+* Swift 6, app targets default to `MainActor` isolation; mark pure/network types `nonisolated`.
+* Feature folders, small services behind protocols, dependency injection via `SessionServices`.
+  No god objects, no third-party dependencies beyond `supabase-swift` without a strong reason.
+* Pure logic goes into `InstanTrackKit` with XCTest coverage.
+* UI: native SwiftUI, semantic colors, Dynamic Type, VoiceOver labels, ≥44 pt targets, spring
+  animations only where they guide attention, respect Reduce Motion. No gamification.
+
+## Verify after every change
+
+```bash
+cd Packages/InstanTrackKit && swift test
+xcodebuild test -project InstanTrack.xcodeproj -scheme InstanTrack -destination 'platform=iOS Simulator,name=iPhone 17'
+npm run test:rls && npm run test:functions
+```

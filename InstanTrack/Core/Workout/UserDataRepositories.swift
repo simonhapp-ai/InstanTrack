@@ -1,0 +1,120 @@
+import Foundation
+import InstanTrackKit
+
+/// Food logging. Values are computed from known per-100 g data only.
+@MainActor
+protocol NutritionRepository: AnyObject {
+    func entries(on day: Date) -> [FoodEntry]
+    func recentProducts(limit: Int) -> [FoodProduct]
+    func product(barcode: String) -> FoodProduct?
+    func products(matching query: String) -> [FoodProduct]
+    @discardableResult func saveProduct(_ product: FoodProduct) -> FoodProduct
+    @discardableResult func addEntry(product: FoodProduct, amount: Double, unit: String, at date: Date) -> FoodEntry
+    @discardableResult func addQuickEntry(name: String, values: NutritionValues, at date: Date) -> FoodEntry
+    func deleteEntry(_ entry: FoodEntry)
+    func dailyTotals(on day: Date) -> NutritionTotals
+}
+
+@MainActor
+final class LocalNutritionRepository: NutritionRepository {
+    let store: LocalStore
+
+    init(store: LocalStore) {
+        self.store = store
+    }
+
+    func entries(on day: Date) -> [FoodEntry] {
+        let start = Calendar.current.startOfDay(for: day)
+        let end = Calendar.current.date(byAdding: .day, value: 1, to: start) ?? day
+        return store.recent(FoodEntry.self, since: start).filter { $0.consumedAt < end }
+    }
+
+    /// Recently used products first – the fastest path for repeat foods.
+    func recentProducts(limit: Int = 12) -> [FoodProduct] {
+        let products = Dictionary(store.all(FoodProduct.self).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var seen = Set<UUID>()
+        let recentIds = store.all(FoodEntry.self)
+            .sorted { $0.consumedAt > $1.consumedAt }
+            .compactMap(\.foodProductId)
+            .filter { seen.insert($0).inserted }
+        return recentIds.compactMap { products[$0] }.prefix(limit).map { $0 }
+    }
+
+    func product(barcode: String) -> FoodProduct? {
+        store.all(FoodProduct.self).first { $0.barcode == barcode }
+    }
+
+    func products(matching query: String) -> [FoodProduct] {
+        let q = query.lowercased()
+        return store.all(FoodProduct.self).filter {
+            $0.name.lowercased().contains(q) || ($0.brand?.lowercased().contains(q) ?? false)
+        }
+    }
+
+    @discardableResult
+    func saveProduct(_ product: FoodProduct) -> FoodProduct {
+        var product = product
+        product.userId = store.userId
+        return store.save(product)
+    }
+
+    @discardableResult
+    func addEntry(product: FoodProduct, amount: Double, unit: String, at date: Date = .now) -> FoodEntry {
+        let values = NutritionCalculator.values(per100g: product.per100g, amount: amount)
+        let name = [product.brand, product.name].compactMap { $0 }.joined(separator: " · ")
+        return store.save(FoodEntry(
+            userId: store.userId, foodProductId: product.id, name: name.isEmpty ? product.name : name,
+            amount: amount, unit: unit, values: values, consumedAt: date
+        ))
+    }
+
+    @discardableResult
+    func addQuickEntry(name: String, values: NutritionValues, at date: Date = .now) -> FoodEntry {
+        store.save(FoodEntry(
+            userId: store.userId, name: name.isEmpty ? "Quick add" : name, amount: 1, unit: "serving",
+            values: values, consumedAt: date
+        ))
+    }
+
+    func deleteEntry(_ entry: FoodEntry) { store.softDelete(entry) }
+
+    func dailyTotals(on day: Date) -> NutritionTotals {
+        NutritionCalculator.calculateDailyNutrition(entries: entries(on: day), on: day)
+    }
+}
+
+/// Profile and manually logged body weight.
+@MainActor
+final class ProfileRepository {
+    let store: LocalStore
+
+    init(store: LocalStore) {
+        self.store = store
+    }
+
+    func profile() -> UserProfile {
+        store.value(UserProfile.self, id: store.userId) ?? UserProfile(id: store.userId, createdAt: .now, updatedAt: .distantPast)
+    }
+
+    /// Ensures a local profile exists without overwriting a newer server one.
+    func ensureProfile(email: String?) {
+        guard store.value(UserProfile.self, id: store.userId) == nil else { return }
+        store.save(UserProfile(id: store.userId, email: email))
+    }
+
+    @discardableResult
+    func save(_ profile: UserProfile) -> UserProfile { store.save(profile) }
+
+    func bodyWeights() -> [BodyWeightEntry] { store.all(BodyWeightEntry.self) }
+
+    @discardableResult
+    func logBodyWeight(_ kg: Double, at date: Date = .now) -> BodyWeightEntry {
+        store.save(BodyWeightEntry(userId: store.userId, weightKg: kg, measuredAt: date))
+    }
+
+    func deleteBodyWeight(_ entry: BodyWeightEntry) { store.softDelete(entry) }
+
+    func customExercise(name: String, muscleGroup: MuscleGroup, equipment: Equipment) -> CustomExercise {
+        store.save(CustomExercise(userId: store.userId, name: name, muscleGroup: muscleGroup, equipment: equipment))
+    }
+}

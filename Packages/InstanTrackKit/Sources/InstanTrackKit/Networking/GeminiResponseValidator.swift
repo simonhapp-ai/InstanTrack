@@ -1,0 +1,134 @@
+import Foundation
+
+public enum GeminiTask: String, Codable, Sendable {
+    case foodParse = "food_parse"
+    case exerciseAlternatives = "exercise_alternatives"
+}
+
+/// Request body for the `gemini-parser` Supabase Edge Function.
+public struct GeminiParserRequest: Codable, Hashable, Sendable {
+    public var task: GeminiTask
+    public var input: String
+    /// Only for `exercise_alternatives`: the exercise names the app accepts as answers.
+    public var candidates: [String]?
+
+    public init(task: GeminiTask, input: String, candidates: [String]? = nil) {
+        self.task = task
+        self.input = input
+        self.candidates = candidates
+    }
+
+    public static let maxInputLength = 500
+}
+
+public struct ExerciseAlternativeSuggestion: Codable, Hashable, Sendable {
+    public var exercise: String
+    public var reason: String
+    public var confidence: Double
+
+    public init(exercise: String, reason: String, confidence: Double) {
+        self.exercise = exercise
+        self.reason = reason
+        self.confidence = confidence
+    }
+}
+
+public enum GeminiValidationError: Error, Equatable, Sendable {
+    case malformedJSON
+    case missingField(String)
+    case invalidValue(String)
+    case emptyResult
+    case serviceError(code: String, message: String)
+}
+
+/// AI output is never trusted: every response is decoded and validated here
+/// before anything reaches the UI. Nutrition values are not accepted from AI at all.
+public enum GeminiResponseValidator {
+    public static let maxItems = 20
+    public static let maxNameLength = 80
+
+    public static func validateFoodParse(_ data: Data) throws -> [FoodParseItem] {
+        let result = try unwrapEnvelope(data)
+        guard let rawItems = result["items"] else { throw GeminiValidationError.missingField("items") }
+        guard let items = rawItems as? [Any] else { throw GeminiValidationError.invalidValue("items") }
+        guard !items.isEmpty else { throw GeminiValidationError.emptyResult }
+        guard items.count <= maxItems else { throw GeminiValidationError.invalidValue("items.count") }
+
+        return try items.enumerated().map { index, raw in
+            guard let item = raw as? [String: Any] else { throw GeminiValidationError.invalidValue("items[\(index)]") }
+            guard let name = item["name"] as? String else { throw GeminiValidationError.missingField("items[\(index)].name") }
+            let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty, trimmed.count <= maxNameLength else {
+                throw GeminiValidationError.invalidValue("items[\(index)].name")
+            }
+            guard let quantityValue = item["quantity"] ?? item["amount"] else {
+                throw GeminiValidationError.missingField("items[\(index)].quantity")
+            }
+            guard let quantity = number(quantityValue), quantity > 0, quantity <= 5000 else {
+                throw GeminiValidationError.invalidValue("items[\(index)].quantity")
+            }
+            guard let unitText = item["unit"] as? String else {
+                throw GeminiValidationError.missingField("items[\(index)].unit")
+            }
+            guard let unit = FoodUnit.normalize(unitText) else {
+                throw GeminiValidationError.invalidValue("items[\(index)].unit")
+            }
+            return FoodParseItem(name: trimmed, quantity: quantity, unit: unit)
+        }
+    }
+
+    /// Validates alternatives and keeps only exercises from `allowedNames` (case-insensitive).
+    public static func validateExerciseAlternatives(_ data: Data, allowedNames: [String]) throws -> [ExerciseAlternativeSuggestion] {
+        let result = try unwrapEnvelope(data)
+        guard let rawList = result["alternatives"] else { throw GeminiValidationError.missingField("alternatives") }
+        guard let list = rawList as? [Any] else { throw GeminiValidationError.invalidValue("alternatives") }
+        let allowed = Dictionary(allowedNames.map { ($0.lowercased(), $0) }, uniquingKeysWith: { first, _ in first })
+
+        var seen = Set<String>()
+        let validated: [ExerciseAlternativeSuggestion] = try list.prefix(maxItems).compactMap { raw in
+            guard let item = raw as? [String: Any] else { throw GeminiValidationError.invalidValue("alternative") }
+            guard let name = item["exercise"] as? String else { throw GeminiValidationError.missingField("exercise") }
+            guard let confidenceValue = item["confidence"], let confidence = number(confidenceValue),
+                  (0...1).contains(confidence)
+            else { throw GeminiValidationError.invalidValue("confidence") }
+            let reason = (item["reason"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            // Unknown exercises are dropped, not shown: the app only offers what it can track.
+            guard let canonical = allowed[name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()],
+                  seen.insert(canonical).inserted
+            else { return nil }
+            return ExerciseAlternativeSuggestion(exercise: canonical, reason: String(reason.prefix(140)), confidence: confidence)
+        }
+        guard !validated.isEmpty else { throw GeminiValidationError.emptyResult }
+        return validated.sorted { $0.confidence > $1.confidence }
+    }
+
+    /// Accepts either the edge function envelope `{success, result}` or a bare result object.
+    static func unwrapEnvelope(_ data: Data) throws -> [String: Any] {
+        guard let object = try? JSONSerialization.jsonObject(with: data), let root = object as? [String: Any] else {
+            throw GeminiValidationError.malformedJSON
+        }
+        if let success = root["success"] as? Bool {
+            guard success else {
+                let error = root["error"] as? [String: Any]
+                throw GeminiValidationError.serviceError(
+                    code: error?["code"] as? String ?? "unknown",
+                    message: error?["message"] as? String ?? "Unknown error"
+                )
+            }
+            guard let result = root["result"] as? [String: Any] else { throw GeminiValidationError.missingField("result") }
+            return result
+        }
+        return root
+    }
+
+    private static func number(_ value: Any) -> Double? {
+        if let number = value as? NSNumber {
+            // NSNumber wraps JSON booleans too; reject them.
+            if CFGetTypeID(number) == CFBooleanGetTypeID() { return nil }
+            let double = number.doubleValue
+            return double.isFinite ? double : nil
+        }
+        if let string = value as? String { return Double(string.replacingOccurrences(of: ",", with: ".")) }
+        return nil
+    }
+}

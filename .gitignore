@@ -1,0 +1,36 @@
+# --- Secrets: never commit ---
+.env
+.env.*
+!.env.example
+Config/Local.xcconfig
+supabase/.env
+supabase/functions/.env
+supabase/.temp/
+*.p8
+*.p12
+*.mobileprovision
+
+# --- Xcode ---
+DerivedData/
+build/
+*.xcuserstate
+xcuserdata/
+*.xcscmblueprint
+*.xccheckout
+*.moved-aside
+*.hmap
+*.ipa
+*.dSYM.zip
+*.dSYM
+timeline.xctimeline
+playground.xcworkspace
+.swiftpm/
+.build/
+
+# --- Node / Deno ---
+node_modules/
+.deno/
+npm-debug.log*
+
+# --- macOS ---
+.DS_Store
