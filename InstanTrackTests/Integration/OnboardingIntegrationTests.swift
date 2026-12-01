@@ -23,6 +23,7 @@ final class OnboardingIntegrationTests: XCTestCase {
         draft.sex = .male
         draft.heightCm = 182
         draft.weightKg = 82
+        draft.targetWeightKg = 86
         draft.goal = .bulk
         draft.programWeeks = 12
         draft.experience = .oneToThreeYears
@@ -41,7 +42,13 @@ final class OnboardingIntegrationTests: XCTestCase {
         XCTAssertEqual(profile.displayName, "Simon")
         XCTAssertEqual(profile.experience, .oneToThreeYears)
         XCTAssertEqual(profile.strengthBenchmarks?.count, 1)
-        XCTAssertEqual(profile.proteinTarget, 148)
+        XCTAssertEqual(profile.targetWeightKg, 86)
+        XCTAssertNil(profile.calorieTarget, "most people don't know a calorie target – the app computes it")
+        let goal = session.energyGoal()
+        XCTAssertFalse(goal.isManual)
+        XCTAssertEqual(goal.targets.direction, .gain)
+        XCTAssertEqual(goal.protein, 148, "1.8 g/kg while building")
+        XCTAssertGreaterThan(goal.calories, Int(goal.targets.burnedKcal), "a small surplus to build")
         XCTAssertNotNil(profile.onboardingCompletedAt)
         XCTAssertNotNil(profile.goalEndDate)
         XCTAssertEqual(session.latestBodyWeight, 82)

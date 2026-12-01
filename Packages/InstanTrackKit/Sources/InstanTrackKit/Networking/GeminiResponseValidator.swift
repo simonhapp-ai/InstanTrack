@@ -5,6 +5,8 @@ public enum GeminiTask: String, Codable, Sendable {
     case exerciseAlternatives = "exercise_alternatives"
     /// Short explanation for a training / biology question ("Verstehen").
     case explain
+    /// Spoken/typed onboarding text → structured profile (goal, days, known lifts …).
+    case onboardingProfile = "onboarding_profile"
 }
 
 /// Validated AI explanation. `related` only contains titles the app offered.

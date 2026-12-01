@@ -172,3 +172,4 @@ final class CoachTests: XCTestCase {
         XCTAssertEqual(RestTimer.recommendedSeconds(for: Fixtures.plank), 60)
     }
 }
+

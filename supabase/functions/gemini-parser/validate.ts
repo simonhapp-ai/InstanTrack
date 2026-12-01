@@ -1,7 +1,7 @@
 // Pure validation + prompt logic for the gemini-parser function.
 // No runtime imports, so it runs under Deno (Edge Functions) and Node (tests).
 
-export const TASKS = ['food_parse', 'exercise_alternatives', 'explain'] as const
+export const TASKS = ['food_parse', 'exercise_alternatives', 'explain', 'onboarding_profile'] as const
 export type Task = (typeof TASKS)[number]
 
 export const FOOD_UNITS = ['g', 'ml', 'piece', 'slice', 'serving'] as const
@@ -43,6 +43,29 @@ export interface ExerciseAlternative {
   confidence: number
 }
 
+/** Spoken/typed onboarding → structured profile. Every field is optional. */
+export const ONBOARDING_GOALS = ['muscle', 'strength', 'fitness'] as const
+export const ONBOARDING_EXPERIENCE = ['beginner', 'intermediate', 'advanced'] as const
+export const ONBOARDING_LOCATIONS = ['gym', 'home'] as const
+export const ONBOARDING_INJURIES = ['shoulder', 'knee', 'lower_back', 'elbow', 'wrist'] as const
+
+export interface OnboardingBenchmark {
+  exercise_key: string
+  weight_kg: number
+  reps: number
+}
+
+export interface OnboardingResult {
+  goal?: (typeof ONBOARDING_GOALS)[number]
+  experience_level?: (typeof ONBOARDING_EXPERIENCE)[number]
+  training_location?: (typeof ONBOARDING_LOCATIONS)[number]
+  days_per_week?: number
+  age?: number
+  body_weight_kg?: number
+  injuries?: string[]
+  benchmarks?: OnboardingBenchmark[]
+}
+
 export type Result<T> = { ok: true; value: T } | { ok: false; error: string }
 
 const ok = <T>(value: T): Result<T> => ({ ok: true, value })
@@ -81,6 +104,23 @@ export function validateRequest(body: unknown): Result<ParserRequest> {
     return ok({ task: 'explain', input: trimmed, candidates: titles })
   }
 
+  if (task === 'onboarding_profile') {
+    // candidates = the exercise keys the app knows (stable English names), for benchmarks.
+    const keys: string[] = []
+    if (candidates !== undefined) {
+      if (!Array.isArray(candidates) || candidates.length > LIMITS.maxCandidates) {
+        return fail(`"candidates" must be an array of at most ${LIMITS.maxCandidates} exercise keys.`)
+      }
+      for (const candidate of candidates) {
+        if (typeof candidate !== 'string' || candidate.trim().length === 0 || candidate.length > LIMITS.maxCandidateLength) {
+          return fail('Invalid exercise key.')
+        }
+        if (!keys.includes(candidate.trim())) keys.push(candidate.trim())
+      }
+    }
+    return ok({ task: 'onboarding_profile', input: trimmed, candidates: keys })
+  }
+
   if (task === 'exercise_alternatives') {
     if (!Array.isArray(candidates) || candidates.length === 0) {
       return fail('"candidates" must be a non-empty array for exercise_alternatives.')
@@ -95,12 +135,36 @@ export function validateRequest(body: unknown): Result<ParserRequest> {
     }
     return ok({ task: 'exercise_alternatives', input: trimmed, candidates: clean })
   }
-  if (candidates !== undefined) return fail('"candidates" is only allowed for exercise_alternatives.')
+  if (candidates !== undefined) return fail('"candidates" is not allowed for food_parse.')
   return ok({ task: 'food_parse', input: trimmed })
 }
 
 /** Structured-output schema passed to Gemini (OpenAPI subset). */
 export function responseSchema(request: ParserRequest): Record<string, unknown> {
+  if (request.task === 'onboarding_profile') {
+    const exerciseKey: Record<string, unknown> = { type: 'STRING' }
+    if (request.candidates && request.candidates.length > 0) exerciseKey.enum = request.candidates
+    return {
+      type: 'OBJECT',
+      properties: {
+        goal: { type: 'STRING', enum: [...ONBOARDING_GOALS] },
+        experience_level: { type: 'STRING', enum: [...ONBOARDING_EXPERIENCE] },
+        training_location: { type: 'STRING', enum: [...ONBOARDING_LOCATIONS] },
+        days_per_week: { type: 'INTEGER' },
+        age: { type: 'INTEGER' },
+        body_weight_kg: { type: 'NUMBER' },
+        injuries: { type: 'ARRAY', items: { type: 'STRING', enum: [...ONBOARDING_INJURIES] } },
+        benchmarks: {
+          type: 'ARRAY',
+          items: {
+            type: 'OBJECT',
+            properties: { exercise_key: exerciseKey, weight_kg: { type: 'NUMBER' }, reps: { type: 'INTEGER' } },
+            required: ['exercise_key', 'weight_kg'],
+          },
+        },
+      },
+    }
+  }
   if (request.task === 'explain') {
     const related: Record<string, unknown> = { type: 'STRING' }
     if (request.candidates && request.candidates.length > 0) related.enum = request.candidates
@@ -154,6 +218,19 @@ export function responseSchema(request: ParserRequest): Record<string, unknown> 
 }
 
 export function systemInstruction(task: Task): string {
+  if (task === 'onboarding_profile') {
+    return [
+      'Du liest eine kurze, gesprochene Selbstvorstellung für eine Krafttrainings-App (Deutsch, Spracherkennung, evtl. Tippfehler).',
+      'Extrahiere NUR Angaben, die ausdrücklich gesagt wurden. Rate nie: unbekannte Felder lässt du weg.',
+      'goal: muscle (Muskelaufbau), strength (Kraft), fitness (fit/gesund bleiben, abnehmen).',
+      'experience_level: beginner (neu, < 1 Jahr), intermediate (1–3 Jahre), advanced (> 3 Jahre).',
+      'training_location: gym oder home. days_per_week: Trainingstage pro Woche.',
+      'body_weight_kg: Körpergewicht in kg. age: Alter in Jahren (nicht die Trainingsjahre).',
+      'injuries: nur Körperstellen mit Schmerzen oder Verletzungen.',
+      'benchmarks: genannte Übungen mit Gewicht in kg; exercise_key exakt aus der Liste; reps nur wenn genannt.',
+      'Keine Empfehlungen, keine Trainingswerte erfinden.',
+    ].join(' ')
+  }
   if (task === 'explain') {
     return [
       'Du erklärst Trainings-, Ernährungs- und Biologiefragen für Freizeitsportler auf Deutsch.',
@@ -184,6 +261,10 @@ export function systemInstruction(task: Task): string {
 
 export function userPrompt(request: ParserRequest): string {
   if (request.task === 'food_parse') return request.input
+  if (request.task === 'onboarding_profile') {
+    const keys = request.candidates ?? []
+    return keys.length > 0 ? `${request.input}\n\nÜbungen: ${keys.join(' | ')}` : request.input
+  }
   if (request.task === 'explain') {
     const titles = request.candidates ?? []
     return titles.length > 0 ? `${request.input}\n\nArtikel: ${titles.join(' | ')}` : request.input
@@ -233,6 +314,46 @@ export function validateExplainResult(raw: unknown, titles: string[]): Result<Ex
     if (related.length >= LIMITS.maxRelated) break
   }
   return ok({ answer, related })
+}
+
+/** Validates the onboarding profile: implausible fields are dropped (never guessed). */
+export function validateOnboardingResult(raw: unknown, exerciseKeys: string[]): Result<OnboardingResult> {
+  if (!isRecord(raw)) return fail('Result is not an object.')
+  const out: OnboardingResult = {}
+  const pick = <T extends string>(value: unknown, allowed: readonly T[]): T | undefined =>
+    typeof value === 'string' && (allowed as readonly string[]).includes(value.trim().toLowerCase())
+      ? (value.trim().toLowerCase() as T) : undefined
+  const integerIn = (value: unknown, min: number, max: number): number | undefined => {
+    const n = toNumber(value)
+    return n !== null && Number.isInteger(n) && n >= min && n <= max ? n : undefined
+  }
+  out.goal = pick(raw.goal, ONBOARDING_GOALS)
+  out.experience_level = pick(raw.experience_level, ONBOARDING_EXPERIENCE)
+  out.training_location = pick(raw.training_location, ONBOARDING_LOCATIONS)
+  out.days_per_week = integerIn(raw.days_per_week, 1, 7)
+  out.age = integerIn(raw.age, 13, 100)
+  const weight = toNumber(raw.body_weight_kg)
+  if (weight !== null && weight >= 30 && weight <= 250) out.body_weight_kg = weight
+  const injuries: string[] = []
+  for (const entry of Array.isArray(raw.injuries) ? raw.injuries : []) {
+    const injury = pick(entry, ONBOARDING_INJURIES)
+    if (injury && !injuries.includes(injury)) injuries.push(injury)
+  }
+  if (injuries.length > 0) out.injuries = injuries
+  const allowed = new Map(exerciseKeys.map((key) => [key.toLowerCase(), key]))
+  const benchmarks: OnboardingBenchmark[] = []
+  for (const entry of Array.isArray(raw.benchmarks) ? raw.benchmarks.slice(0, 6) : []) {
+    if (!isRecord(entry) || typeof entry.exercise_key !== 'string') continue
+    const key = allowed.size > 0 ? allowed.get(entry.exercise_key.trim().toLowerCase()) : entry.exercise_key.trim()
+    const kg = toNumber(entry.weight_kg)
+    if (!key || kg === null || kg < 1 || kg > 500) continue
+    const reps = integerIn(entry.reps, 1, 1000)
+    benchmarks.push({ exercise_key: key, weight_kg: kg, reps: Math.min(reps ?? 1, 30) })
+  }
+  if (benchmarks.length > 0) out.benchmarks = benchmarks
+  for (const key of Object.keys(out) as (keyof OnboardingResult)[]) if (out[key] === undefined) delete out[key]
+  if (Object.keys(out).length === 0) return fail('No onboarding facts found.')
+  return ok(out)
 }
 
 /** Validates alternatives and keeps only names from the candidate list. */

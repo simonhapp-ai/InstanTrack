@@ -13,11 +13,13 @@ public struct PlanRequest: Hashable, Sendable {
     public var subGoals: [SubGoal]
     public var injuries: [Injury]
     public var preferredExerciseIds: [UUID]
+    /// How the week is divided; `.automatic` picks the best fit for the number of days.
+    public var split: PlanSplit
 
     public init(
         name: String? = nil, location: TrainingLocation, equipment: Set<AvailableEquipment>, weekdays: [Int],
         sessionMinutes: Int, experience: ExperienceLevel, goal: GoalPhase, subGoals: [SubGoal] = [],
-        injuries: [Injury] = [], preferredExerciseIds: [UUID] = []
+        injuries: [Injury] = [], preferredExerciseIds: [UUID] = [], split: PlanSplit = .automatic
     ) {
         self.name = name ?? "Mein \(location.displayName)-Plan"
         self.location = location
@@ -29,6 +31,7 @@ public struct PlanRequest: Hashable, Sendable {
         self.subGoals = subGoals
         self.injuries = injuries
         self.preferredExerciseIds = preferredExerciseIds
+        self.split = split
     }
 }
 
@@ -37,7 +40,8 @@ public struct PlanRequest: Hashable, Sendable {
 /// equipment, limitations, preferences and history, then balances the week:
 ///
 /// - Split: 1–3 days full body · 4 days upper/lower · 5 days upper/lower + push/pull/legs ·
-///   6 days push/pull/legs twice.
+///   6 days push/pull/legs twice – or the user's own choice (`PlanSplit`, e.g. the Arnold split
+///   chest & back · shoulders & arms · legs) when it suits the number of days.
 /// - Volume: effective weekly sets per muscle (`MuscleVolume`) inside the experience
 ///   target (≈ 6–10 for beginners up to 12–16 for advanced lifters). Sets above the cap are
 ///   removed from isolation work first (no junk volume); major muscles below the floor get
@@ -54,7 +58,7 @@ public enum PlanGenerator {
     }
 
     enum DayKind {
-        case fullBody(Int), push, pull, legs, upper(Int), lower(Int)
+        case fullBody(Int), push, pull, legs, upper(Int), lower(Int), chestBack, shouldersArms
 
         var title: String {
             switch self {
@@ -64,6 +68,8 @@ public enum PlanGenerator {
             case .legs: "Beine"
             case .upper(let variant): "Oberkörper \(["A", "B"][variant % 2])"
             case .lower(let variant): "Unterkörper \(["A", "B"][variant % 2])"
+            case .chestBack: "Brust & Rücken"
+            case .shouldersArms: "Schultern & Arme"
             }
         }
 
@@ -73,7 +79,7 @@ public enum PlanGenerator {
             case .push: .push
             case .pull: .pull
             case .legs: .legs
-            case .upper: .upper
+            case .upper, .chestBack, .shouldersArms: .upper
             case .lower: .lower
             }
         }
@@ -119,10 +125,39 @@ public enum PlanGenerator {
             return variant % 2 == 0
                 ? [squat, hinge, lunge, legCurl, calves, core, legExtension]
                 : [hinge, squat, glutes, legExtension, calves, core, legCurl]
+        case .chestBack: return [horizontalPress, verticalPull, inclinePress, row, chestFly, core]
+        case .shouldersArms: return [verticalPress, lateralRaise, biceps, triceps, rearDelt, biceps, triceps]
         }
     }
 
-    static func split(days: Int, experience: ExperienceLevel) -> [DayKind] {
+    /// Every slot the generator knows – used to find the movement family of any exercise.
+    static let allSlots: [Slot] = [
+        horizontalPress, inclinePress, verticalPress, verticalPull, row, squat, hinge, lunge, glutes, legCurl,
+        legExtension, calves, chestFly, lateralRaise, rearDelt, biceps, triceps, core,
+    ]
+
+    /// The slot an exercise fills (conversion group first, then pattern + muscle, then pattern).
+    static func slot(for exercise: ExerciseDefinition) -> Slot {
+        if let group = exercise.conversionGroup, let slot = allSlots.first(where: { $0.groups.contains(group) }) { return slot }
+        if let slot = allSlots.first(where: { $0.patterns.contains(exercise.movementPattern) && $0.muscles.contains(exercise.muscleGroup) }) {
+            return slot
+        }
+        if let slot = allSlots.first(where: { $0.patterns.contains(exercise.movementPattern) }) { return slot }
+        return Slot(label: exercise.name, groups: [], patterns: [exercise.movementPattern], muscles: [exercise.muscleGroup])
+    }
+
+    static func split(days: Int, experience: ExperienceLevel, preference: PlanSplit = .automatic) -> [DayKind] {
+        let count = max(1, min(days, 6))
+        if preference != .automatic, preference.suits(days: count) {
+            let cycle: [DayKind] = switch preference {
+            case .fullBody: [.fullBody(0), .fullBody(1), .fullBody(2)]
+            case .upperLower: [.upper(0), .lower(0), .upper(1), .lower(1)]
+            case .pushPullLegs: [.push, .pull, .legs]
+            case .arnold: [.chestBack, .shouldersArms, .legs]
+            case .automatic: []
+            }
+            return (0..<count).map { cycle[$0 % cycle.count] }
+        }
         switch days {
         case ...1: return [.fullBody(0)]
         case 2: return [.fullBody(0), .fullBody(1)]
@@ -156,7 +191,7 @@ public enum PlanGenerator {
         now: Date = .now
     ) -> TrainingPlan {
         let weekdays = request.weekdays.isEmpty ? [1, 3, 5] : Array(request.weekdays.prefix(6))
-        let kinds = split(days: weekdays.count, experience: request.experience)
+        let kinds = split(days: weekdays.count, experience: request.experience, preference: request.split)
         let available = library.filter { exercise in
             exercise.isSelectable && exercise.isAvailable(with: request.equipment)
                 && !request.injuries.contains { $0.excludes(exercise) }
@@ -198,6 +233,7 @@ public enum PlanGenerator {
             subGoals: request.subGoals,
             preferredExerciseIds: request.preferredExerciseIds,
             days: days,
+            split: request.split == .automatic ? nil : request.split,
             startsOn: now,
             createdAt: now
         )

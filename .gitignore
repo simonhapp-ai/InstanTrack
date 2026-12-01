@@ -34,3 +34,6 @@ npm-debug.log*
 
 # --- macOS ---
 .DS_Store
+
+# Local MCP servers (machine-specific paths, e.g. the Blender MCP)
+.mcp.json

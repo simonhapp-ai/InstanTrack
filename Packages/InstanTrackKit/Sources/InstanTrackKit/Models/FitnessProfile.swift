@@ -210,6 +210,146 @@ public enum TrainingLocation: String, Codable, CaseIterable, Sendable, Hashable,
     }
 }
 
+/// How the training week is divided. `.automatic` lets the generator pick the best fit.
+public enum PlanSplit: String, Codable, CaseIterable, Sendable, Hashable, Identifiable {
+    case automatic
+    case fullBody = "full_body"
+    case upperLower = "upper_lower"
+    case pushPullLegs = "push_pull_legs"
+    case arnold
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .automatic: "Automatisch"
+        case .fullBody: "Ganzkörper"
+        case .upperLower: "Ober-/Unterkörper"
+        case .pushPullLegs: "Push / Pull / Beine"
+        case .arnold: "Arnold-Split"
+        }
+    }
+
+    public var detail: String {
+        switch self {
+        case .automatic: "Passend zu deinen Tagen"
+        case .fullBody: "Jeder Muskel an jedem Tag"
+        case .upperLower: "Oben und unten im Wechsel"
+        case .pushPullLegs: "Drücken · Ziehen · Beine"
+        case .arnold: "Brust & Rücken · Schultern & Arme · Beine"
+        }
+    }
+
+    /// Splits with three day types need at least three days, otherwise a muscle group gets no day.
+    public func suits(days: Int) -> Bool {
+        switch self {
+        case .automatic, .fullBody: days >= 1
+        case .upperLower: days >= 2
+        case .pushPullLegs, .arnold: days >= 3
+        }
+    }
+}
+
+/// What a single day of an adapted week offers.
+public enum DaySetting: String, Codable, CaseIterable, Sendable, Hashable {
+    /// The plan's normal equipment (gym, or the home setup of the plan).
+    case gym
+    /// Only the body weight (calisthenics), plus the bars the user has.
+    case bodyweight
+    case rest
+
+    public var displayName: String {
+        switch self {
+        case .gym: "Gym"
+        case .bodyweight: "Körpergewicht"
+        case .rest: "Pause"
+        }
+    }
+
+    public var symbol: String {
+        switch self {
+        case .gym: "dumbbell.fill"
+        case .bodyweight: "figure.cross.training"
+        case .rest: "moon.zzz.fill"
+        }
+    }
+}
+
+/// Why a week looks different (shown on the plan, never changes the goals).
+public enum WeekReason: String, Codable, CaseIterable, Sendable, Hashable, Identifiable {
+    case vacation, travel, busy, other
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .vacation: "Urlaub"
+        case .travel: "Reise"
+        case .busy: "Wenig Zeit"
+        case .other: "Anders als sonst"
+        }
+    }
+
+    public var symbol: String {
+        switch self {
+        case .vacation: "sun.max.fill"
+        case .travel: "suitcase.fill"
+        case .busy: "clock.fill"
+        case .other: "calendar"
+        }
+    }
+}
+
+public struct DayAvailability: Codable, Hashable, Sendable, Identifiable {
+    public var id: Int { weekday }
+    /// 1 = Monday … 7 = Sunday.
+    public var weekday: Int
+    public var setting: DaySetting
+
+    public init(weekday: Int, setting: DaySetting) {
+        self.weekday = weekday
+        self.setting = setting
+    }
+}
+
+/// One week of a plan adapted to what is possible that week (holiday, travel, little time).
+/// The goals stay the same; only the days and exercises change. Stored on the plan.
+public struct WeekOverride: Codable, Hashable, Sendable, Identifiable {
+    public var id: UUID
+    /// Monday 00:00 (local) of the adapted week.
+    public var weekStart: Date
+    public var reason: WeekReason?
+    public var availability: [DayAvailability]
+    /// Equipment on body-weight days (pull-up bar, dip bars).
+    public var bodyweightEquipment: [AvailableEquipment]
+    public var sessionMinutes: Int
+    /// The complete week as it will be trained (days before the change stay as planned).
+    public var days: [PlanDay]
+    public var createdAt: Date
+
+    public init(id: UUID = UUID(), weekStart: Date, reason: WeekReason?, availability: [DayAvailability],
+                bodyweightEquipment: [AvailableEquipment], sessionMinutes: Int, days: [PlanDay], createdAt: Date = .now) {
+        self.id = id
+        self.weekStart = weekStart
+        self.reason = reason
+        self.availability = availability.sorted { $0.weekday < $1.weekday }
+        self.bodyweightEquipment = bodyweightEquipment
+        self.sessionMinutes = sessionMinutes
+        self.days = days.sorted { $0.weekday < $1.weekday }
+        self.createdAt = createdAt
+    }
+
+    public func setting(for weekday: Int) -> DaySetting? { availability.first { $0.weekday == weekday }?.setting }
+
+    enum CodingKeys: String, CodingKey {
+        case id, reason, availability, days
+        case weekStart = "week_start"
+        case bodyweightEquipment = "bodyweight_equipment"
+        case sessionMinutes = "session_minutes"
+        case createdAt = "created_at"
+    }
+}
+
 /// One exercise in a planned workout. Target weights are computed live from history
 /// and the strength profile, so a plan never goes stale.
 public struct PlannedExercise: Codable, Hashable, Sendable, Identifiable {
@@ -288,6 +428,10 @@ public struct TrainingPlan: Codable, Hashable, Sendable, Identifiable {
     public var subGoals: [SubGoal]
     public var preferredExerciseIds: [UUID]
     public var days: [PlanDay]
+    /// The user's split choice (nil = automatic).
+    public var split: PlanSplit?
+    /// Weeks adapted to holidays, travel or little time (newest last, old weeks pruned).
+    public var weekOverrides: [WeekOverride]?
     public var isActive: Bool
     public var startsOn: Date
     public var createdAt: Date
@@ -296,7 +440,8 @@ public struct TrainingPlan: Codable, Hashable, Sendable, Identifiable {
 
     public init(
         id: UUID = UUID(), userId: UUID, name: String, location: TrainingLocation, equipment: [AvailableEquipment],
-        sessionMinutes: Int, subGoals: [SubGoal], preferredExerciseIds: [UUID], days: [PlanDay], isActive: Bool = true,
+        sessionMinutes: Int, subGoals: [SubGoal], preferredExerciseIds: [UUID], days: [PlanDay], split: PlanSplit? = nil,
+        weekOverrides: [WeekOverride]? = nil, isActive: Bool = true,
         startsOn: Date = .now, createdAt: Date = .now, updatedAt: Date? = nil, deletedAt: Date? = nil
     ) {
         self.id = id
@@ -308,6 +453,8 @@ public struct TrainingPlan: Codable, Hashable, Sendable, Identifiable {
         self.subGoals = subGoals
         self.preferredExerciseIds = preferredExerciseIds
         self.days = days.sorted { $0.weekday < $1.weekday }
+        self.split = split
+        self.weekOverrides = weekOverrides
         self.isActive = isActive
         self.startsOn = startsOn
         self.createdAt = createdAt
@@ -319,6 +466,46 @@ public struct TrainingPlan: Codable, Hashable, Sendable, Identifiable {
 
     public func day(for weekday: Int) -> PlanDay? { days.first { $0.weekday == weekday } }
 
+    /// Monday 00:00 of the week containing `date`.
+    public static func weekStart(of date: Date, calendar: Calendar = .current) -> Date {
+        let start = calendar.startOfDay(for: date)
+        return calendar.date(byAdding: .day, value: -(weekday(of: start, calendar: calendar) - 1), to: start) ?? start
+    }
+
+    /// The adapted week containing `date`, if there is one.
+    public func override(forWeekOf date: Date, calendar: Calendar = .current) -> WeekOverride? {
+        let start = Self.weekStart(of: date, calendar: calendar)
+        return weekOverrides?.last { calendar.isDate($0.weekStart, inSameDayAs: start) }
+    }
+
+    /// The days that apply in the week of `date`: the adapted week, or the normal plan.
+    public func days(forWeekOf date: Date, calendar: Calendar = .current) -> [PlanDay] {
+        override(forWeekOf: date, calendar: calendar)?.days ?? days
+    }
+
+    /// A copy whose `days` are the ones that apply in the week of `date` (adapted or normal).
+    /// For display only – save the original plan, never this copy.
+    public func forWeek(of date: Date = .now, calendar: Calendar = .current) -> TrainingPlan {
+        var copy = self
+        copy.days = days(forWeekOf: date, calendar: calendar)
+        return copy
+    }
+
+    /// The workout planned on `date` (adapted weeks included).
+    public func day(on date: Date, calendar: Calendar = .current) -> PlanDay? {
+        let weekday = Self.weekday(of: date, calendar: calendar)
+        return days(forWeekOf: date, calendar: calendar).first { $0.weekday == weekday }
+    }
+
+    /// Stores an adapted week (replacing one for the same week) and drops weeks older than 4 weeks.
+    public mutating func setOverride(_ week: WeekOverride?, forWeekOf date: Date, now: Date = .now, calendar: Calendar = .current) {
+        let start = Self.weekStart(of: date, calendar: calendar)
+        let oldest = calendar.date(byAdding: .day, value: -28, to: Self.weekStart(of: now, calendar: calendar)) ?? now
+        var list = (weekOverrides ?? []).filter { !calendar.isDate($0.weekStart, inSameDayAs: start) && $0.weekStart >= oldest }
+        if let week { list.append(week) }
+        weekOverrides = list.isEmpty ? nil : list
+    }
+
     /// 1 = Monday … 7 = Sunday.
     public static func weekday(of date: Date, calendar: Calendar = .current) -> Int {
         let sundayBased = calendar.component(.weekday, from: date) // 1 = Sunday
@@ -326,8 +513,9 @@ public struct TrainingPlan: Codable, Hashable, Sendable, Identifiable {
     }
 
     enum CodingKeys: String, CodingKey, CaseIterable {
-        case id, name, location, equipment, days
+        case id, name, location, equipment, days, split
         case userId = "user_id"
+        case weekOverrides = "week_overrides"
         case sessionMinutes = "session_minutes"
         case subGoals = "sub_goals"
         case preferredExerciseIds = "preferred_exercise_ids"

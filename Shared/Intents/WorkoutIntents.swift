@@ -42,6 +42,30 @@ nonisolated struct DecreaseWeightIntent: LiveActivityIntent {
     }
 }
 
+nonisolated struct IncreaseRepsIntent: LiveActivityIntent {
+    static let title: LocalizedStringResource = "Increase Reps"
+    static let description = IntentDescription("Adds one repetition to the prepared set.")
+
+    init() {}
+
+    func perform() async throws -> some IntentResult {
+        await WorkoutIntentBridge.perform(.adjustReps(by: 1))
+        return .result()
+    }
+}
+
+nonisolated struct DecreaseRepsIntent: LiveActivityIntent {
+    static let title: LocalizedStringResource = "Decrease Reps"
+    static let description = IntentDescription("Removes one repetition from the prepared set.")
+
+    init() {}
+
+    func perform() async throws -> some IntentResult {
+        await WorkoutIntentBridge.perform(.adjustReps(by: -1))
+        return .result()
+    }
+}
+
 nonisolated struct RepeatSetIntent: LiveActivityIntent {
     static let title: LocalizedStringResource = "Repeat Last Set"
     static let description = IntentDescription("Prepares the same weight and reps as the previous set.")

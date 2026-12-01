@@ -14,7 +14,7 @@ struct RootView: View {
                 if model.hasCompletedOnboarding || model.wantsSignIn {
                     LoginView()
                 } else {
-                    OnboardingFlow(mode: .newUser)
+                    QuickOnboardingFlow()
                 }
             case .signedIn(let session):
                 MainTabView()
@@ -61,7 +61,10 @@ struct MainTabView: View {
             ProfileView().environment(session).environment(workout)
         }
         .sheet(isPresented: $model.isNutritionPresented) {
-            NavigationStack { NutritionView() }.environment(session)
+            NavigationStack { NutritionView(opensHistory: model.opensFoodHistory) }.environment(session)
+        }
+        .sheet(isPresented: $model.isActivityCalendarPresented) {
+            ActivityCalendarView().environment(session)
         }
         .sheet(isPresented: $model.isWeekProgressPresented) {
             WeekProgressView().environment(session).environment(workout)

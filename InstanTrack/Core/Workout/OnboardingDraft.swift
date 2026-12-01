@@ -9,6 +9,8 @@ struct OnboardingDraft: Codable, Equatable {
     var sex: Sex?
     var heightCm: Double?
     var weightKg: Double?
+    /// Desired body weight – calories and macros are derived from it.
+    var targetWeightKg: Double?
     var units: WeightUnit = .kg
     var goal: GoalPhase = .maintenance
     var programWeeks = 12
@@ -23,6 +25,8 @@ struct OnboardingDraft: Codable, Equatable {
     var sessionMinutes = 60
     var subGoals: [SubGoal] = [.muscle]
     var preferredExerciseIds: [UUID] = []
+    /// Split choice (nil = automatic, the recommendation for the number of days).
+    var split: PlanSplit?
     // Optional extras
     var bioAge: BioAgeAnswers?
     var wantsHealth = false
@@ -32,7 +36,7 @@ struct OnboardingDraft: Codable, Equatable {
     var planRequest: PlanRequest {
         PlanRequest(location: location, equipment: equipment, weekdays: weekdays, sessionMinutes: sessionMinutes,
                     experience: experience, goal: goal, subGoals: subGoals, injuries: injuries,
-                    preferredExerciseIds: preferredExerciseIds)
+                    preferredExerciseIds: preferredExerciseIds, split: split ?? .automatic)
     }
 
     /// Profile preview while the user is still typing.

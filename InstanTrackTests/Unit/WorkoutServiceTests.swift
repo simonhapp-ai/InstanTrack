@@ -114,6 +114,37 @@ final class WorkoutServiceTests: XCTestCase {
         XCTAssertEqual(service.draft(for: entry.id)?.weight, 78.5)
     }
 
+    /// Lock screen: weight and reps ±, "Satz fertig" starts the rest timer; after the rest it is gone.
+    func testLockScreenStepsAndRestTimer() throws {
+        let env = try TestEnvironment()
+        var now = Date(timeIntervalSince1970: 1_800_000_000)
+        let service = env.makeService(clock: { now })
+        service.startWorkout(focus: .push)
+        let entry = try XCTUnwrap(service.addExercise(Lib.bench))
+        service.setWeight(80)
+        service.setReps(8)
+        service.handle(.adjustReps(by: 1))
+        service.handle(.adjustWeight(steps: 1))
+        XCTAssertEqual(service.draft(for: entry.id)?.reps, 9)
+        XCTAssertEqual(env.liveActivity.lastState?.reps, 9)
+        XCTAssertEqual(env.liveActivity.lastState?.weightText, "82,5")
+        XCTAssertNil(env.liveActivity.lastState?.restStartedAt, "no rest before the first set")
+
+        now += 30
+        service.handle(.completeSet)
+        let resting = try XCTUnwrap(env.liveActivity.lastState)
+        XCTAssertEqual(resting.restStartedAt, now)
+        XCTAssertEqual(resting.restSeconds, 120, "bench: compound upper body → 2 min")
+        XCTAssertTrue(resting.isResting(at: now + 60))
+        XCTAssertEqual(resting.setNumber, 2)
+
+        now += 150
+        service.handle(.adjustReps(by: -1))
+        XCTAssertNil(env.liveActivity.lastState?.restStartedAt, "rest over → \"Bereit\"")
+        service.handle(.adjustReps(by: -20))
+        XCTAssertEqual(service.draft(for: entry.id)?.reps, 0, "never negative")
+    }
+
     func testQuickInputParsing() throws {
         let env = try TestEnvironment()
         let service = env.makeService()

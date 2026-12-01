@@ -22,6 +22,7 @@ enum AnalyticsEvent: String, CaseIterable, Sendable {
     case geminiSuccess = "gemini_success"
     case geminiFailure = "gemini_failure"
     case healthkitConnected = "healthkit_connected"
+    case planAdapted = "plan_adapted"
 }
 
 @MainActor

@@ -9,6 +9,16 @@ struct PlanView: View {
     @State private var selectedPlanId: UUID?
     @State private var setup: SetupTarget?
     @State private var expandedDay: Int?
+    @State private var adjusting: WeekTarget?
+
+    /// Which plan and week the "Woche anpassen" sheet is for.
+    struct WeekTarget: Identifiable {
+        var plan: TrainingPlan
+        var nextWeek: Bool
+        var text = ""
+        var scrollsToPreview = false
+        var id: String { "\(plan.id)-\(nextWeek)" }
+    }
 
     enum SetupTarget: Identifiable {
         case new, edit(TrainingPlan)
@@ -23,7 +33,9 @@ struct PlanView: View {
     var body: some View {
         let _ = session.store.revision
         let plans = session.plans.plans().filter(\.isActive)
-        let plan = plans.first { $0.id == selectedPlanId } ?? session.plans.currentPlan() ?? plans.first
+        let base = plans.first { $0.id == selectedPlanId } ?? session.plans.currentPlan() ?? plans.first
+        // This week as it will be trained (an adapted week included); edits always go to `base`.
+        let plan = base?.forWeek(of: .now)
         let stats = WeekStats.compute(repository: session.workoutRepository, catalog: workout.catalog)
 
         NavigationStack {
@@ -43,9 +55,34 @@ struct PlanView: View {
                         }
                     }
 
-                    if let plan {
-                        WeekPathView(plan: plan, completed: stats.completedWeekdays)
+                    if let plan, let base {
+                        let week = base.override(forWeekOf: .now)
+                        let nextWeek = base.override(forWeekOf: Calendar.current.date(byAdding: .day, value: 7, to: .now) ?? .now)
+                        WeekPathView(plan: plan, completed: stats.completedWeekdays, isAdapted: week != nil)
+                        if let week {
+                            AdaptedWeekBanner(week: week, goals: session.weekGoals(for: base), title: "Diese Woche angepasst") {
+                                adjusting = WeekTarget(plan: base, nextWeek: false)
+                            } onReset: {
+                                session.resetWeek(of: base, weekOf: .now)
+                            }
+                        }
                         LosButton(plan: plan, completed: stats.completedWeekdays)
+                        HStack(spacing: 10) {
+                            Button { adjusting = WeekTarget(plan: base, nextWeek: false) } label: {
+                                Label("Woche anpassen", systemImage: "calendar.badge.clock")
+                            }
+                            .buttonStyle(.chunky(.training, size: .compact, fullWidth: true))
+                            .accessibilityHint("Urlaub, Reise oder wenig Zeit – die Woche passt sich an, deine Ziele bleiben.")
+                            Button { setup = .edit(base) } label: { Label("Plan ändern", systemImage: "slider.horizontal.3") }
+                                .buttonStyle(.chunky(.neutral, size: .compact, fullWidth: true))
+                        }
+                        if let nextWeek {
+                            AdaptedWeekBanner(week: nextWeek, goals: session.weekGoals(for: base), title: "Nächste Woche angepasst") {
+                                adjusting = WeekTarget(plan: base, nextWeek: true)
+                            } onReset: {
+                                session.resetWeek(of: base, weekOf: Calendar.current.date(byAdding: .day, value: 7, to: .now) ?? .now)
+                            }
+                        }
                         VStack(alignment: .leading, spacing: 12) {
                             Text("Deine Woche").font(.title3.weight(.semibold))
                             ForEach(plan.days) { day in
@@ -57,9 +94,6 @@ struct PlanView: View {
                                 }
                             }
                         }
-                        Button { setup = .edit(plan) } label: { Label("Plan anpassen", systemImage: "slider.horizontal.3") }
-                            .buttonStyle(.secondary)
-                            .frame(maxWidth: .infinity)
                     } else {
                         Card {
                             EmptyHint(symbol: "calendar.badge.plus", title: "Noch kein Plan",
@@ -72,6 +106,12 @@ struct PlanView: View {
             }
             .background(Theme.background)
             .navigationTitle("Mein Trainingsplan")
+            .sheet(item: $adjusting) { target in
+                WeekAdjustView(plan: target.plan, startsNextWeek: target.nextWeek, initialText: target.text,
+                               scrollsToPreview: target.scrollsToPreview)
+                    .environment(session).environment(workout)
+            }
+            .onAppear(perform: openPreviewIfNeeded)
             .sheet(item: $setup) { target in
                 switch target {
                 case .new: PlanSetupFlow(existing: nil).environment(session).environment(workout)
@@ -80,12 +120,22 @@ struct PlanView: View {
             }
         }
     }
+
+    private func openPreviewIfNeeded() {
+        #if DEBUG
+        guard let preview = model.weekAdjustPreview, let plan = session.plans.currentPlan() else { return }
+        model.weekAdjustPreview = nil
+        adjusting = WeekTarget(plan: plan, nextWeek: false, text: preview.text, scrollsToPreview: preview.scrolls)
+        #endif
+    }
 }
 
-/// Mo–So as connected nodes: ✓ done, planned, Pause; today highlighted.
+/// Mo–So as connected nodes: ✓ done, planned, Pause; today highlighted. Adapted weeks show
+/// their days in training blue (calisthenics days with their own symbol).
 struct WeekPathView: View {
     let plan: TrainingPlan
     let completed: Set<Int>
+    var isAdapted = false
 
     var body: some View {
         let today = TrainingPlan.weekday(of: .now)
@@ -103,8 +153,10 @@ struct WeekPathView: View {
                         }
                         if done {
                             Image(systemName: "checkmark").font(.subheadline.weight(.bold)).foregroundStyle(.white)
-                        } else if planned != nil {
-                            Image(systemName: "dumbbell.fill").font(.caption).foregroundStyle(Theme.accent)
+                        } else if let planned {
+                            let calisthenics = planned.workout.title.hasPrefix("Calisthenics")
+                            Image(systemName: calisthenics ? DaySetting.bodyweight.symbol : "dumbbell.fill")
+                                .font(.caption.weight(.bold)).foregroundStyle(isAdapted ? Theme.training : Theme.accent)
                         } else {
                             Text("P").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
                         }
@@ -282,6 +334,7 @@ struct PlanSetupFlow: View {
             draft.sessionMinutes = existing.sessionMinutes
             draft.subGoals = existing.subGoals
             draft.preferredExerciseIds = existing.preferredExerciseIds
+            draft.split = existing.split
         } else if let current = session.plans.currentPlan() {
             // A second plan: probably another location.
             draft.location = current.location == .gym ? .home : .gym
@@ -289,5 +342,47 @@ struct PlanSetupFlow: View {
             draft.weekdays = current.weekdays
             draft.sessionMinutes = current.sessionMinutes
         }
+    }
+}
+
+/// "Diese Woche angepasst · Urlaub" with the goals that stay and quick edit/reset.
+struct AdaptedWeekBanner: View {
+    let week: WeekOverride
+    let goals: [SubGoal]
+    let title: String
+    let onEdit: () -> Void
+    let onReset: () -> Void
+
+    var body: some View {
+        let sessions = week.days.filter { day in week.availability.contains { $0.weekday == day.weekday } }
+        let gym = week.availability.filter { $0.setting == .gym }.count
+        let bodyweight = week.availability.filter { $0.setting == .bodyweight }.count
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                Image(systemName: week.reason?.symbol ?? "calendar.badge.clock")
+                    .font(.headline).foregroundStyle(.white)
+                    .frame(width: 38, height: 38)
+                    .background(Theme.training, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(week.reason.map { "\(title) · \($0.displayName)" } ?? title).font(.headline)
+                    Text([gym > 0 ? "\(gym)× Gym" : nil, bodyweight > 0 ? "\(bodyweight)× Körpergewicht" : nil,
+                          sessions.isEmpty ? "Pause" : nil].compactMap { $0 }.joined(separator: " · "))
+                        .font(.subheadline).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+            }
+            if !goals.isEmpty {
+                Label("Ziele bleiben: \(goals.map(\.displayName).joined(separator: " · "))", systemImage: "lock.fill")
+                    .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            }
+            HStack(spacing: 10) {
+                Button("Ändern", action: onEdit).buttonStyle(.chunky(.neutral, size: .compact, fullWidth: true))
+                Button("Normaler Plan", action: onReset).buttonStyle(.chunky(.neutral, size: .compact, fullWidth: true))
+                    .accessibilityHint("Setzt die Woche auf deinen normalen Plan zurück")
+            }
+        }
+        .padding(14)
+        .background(Theme.cardBackground, in: RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Theme.corner, style: .continuous).strokeBorder(Theme.training, lineWidth: 2))
     }
 }

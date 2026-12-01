@@ -53,6 +53,8 @@ public struct UserProfile: Codable, Hashable, Sendable, Identifiable {
     public var sex: Sex?
     public var birthYear: Int?
     public var heightCm: Double?
+    /// The weight the user wants to reach – calories and macros are derived from it.
+    public var targetWeightKg: Double?
     public var experience: ExperienceLevel?
     public var injuries: [Injury]?
     public var subGoals: [SubGoal]?
@@ -94,6 +96,7 @@ public struct UserProfile: Codable, Hashable, Sendable, Identifiable {
         case goalEndDate = "goal_end_date"
         case birthYear = "birth_year"
         case heightCm = "height_cm"
+        case targetWeightKg = "target_weight_kg"
         case subGoals = "sub_goals"
         case strengthBenchmarks = "strength_benchmarks"
         case onboardingCompletedAt = "onboarding_completed_at"

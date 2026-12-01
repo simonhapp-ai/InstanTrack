@@ -63,20 +63,45 @@ training assistant, never like a database.
   + `Theme` tokens only, SF Rounded, flat colours (no gradients, no glow shadows), cards via
   `Card`/`cardSurface()` (2 pt outline), every control is a 3D key with a darker bottom edge:
   `.primary`, `.secondary`, `.success`, `.chunky(…)`, `.tile(selected:)`, `.chunkyCircle()`;
-  progress via `ChunkyProgressBar`/`ProgressRing`. No ad-hoc button backgrounds.
+  progress via `ChunkyProgressBar`/`ProgressRing`. No ad-hoc button backgrounds. Animation curves come
+  from `Theme.Motion` (`standard`, `focus`, `flip`, `step`), colours/radii from `Theme` – no local magic numbers.
 * **Tasteful, non-blocking gamification.** Allowed: food and training streaks, daily macro/volume
   progress rings, subtle PR celebrations (short glow + haptic on a new best), milestone cards in
   the workout summary, the coach/mascot on resting/overview screens (Home, Nutrition – never in
   the set logger). Forbidden: blocking popups during a workout, extra mandatory taps, cluttered
   screens. Streak/trend/PR logic is deterministic and lives in `InstanTrackKit`.
 
+## Energy & calendar
+
+* Calories/macros come from `EnergyTargetEngine` (InstanTrackKit) via `EnergyService` / `session.energyGoal(on:)`:
+  desired body weight → direction and pace, plus that day's steps (Health, or typed – typed wins), training
+  minutes from finished workouts (≤ 180/day) and extra activity. `profile.calorieTarget` set = manual mode.
+  Never read `profile.calorieTarget` directly in views – always go through `energyGoal`.
+* Colour rule: **food = orange (`Theme.accent`), training = blue (`Theme.training`)** – calendar dots, rings, stats.
+  Macro tags: protein green, carbs gold, fat orange (`MacroTag.color`).
+
+## Plans & adapted weeks
+
+* `PlanGenerator` (InstanTrackKit) builds the plan from goals, days, minutes, equipment, injuries and an optional
+  `PlanSplit` (Arnold, PPL, upper/lower, full body; unsuitable splits fall back to the recommendation).
+* `WeekPlanner` re-plans one week (holiday, travel, little time) into `TrainingPlan.weekOverrides`; the goals are never
+  changed – they only set priorities. Free text is parsed on device by `WeekWishParser`. Read the plan for a date via
+  `plan.forWeek(of:)` / `plan.day(on:)` (display only – always save the base plan).
+* Live Activity: weight/reps ± and "Satz fertig" run as `LiveActivityIntent`s through `WorkoutIntentBridge`; the rest
+  timer comes from `WorkoutActivityState.restStartedAt/restSeconds`, `staleDate` = end of rest shows "Bereit";
+  "Ändern" deep-links to `instantrack://workout/edit`. Keep the lock-screen layout ≤ 160 pt.
+
 ## Navigation (from the UI sketch)
 
 Tabs: Home · Plan · Verstehen · Fortschritt. Home toolbar: food + 7-day progress (left), profile
-(right). Settings live in the profile. The body map is a SceneKit placeholder whose muscle nodes are
-named after `MuscleGroup` raw values – keep that contract when swapping in a real model.
+(right). Settings live in the profile. The body map (`BodyMapView` + `BodyMapShapes.swift`) is a native
+2D vector athlete in SwiftUI (no SceneKit): Vorne ↔ Hinten flip (`rotation3DEffect`, swipe), Oben/Unten
+zoom with tilt; modes `.weeklyVolume` (Verstehen) and `.strengthProfile` (onboarding, profile). Regions
+are `BodyMapRegion` (InstanTrackKit) and map to `MuscleGroup` – every group must stay tappable.
 
-Debug screenshots without tapping: launch with `-uiPreview home|plan|understand|progress|profile|week|nutrition|workout|onboarding`.
+Debug screenshots without tapping: launch with `-uiPreview home|plan|understand|progress|profile|week|nutrition|nutrition-history|calendar|workout|onboarding|week-adjust|week-adjust-preview|plan-adapted`
+(onboarding stages: `onboarding-tap|anchors|voice|confirm|final`; body map: `understand-<front|back|upper|lower>[-<muscle>]`).
+After every UI change render the affected previews in light **and** dark mode and look at them.
 
 ## Verify after every change
 

@@ -8,6 +8,7 @@ import {
   validateAlternativesResult,
   validateExplainResult,
   validateFoodResult,
+  validateOnboardingResult,
   validateRequest,
 } from './validate.ts'
 import { GeminiError, generateStructured, loadConfiguration, supportsThinkingLevel } from './gemini.ts'
@@ -207,4 +208,40 @@ test('generateStructured times out', async () => {
     init.signal?.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })))
   })) as unknown as typeof fetch
   await assert.rejects(generateStructured(request, 'k', config, hanging), (e: unknown) => e instanceof GeminiError && e.code === 'timeout')
+})
+
+test('onboarding_profile requests accept spoken text and optional exercise keys', () => {
+  const result = validateRequest({ task: 'onboarding_profile', input: ' Ich bin 31 und trainiere 4x im Gym ', candidates: ['Bench Press', 'Squat', 'Bench Press'] })
+  assert.deepEqual(result, { ok: true, value: { task: 'onboarding_profile', input: 'Ich bin 31 und trainiere 4x im Gym', candidates: ['Bench Press', 'Squat'] } })
+  assert.equal(validateRequest({ task: 'onboarding_profile', input: 'x'.repeat(501) }).ok, false)
+  assert.equal(validateRequest({ task: 'onboarding_profile', input: 'ok', candidates: [42] }).ok, false)
+  assert.equal(validateRequest({ task: 'onboarding_profile', input: 'ok', candidates: Array.from({ length: 81 }, (_, i) => `E${i}`) }).ok, false)
+})
+
+test('onboarding_profile schema restricts enums and exercise keys', () => {
+  const schema = responseSchema({ task: 'onboarding_profile', input: 'x', candidates: ['Bench Press'] }) as any
+  assert.deepEqual(schema.properties.goal.enum, ['muscle', 'strength', 'fitness'])
+  assert.deepEqual(schema.properties.injuries.items.enum, ['shoulder', 'knee', 'lower_back', 'elbow', 'wrist'])
+  assert.deepEqual(schema.properties.benchmarks.items.properties.exercise_key.enum, ['Bench Press'])
+  assert.equal(schema.required, undefined, 'every field is optional')
+})
+
+test('onboarding_profile results keep valid facts and drop implausible ones', () => {
+  const keys = ['Bench Press', 'Squat', 'Deadlift']
+  const valid = validateOnboardingResult({
+    goal: 'Muscle', experience_level: 'intermediate', training_location: 'gym', days_per_week: 4, age: 31, body_weight_kg: '82,5',
+    injuries: ['shoulder', 'shoulder', 'nose'], benchmarks: [{ exercise_key: 'bench press', weight_kg: 80, reps: 5 }],
+  }, keys)
+  assert.deepEqual(valid, { ok: true, value: {
+    goal: 'muscle', experience_level: 'intermediate', training_location: 'gym', days_per_week: 4, age: 31, body_weight_kg: 82.5,
+    injuries: ['shoulder'], benchmarks: [{ exercise_key: 'Bench Press', weight_kg: 80, reps: 5 }],
+  } })
+  const partial = validateOnboardingResult({
+    goal: 'wings', days_per_week: 12, age: 7, training_location: 'moon',
+    benchmarks: [{ exercise_key: 'Made Up', weight_kg: 50 }, { exercise_key: 'Squat', weight_kg: 900 }, { exercise_key: 'Deadlift', weight_kg: 140, reps: 99 }],
+  }, keys)
+  assert.deepEqual(partial, { ok: true, value: { benchmarks: [{ exercise_key: 'Deadlift', weight_kg: 140, reps: 30 }] } })
+  assert.equal(validateOnboardingResult({ goal: 'wings' }, keys).ok, false)
+  assert.equal(validateOnboardingResult('nope', keys).ok, false)
+  assert.equal(validateOnboardingResult({ benchmarks: [{ exercise_key: 'Squat', weight_kg: 100 }] }, keys).ok, true, 'reps default to 1')
 })

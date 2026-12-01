@@ -17,6 +17,9 @@ enum Theme {
     static let goldEdge = dynamic(light: (0.88, 0.62, 0.0), dark: (0.84, 0.62, 0.0))
     static let negative = dynamic(light: (1.0, 0.29, 0.29), dark: (1.0, 0.38, 0.38))
     static let negativeEdge = dynamic(light: (0.82, 0.19, 0.19), dark: (0.78, 0.22, 0.22))
+    /// Training in the activity calendar (food is the brand orange).
+    static let training = dynamic(light: (0.11, 0.69, 0.96), dark: (0.25, 0.75, 1.0))
+    static let trainingEdge = dynamic(light: (0.08, 0.55, 0.78), dark: (0.15, 0.55, 0.80))
 
     /// Outlines and the edge of neutral controls.
     static let border = dynamic(light: (0.898, 0.898, 0.898), dark: (0.24, 0.24, 0.26))
@@ -31,6 +34,23 @@ enum Theme {
     /// Kept for illustrations: the soft orange fill.
     static let warmTint = accentSoft
 
+    /// 2D body map: soft base, hairline outline, neutral inactive muscles.
+    static let bodyBase = dynamic(light: (0.915, 0.92, 0.935), dark: (0.20, 0.205, 0.225))
+    static let bodyOutline = dynamic(light: (0.70, 0.71, 0.74), dark: (0.40, 0.41, 0.44))
+    static let inactiveMuscle = Color.secondary.opacity(0.18)
+
+    /// Central animation curves – screens use these instead of inventing their own.
+    enum Motion {
+        /// Selection, chips, small state changes.
+        static let standard = Animation.spring(response: 0.35, dampingFraction: 0.85)
+        /// Zoom / focus changes (body map Oben/Unten, cards sliding in).
+        static let focus = Animation.spring(response: 0.45, dampingFraction: 0.82)
+        /// The body map's 3D card flip.
+        static let flip = Animation.spring(response: 0.6, dampingFraction: 0.8)
+        /// Screen-to-screen steps (onboarding).
+        static let step = Animation.spring(response: 0.5, dampingFraction: 0.86)
+    }
+
     static let corner: CGFloat = 18
     static let spacing: CGFloat = 16
     /// The darker edge under 3D controls.
@@ -38,11 +58,14 @@ enum Theme {
     /// Minimum height for primary actions during a workout.
     static let bigButtonHeight: CGFloat = 58
 
-    static func dynamic(light: (Double, Double, Double), dark: (Double, Double, Double)) -> Color {
-        Color(uiColor: UIColor { traits in
+    /// Light/dark colour. `nonisolated` + `@Sendable` on purpose: SwiftUI resolves colours on its
+    /// async render thread, and a main-actor closure there trips Swift 6's isolation check (crash).
+    nonisolated static func dynamic(light: (Double, Double, Double), dark: (Double, Double, Double)) -> Color {
+        let provider: @Sendable (UITraitCollection) -> UIColor = { traits in
             let c = traits.userInterfaceStyle == .dark ? dark : light
             return UIColor(red: c.0, green: c.1, blue: c.2, alpha: 1)
-        })
+        }
+        return Color(uiColor: UIColor(dynamicProvider: provider))
     }
 }
 
@@ -95,6 +118,7 @@ struct ChunkyPalette {
     static let success = ChunkyPalette(face: Theme.positive, edge: Theme.positiveEdge, label: .white)
     static let gold = ChunkyPalette(face: Theme.gold, edge: Theme.goldEdge, label: .white)
     static let destructive = ChunkyPalette(face: Theme.negative, edge: Theme.negativeEdge, label: .white)
+    static let training = ChunkyPalette(face: Theme.training, edge: Theme.trainingEdge, label: .white)
     static let neutral = ChunkyPalette(face: Theme.cardBackground, edge: Theme.border, label: .primary, outline: Theme.border)
     static let selected = ChunkyPalette(face: Theme.accentSoft, edge: Theme.accent, label: Theme.accent, outline: Theme.accent)
     static let disabled = ChunkyPalette(face: Theme.border, edge: Theme.borderEdge, label: Color.secondary)
@@ -384,5 +408,16 @@ struct OverviewCard<Content: View>: View {
         .frame(maxWidth: .infinity, minHeight: 150, maxHeight: .infinity, alignment: .topLeading)
         .cardSurface()
         .contentShape(Rectangle())
+    }
+}
+
+extension MacroTag {
+    /// Same colours as the macro bars: protein green, carbs gold, fat orange.
+    var color: Color {
+        switch self {
+        case .protein: Theme.positive
+        case .carbs: Theme.gold
+        case .fat: Theme.accent
+        }
     }
 }

@@ -168,7 +168,7 @@ struct CoachCard: View {
     }
 
     /// Small triangle pointing at the coach; the inner edge is covered by the bubble.
-    private struct BubbleTail: Shape {
+    nonisolated private struct BubbleTail: Shape {
         nonisolated func path(in rect: CGRect) -> Path {
             var path = Path()
             path.move(to: CGPoint(x: rect.maxX, y: rect.minY))
@@ -202,7 +202,7 @@ struct FoodStreakBadge: View {
         .buttonStyle(.chunky(streak.isCurrentDone ? .primary : .neutral))
         .accessibilityLabel("Essens-Serie: \(streak.count) \(streak.count == 1 ? "Tag" : "Tage")")
         .accessibilityValue(streak.isCurrentDone ? "Heute gezählt" : "Heute noch offen")
-        .accessibilityHint("Öffnet die Ernährung")
+        .accessibilityHint("Öffnet deinen Monat: Essen und Training pro Tag")
     }
 }
 

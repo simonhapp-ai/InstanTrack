@@ -190,6 +190,14 @@ test('fitness profile fields are writable by the owner only', async () => {
   await rejects(as(USER_A, `update public.profiles set experience = 'pro' where id = $1`, [USER_A]), /check constraint/)
 })
 
+test('the desired body weight is private and plausible', async () => {
+  await as(USER_A, `update public.profiles set target_weight_kg = 75.5, updated_at = now() where id = $1`, [USER_A])
+  assert.equal(Number((await as(USER_A, 'select target_weight_kg from public.profiles')).rows[0].target_weight_kg), 75.5)
+  assert.equal((await as(USER_B, `update public.profiles set target_weight_kg = 50 where id = $1`, [USER_A])).affectedRows, 0)
+  assert.equal((await as(USER_B, `select target_weight_kg from public.profiles where id = $1`, [USER_A])).rows.length, 0)
+  await rejects(as(USER_A, `update public.profiles set target_weight_kg = 5 where id = $1`, [USER_A]), /check constraint/)
+})
+
 test('training plans are private to their owner', async () => {
   const plan = 'aa000000-0000-4000-8000-0000000000c1'
   await as(USER_A, `insert into public.training_plans (id, user_id, name, location, equipment, session_minutes, sub_goals,
@@ -204,12 +212,28 @@ test('training plans are private to their owner', async () => {
   await rejects(as(null, 'select * from public.training_plans'), /permission denied/)
 })
 
+test('split and adapted weeks belong to the plan owner and are validated', async () => {
+  const plan = 'aa000000-0000-4000-8000-0000000000c1'
+  const week = '[{"id":"aa000000-0000-4000-8000-0000000000c3","week_start":"2026-11-30T00:00:00Z","reason":"vacation","availability":[{"weekday":3,"setting":"bodyweight"}],"bodyweight_equipment":["pull_up_bar"],"session_minutes":60,"days":[],"created_at":"2026-12-01T00:00:00Z"}]'
+  await as(USER_A, `update public.training_plans set split = 'arnold', week_overrides = $2::jsonb, updated_at = now() where id = $1`, [plan, week])
+  const row = (await as(USER_A, 'select split, week_overrides from public.training_plans where id = $1', [plan])).rows[0]
+  assert.equal(row.split, 'arnold')
+  assert.equal(row.week_overrides[0].reason, 'vacation')
+  assert.equal((await as(USER_B, `update public.training_plans set week_overrides = null where id = $1`, [plan])).affectedRows, 0)
+  await rejects(as(USER_A, `update public.training_plans set split = 'bro_split' where id = $1`, [plan]), /check constraint/)
+  await rejects(as(USER_A, `update public.training_plans set week_overrides = '{}'::jsonb where id = $1`, [plan]), /check constraint/)
+  // Cleared again (the app sends explicit nulls).
+  await as(USER_A, `update public.training_plans set split = null, week_overrides = null, updated_at = now() where id = $1`, [plan])
+})
+
 test('articles and the exercise library (German names) are public, read-only content', async () => {
   const articles = await as(null, 'select slug, title from public.articles')
   assert.ok(articles.rows.length >= 8)
   const bench = await as(null, `select display_name, needs from public.exercises where id = 'e1000000-0000-4000-8000-000000000001'`)
   assert.deepEqual(bench.rows[0], { display_name: 'Bankdrücken', needs: ['barbell', 'bench'] })
-  assert.ok((await as(null, 'select count(*)::int as n from public.exercises')).rows[0].n >= 52)
+  assert.ok((await as(null, 'select count(*)::int as n from public.exercises')).rows[0].n >= 62)
+  const archer = await as(null, `select display_name, needs from public.exercises where name = 'Archer Push-Up'`)
+  assert.deepEqual(archer.rows[0], { display_name: 'Archer-Liegestütz', needs: [] })
   await rejects(as(USER_A, `update public.articles set title = 'x'`), /permission denied/)
 })
 

@@ -82,115 +82,225 @@ struct WorkoutStatusWidgetView: View {
 
 // MARK: - Live Activity (Lock Screen + Dynamic Island)
 
+/// Brand colours of the app (the widget has no access to the app's Theme).
+enum WidgetColors {
+    static let accent = Color(red: 1.0, green: 0.45, blue: 0.1)
+    static let accentEdge = Color(red: 0.78, green: 0.31, blue: 0.0)
+    static let training = Color(red: 0.25, green: 0.75, blue: 1.0)
+    static let ready = Color(red: 0.40, green: 0.82, blue: 0.12)
+    static let key = Color.white.opacity(0.14)
+}
+
 struct WorkoutLiveActivityWidget: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: WorkoutActivityAttributes.self) { context in
-            LockScreenWorkoutView(state: context.state)
-                .padding(16)
-                .activityBackgroundTint(Color.black.opacity(0.75))
+            LockScreenWorkoutView(state: context.state, isStale: context.isStale)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 12)
+                .activityBackgroundTint(Color.black.opacity(0.8))
                 .activitySystemActionForegroundColor(.white)
                 .widgetURL(SharedConfiguration.workoutURL)
         } dynamicIsland: { context in
             let state = context.state
+            let resting = state.isResting() && !context.isStale
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(state.exerciseName).font(.headline).lineLimit(1)
                         Text(state.setProgressText).font(.caption).foregroundStyle(.secondary)
                     }
+                    .padding(.leading, 4)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    WorkoutTimerText(state: state).font(.headline.monospacedDigit())
+                    VStack(alignment: .trailing, spacing: 2) {
+                        WorkoutTimerText(state: state).font(.headline.monospacedDigit())
+                        Text("Training").font(.caption2).foregroundStyle(.secondary)
+                    }
+                    .padding(.trailing, 4)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     VStack(spacing: 8) {
-                        HStack {
-                            if !state.lastPerformance.isEmpty {
-                                Text("Zuletzt \(state.lastPerformance)").foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Text("Heute \(state.todayText)").fontWeight(.semibold)
+                        if state.setNumber > 0 {
+                            RestRow(state: state, isStale: context.isStale)
+                            SetSteppers(state: state)
+                            SetActions(state: state)
                         }
-                        .font(.subheadline.monospacedDigit())
-                        QuickActionRow(state: state)
                     }
                 }
             } compactLeading: {
                 Text(state.setNumber > 0 ? "\(state.setNumber)/\(state.plannedSets)" : "–")
                     .font(.caption.weight(.semibold)).monospacedDigit()
+                    .foregroundStyle(WidgetColors.accent)
             } compactTrailing: {
-                Text(state.todayText).font(.caption.monospacedDigit()).lineLimit(1)
+                if resting, let start = state.restStartedAt, let end = state.restEndsAt {
+                    Text(timerInterval: start...end, countsDown: true)
+                        .font(.caption.monospacedDigit()).foregroundStyle(WidgetColors.training)
+                        .frame(maxWidth: 44)
+                } else {
+                    Text(state.todayText).font(.caption.monospacedDigit()).lineLimit(1)
+                }
             } minimal: {
-                Image(systemName: "figure.strengthtraining.traditional")
+                if resting, let start = state.restStartedAt, let end = state.restEndsAt {
+                    ProgressView(timerInterval: start...end, countsDown: true) { EmptyView() } currentValueLabel: { EmptyView() }
+                        .progressViewStyle(.circular).tint(WidgetColors.training)
+                } else {
+                    Image(systemName: "figure.strengthtraining.traditional")
+                }
             }
             .widgetURL(SharedConfiguration.workoutURL)
+            .keylineTint(WidgetColors.accent)
         }
     }
 }
 
+/// Lock screen (max. ~160 pt): exercise + set, weight and reps steppers, workout timer + rest
+/// timer, "Satz fertig" and "Ändern" (opens the app at the set).
 struct LockScreenWorkoutView: View {
     let state: WorkoutActivityState
+    var isStale = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(state.exerciseName.uppercased()).font(.headline.weight(.bold)).lineLimit(1)
-                Spacer()
-                WorkoutTimerText(state: state).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(state.exerciseName).font(.headline.weight(.heavy)).lineLimit(1)
+                Spacer(minLength: 4)
+                if state.setNumber > 0 {
+                    Text(state.setProgressText).font(.subheadline.weight(.bold)).monospacedDigit()
+                        .foregroundStyle(WidgetColors.accent)
+                }
             }
             if state.setNumber > 0 {
-                HStack(alignment: .lastTextBaseline) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(state.setProgressText).font(.caption).foregroundStyle(.secondary)
-                        Text(state.todayText).font(.title.weight(.semibold)).monospacedDigit()
-                    }
-                    Spacer()
-                    if !state.lastPerformance.isEmpty {
-                        VStack(alignment: .trailing, spacing: 2) {
-                            Text("Zuletzt").font(.caption).foregroundStyle(.secondary)
-                            Text(state.lastPerformance).font(.headline).monospacedDigit()
-                        }
-                    }
-                }
-                .accessibilityElement(children: .combine)
-                QuickActionRow(state: state)
+                SetSteppers(state: state)
+                RestRow(state: state, isStale: isStale)
+                SetActions(state: state)
             } else {
-                Text("Öffne die App und wähle deine erste Übung.").font(.subheadline).foregroundStyle(.secondary)
+                HStack {
+                    Label { WorkoutTimerText(state: state) } icon: { Image(systemName: "stopwatch") }
+                        .font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+                    Spacer()
+                }
+                Link(destination: SharedConfiguration.workoutURL) {
+                    Label("Erste Übung wählen", systemImage: "plus")
+                        .font(.subheadline.weight(.bold))
+                        .frame(maxWidth: .infinity, minHeight: 34)
+                        .background(WidgetColors.accent, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                }
             }
         }
         .foregroundStyle(.white)
     }
 }
 
-/// Glanceable quick actions only – precise input happens in the app.
-/// On a locked device the system may require authentication before buttons run.
-struct QuickActionRow: View {
+/// Workout timer always; rest countdown with a bar while resting, "Bereit" afterwards.
+struct RestRow: View {
+    let state: WorkoutActivityState
+    let isStale: Bool
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Label { WorkoutTimerText(state: state) } icon: { Image(systemName: "stopwatch") }
+                .font(.caption.weight(.semibold).monospacedDigit())
+                .foregroundStyle(.secondary)
+                .fixedSize()
+            if let start = state.restStartedAt, let end = state.restEndsAt, end > .now, !isStale {
+                HStack(spacing: 6) {
+                    Image(systemName: "timer").font(.caption.weight(.bold)).foregroundStyle(WidgetColors.training)
+                    ProgressView(timerInterval: start...end, countsDown: false) { EmptyView() } currentValueLabel: { EmptyView() }
+                        .tint(WidgetColors.training)
+                    Text(timerInterval: start...end, countsDown: true)
+                        .font(.caption.weight(.bold).monospacedDigit())
+                        .foregroundStyle(WidgetColors.training)
+                        .frame(width: 38, alignment: .trailing)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("Pause läuft")
+            } else if state.restSeconds != nil || isStale {
+                Label("Bereit für Satz \(state.setNumber)", systemImage: "bolt.fill")
+                    .font(.caption.weight(.heavy)).foregroundStyle(WidgetColors.ready)
+                Spacer(minLength: 0)
+            } else if !state.lastPerformance.isEmpty {
+                Text("Zuletzt \(state.lastPerformance)").font(.caption.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+            } else {
+                Spacer(minLength: 0)
+            }
+        }
+    }
+}
+
+/// − weight + · − reps + : the most common changes without opening the app.
+struct SetSteppers: View {
+    let state: WorkoutActivityState
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if !state.weightText.isEmpty {
+                stepper(value: state.weightText, unit: state.unitSymbol,
+                        minus: DecreaseWeightIntent(), plus: IncreaseWeightIntent(),
+                        label: "Gewicht", step: "\(state.stepText) \(state.unitSymbol)")
+            }
+            stepper(value: "\(state.reps)", unit: state.repsLabel,
+                    minus: DecreaseRepsIntent(), plus: IncreaseRepsIntent(), label: "Wiederholungen", step: "1")
+        }
+    }
+
+    private func stepper(value: String, unit: String, minus: some AppIntent, plus: some AppIntent,
+                         label: String, step: String) -> some View {
+        HStack(spacing: 0) {
+            Button(intent: minus) {
+                Image(systemName: "minus").font(.subheadline.weight(.heavy)).frame(width: 34, height: 34)
+            }
+            .accessibilityLabel("\(label) minus \(step)")
+            VStack(spacing: -1) {
+                Text(value).font(.title3.weight(.heavy)).monospacedDigit().minimumScaleFactor(0.7)
+                Text(unit).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity)
+            .accessibilityElement(children: .combine)
+            Button(intent: plus) {
+                Image(systemName: "plus").font(.subheadline.weight(.heavy)).frame(width: 34, height: 34)
+            }
+            .accessibilityLabel("\(label) plus \(step)")
+        }
+        .buttonStyle(.plain)
+        .background(WidgetColors.key, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+    }
+}
+
+/// "Satz fertig" (logs the prepared set, starts the rest) and "Ändern" (opens the app).
+struct SetActions: View {
     let state: WorkoutActivityState
 
     var body: some View {
         HStack(spacing: 8) {
             Button(intent: CompleteSetIntent()) {
-                Label("Fertig", systemImage: "checkmark").frame(maxWidth: .infinity)
+                Label("Satz \(state.setNumber) fertig", systemImage: "checkmark")
+                    .font(.subheadline.weight(.heavy))
+                    .frame(maxWidth: .infinity, minHeight: 34)
+                    .background(WidgetColors.accent, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                    .overlay(alignment: .bottom) {
+                        RoundedRectangle(cornerRadius: 11, style: .continuous).fill(WidgetColors.accentEdge)
+                            .frame(height: 3).mask(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                    }
             }
-            .tint(.orange)
-            .accessibilityLabel("Satz \(state.setNumber) fertig")
-            if !state.weightText.isEmpty {
-                Button(intent: IncreaseWeightIntent()) {
-                    Text("+\(state.stepText)").frame(maxWidth: .infinity)
-                }
-                .accessibilityLabel("Plus \(state.stepText) \(state.unitSymbol)")
-            }
-            Button(intent: RepeatSetIntent()) {
-                Image(systemName: "arrow.counterclockwise").frame(maxWidth: .infinity)
-            }
-            .accessibilityLabel("Letzten Satz wiederholen")
+            .buttonStyle(.plain)
+            .accessibilityLabel("Satz \(state.setNumber) fertig: \(state.todayText)")
             Button(intent: NextExerciseIntent()) {
-                Image(systemName: "forward.end").frame(maxWidth: .infinity)
+                Image(systemName: "forward.end.fill").font(.subheadline.weight(.bold)).frame(width: 40, height: 34)
+                    .background(WidgetColors.key, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
             }
+            .buttonStyle(.plain)
             .accessibilityLabel("Nächste Übung")
+            Link(destination: SharedConfiguration.editSetURL) {
+                Label("Ändern", systemImage: "square.and.pencil")
+                    .font(.subheadline.weight(.bold))
+                    .padding(.horizontal, 10)
+                    .frame(minHeight: 34)
+                    .background(WidgetColors.key, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+            }
+            .accessibilityHint("Öffnet die App beim aktuellen Satz")
         }
-        .buttonStyle(.bordered)
-        .font(.subheadline.weight(.semibold))
     }
 }
 
@@ -203,7 +313,7 @@ struct WorkoutTimerText: View {
         } else {
             Text(timerInterval: state.timerStart...Date.distantFuture, countsDown: false)
                 .multilineTextAlignment(.trailing)
-                .frame(maxWidth: 80, alignment: .trailing)
+                .frame(maxWidth: 64, alignment: .leading)
         }
     }
 

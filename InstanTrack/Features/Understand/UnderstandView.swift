@@ -5,12 +5,18 @@ import InstanTrackKit
 struct UnderstandView: View {
     @Environment(SessionServices.self) private var session
     @Environment(WorkoutService.self) private var workout
-    @State private var preset: BodyMapPreset = .frontUpper
     @State private var selected: MuscleGroup?
     @State private var question = ""
     @State private var askedQuestion: AskedQuestion?
-    @State private var spin = 0
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var editing: MuscleGroup?
+    @Environment(AppModel.self) private var model
+
+    private var previewViewpoint: BodyMapViewpoint {
+        #if DEBUG
+        if let preview = model.bodyMapPreview { return BodyMapViewpoint(rawValue: preview.viewpoint) ?? .front }
+        #endif
+        return .front
+    }
 
     struct AskedQuestion: Identifiable {
         let id = UUID()
@@ -20,57 +26,24 @@ struct UnderstandView: View {
     var body: some View {
         let _ = session.store.revision
         let stats = WeekStats.compute(repository: session.workoutRepository, catalog: workout.catalog)
-        let maxSets = max(10, stats.setsByMuscle.values.max() ?? 0)
-        let heat = stats.setsByMuscle.mapValues { $0 / maxSets }
 
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    Picker("Ansicht", selection: $preset) {
-                        ForEach(BodyMapPreset.allCases) { Text($0.title).tag($0) }
+                    Card {
+                        BodyMapView(mode: .weeklyVolume, values: stats.setsByMuscle, selected: $selected, height: 420,
+                                    initialViewpoint: previewViewpoint,
+                                    insight: { MuscleInsight.make($0, workout: workout, session: session, stats: stats) },
+                                    onEdit: { editing = $0 })
                     }
-                    .pickerStyle(.segmented)
-
-                    VStack(spacing: 0) {
-                        ZStack(alignment: .topTrailing) {
-                            BodyMapView(preset: preset, selected: selected, heat: heat, reduceMotion: reduceMotion,
-                                        spinTrigger: spin) { group in
-                                withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { selected = group }
-                            }
-                            .frame(height: 380)
-                            if !reduceMotion {
-                                Button { spin += 1 } label: {
-                                    Image(systemName: "rotate.3d").font(.subheadline.weight(.heavy)).foregroundStyle(Theme.accent)
-                                        .frame(width: 41, height: 41)
-                                }
-                                .buttonStyle(.tile(corner: 14))
-                                .padding(10)
-                                .accessibilityLabel("Körper einmal drehen")
-                            }
-                        }
-                        // Compact strip under the model – never covers it.
-                        if let selected {
-                            SelectedMuscleStrip(muscle: selected, stats: stats) {
-                                withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { self.selected = nil }
-                            }
-                            .transition(.move(edge: .bottom).combined(with: .opacity))
-                        } else {
-                            HeatLegend().padding(.horizontal, 12).padding(.bottom, 10)
-                        }
-                    }
-                    .clipShape(RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
-                    .cardSurface()
                     .sensoryFeedback(.selection, trigger: selected)
 
-                    // Accessible alternative to tapping the 3D model.
+                    // List alternative to tapping the figure.
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
                             ForEach(MuscleGroup.allCases) { group in
                                 ChoiceChip(title: group.displayName, isSelected: selected == group) {
-                                    withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
-                                        selected = selected == group ? nil : group
-                                        preset = Self.preset(for: group)
-                                    }
+                                    withAnimation(Theme.Motion.standard) { selected = selected == group ? nil : group }
                                 }
                             }
                         }
@@ -112,7 +85,14 @@ struct UnderstandView: View {
             .navigationDestination(for: Article.self) { ArticleView(article: $0) }
             .navigationDestination(for: ExerciseDefinition.self) { ExerciseHistoryView(exercise: $0) }
             .sheet(item: $askedQuestion) { asked in AskView(question: asked.text).environment(session) }
+            .sheet(item: $editing) { SessionMuscleEditor(muscle: $0).environment(session).environment(workout) }
             .task { await session.articles.refreshIfNeeded() }
+            #if DEBUG
+            .onAppear {
+                if let muscle = model.bodyMapPreview?.muscle { selected = MuscleGroup(rawValue: muscle) }
+                if model.bodyMapPreview?.edit == true { editing = selected }
+            }
+            #endif
         }
     }
 
@@ -126,14 +106,6 @@ struct UnderstandView: View {
         let text = question.trimmingCharacters(in: .whitespacesAndNewlines)
         guard text.count >= 3 else { return }
         askedQuestion = AskedQuestion(text: text)
-    }
-
-    static func preset(for muscle: MuscleGroup) -> BodyMapPreset {
-        switch muscle {
-        case .back, .triceps: .backUpper
-        case .quads, .hamstrings, .glutes, .calves: .legs
-        default: .frontUpper
-        }
     }
 }
 
@@ -159,6 +131,8 @@ struct MuscleFocusCard: View {
                 Spacer()
                 Image(systemName: muscle.symbolName).font(.title).foregroundStyle(Theme.accent)
             }
+            Label(RecoveryStatus(lastTrained: stats.lastTrained[muscle]).label, systemImage: "battery.75percent")
+                .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.positive)
             HStack {
                 StatTile(value: "\(stats.sets(for: muscle))", label: "Sätze (7 Tage)")
                 StatTile(value: stats.lastTrained[muscle].map { DateText.relativeDay($0) } ?? "–", label: "Zuletzt")
@@ -194,50 +168,7 @@ struct MuscleFocusCard: View {
     }
 }
 
-/// Compact strip for the selected muscle under the 3D model.
-struct SelectedMuscleStrip: View {
-    let muscle: MuscleGroup
-    let stats: WeekStats
-    let onClose: () -> Void
 
-    var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: muscle.symbolName).font(.title3.weight(.bold)).foregroundStyle(.white)
-                .frame(width: 40, height: 40).chunky(.primary, corner: 12, lip: 3)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(muscle.displayName).font(.headline)
-                Text("\(stats.sets(for: muscle)) Sätze in 7 Tagen · zuletzt \(stats.lastTrained[muscle].map { DateText.relativeDay($0) } ?? "–")")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            Spacer()
-            Button(action: onClose) {
-                Image(systemName: "xmark").font(.caption.weight(.bold)).frame(width: 44, height: 44)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Auswahl aufheben")
-        }
-        .padding(.horizontal, 12).padding(.vertical, 6)
-        .background(Theme.accentSoft)
-        .accessibilityElement(children: .combine)
-    }
-}
-
-/// Grey → orange → red: sets this week.
-struct HeatLegend: View {
-    var body: some View {
-        HStack(spacing: 8) {
-            Text("0").font(.caption2).foregroundStyle(.secondary)
-            Capsule()
-                .fill(LinearGradient(colors: [Color(red: 0.66, green: 0.68, blue: 0.74), Theme.accent, Color(red: 0.9, green: 0.22, blue: 0.1)],
-                                     startPoint: .leading, endPoint: .trailing))
-                .frame(width: 90, height: 6)
-            Text("viele Sätze diese Woche").font(.caption2).foregroundStyle(.secondary)
-            Spacer()
-            Label("Wischen zum Drehen", systemImage: "hand.draw").font(.caption2).foregroundStyle(.tertiary)
-        }
-        .accessibilityElement(children: .combine)
-    }
-}
 
 struct ArticleCard: View {
     let article: Article

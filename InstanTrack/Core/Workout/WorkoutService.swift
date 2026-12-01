@@ -612,6 +612,8 @@ final class WorkoutService {
             completeSet()
         case .adjustWeight(let steps):
             adjustWeight(steps: steps)
+        case .adjustReps(let delta):
+            adjustReps(by: delta)
         case .repeatLastSet:
             repeatLastSet()
         case .nextExercise:
@@ -638,6 +640,7 @@ final class WorkoutService {
         let done = completedSets(for: entry.id).count
         let last = lastPerformance(for: exercise.id)?.topSet.map { weightDisplay.set($0, exercise: exercise) } ?? ""
         let showsWeight = exercise.usesWeight && !(exercise.loadType == .bodyweight && draft.weight == 0)
+        let rest = currentRest()
         return WorkoutActivityState(
             exerciseName: exercise.title,
             setNumber: done + 1,
@@ -651,8 +654,21 @@ final class WorkoutService {
             isPaused: session.pausedAt != nil,
             pausedElapsed: pausedElapsed,
             completedSets: totalCompletedSets,
-            stepText: weightDisplay.stepLabel(for: exercise)
+            stepText: weightDisplay.stepLabel(for: exercise),
+            restStartedAt: rest?.start,
+            restSeconds: rest?.seconds
         )
+    }
+
+    /// The rest after the latest set of this workout, while it is still running.
+    func currentRest(at date: Date? = nil) -> (start: Date, seconds: Int)? {
+        let now = date ?? clock()
+        guard let last = setsByEntry.values.flatMap({ $0 }).max(by: { $0.performedAt < $1.performedAt }),
+              let entry = entries.first(where: { $0.id == last.workoutExerciseId }),
+              let exercise = exercise(for: entry) else { return nil }
+        let seconds = restSeconds(for: exercise)
+        guard now < last.performedAt.addingTimeInterval(TimeInterval(seconds)) else { return nil }
+        return (last.performedAt, seconds)
     }
 
     private func publish() {

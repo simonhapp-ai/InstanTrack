@@ -24,6 +24,8 @@ protocol GeminiService: AnyObject {
     func exerciseAlternatives(for exercise: String, situation: String, candidates: [String]) async throws -> [ExerciseAlternativeSuggestion]
     /// Short explanation for a training question; related titles come from `articleTitles` only.
     func explain(_ question: String, articleTitles: [String]) async throws -> ExplainAnswer
+    /// Spoken/typed onboarding text (≤ 500 characters) → validated profile. Text only – never audio.
+    func parseOnboarding(_ text: String, exerciseKeys: [String]) async throws -> OnboardingProfile
 }
 
 /// Calls the `gemini-parser` Edge Function with the user's session.
@@ -79,6 +81,19 @@ final class SupabaseGeminiService: GeminiService {
         }
     }
 
+    func parseOnboarding(_ text: String, exerciseKeys: [String]) async throws -> OnboardingProfile {
+        let input = Self.limit(text)
+        let data = try await invoke(GeminiParserRequest(task: .onboardingProfile, input: input, candidates: Array(exerciseKeys.prefix(80))))
+        do {
+            let profile = try GeminiResponseValidator.validateOnboardingProfile(data)
+            analytics.track(.geminiSuccess, ["task": GeminiTask.onboardingProfile.rawValue])
+            return profile
+        } catch {
+            analytics.track(.geminiFailure, ["task": GeminiTask.onboardingProfile.rawValue, "reason": "validation"])
+            throw Self.map(error)
+        }
+    }
+
     private func invoke(_ request: GeminiParserRequest) async throws -> Data {
         analytics.track(.geminiRequest, ["task": request.task.rawValue])
         do {
@@ -116,6 +131,7 @@ final class UnavailableGeminiService: GeminiService {
         throw GeminiServiceError.unavailable
     }
     func explain(_ question: String, articleTitles: [String]) async throws -> ExplainAnswer { throw GeminiServiceError.unavailable }
+    func parseOnboarding(_ text: String, exerciseKeys: [String]) async throws -> OnboardingProfile { throw GeminiServiceError.unavailable }
 }
 
 #if DEBUG
@@ -143,6 +159,10 @@ final class MockGeminiService: GeminiService {
     func explain(_ question: String, articleTitles: [String]) async throws -> ExplainAnswer {
         if shouldFail { throw GeminiServiceError.unavailable }
         return ExplainAnswer(answer: "Beispielantwort für die Vorschau.", related: Array(articleTitles.prefix(1)))
+    }
+    func parseOnboarding(_ text: String, exerciseKeys: [String]) async throws -> OnboardingProfile {
+        if shouldFail { throw GeminiServiceError.unavailable }
+        return OnboardingTextParser.parse(text)
     }
 }
 #endif

@@ -215,7 +215,7 @@ struct WeekProgressView: View {
     var body: some View {
         let stats = WeekStats.compute(repository: session.workoutRepository, catalog: workout.catalog)
         let recent = session.workoutRepository.completedWorkouts().filter { $0.startedAt > .now.addingTimeInterval(-7 * 86_400) }
-        let plan = session.plans.currentPlan()
+        let plan = session.plans.currentPlan()?.forWeek(of: .now)
         let trend = stats.trend(history: workout.history, plannedPerWeek: plan?.days.count)
         let streak = stats.trainingStreak(weeklyGoal: max(1, plan?.days.count ?? 3))
         NavigationStack {

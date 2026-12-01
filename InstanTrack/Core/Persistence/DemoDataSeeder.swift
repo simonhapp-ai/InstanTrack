@@ -15,6 +15,83 @@ enum DemoDataSeeder {
         defaults.set(true, forKey: key)
     }
 
+    static let foodSeededKey = "demo.seeded.food.v1"
+
+    /// Three weeks of food for the activity calendar and tagged recent foods (also for older demo installs).
+    static func seedFoodHistoryIfNeeded(store: LocalStore, defaults: UserDefaults = .standard, now: Date = .now) {
+        let key = "\(foodSeededKey).\(store.userId)"
+        guard !defaults.bool(forKey: key) else { return }
+        seedFoodHistory(store: store, now: now)
+        defaults.set(true, forKey: key)
+    }
+
+    static func seedFoodHistory(store: LocalStore, now: Date = .now) {
+        let calendar = Calendar.current
+        let uid = store.userId
+        func day(_ offset: Int, hour: Int) -> Date {
+            let base = calendar.date(byAdding: .day, value: -offset, to: calendar.startOfDay(for: now)) ?? now
+            return calendar.date(byAdding: .hour, value: hour, to: base) ?? base
+        }
+        // Older demo installs had fixed targets; the app now derives them from the desired weight.
+        if var profile = store.value(UserProfile.self, id: uid), profile.calorieTarget == 2600 {
+            profile.calorieTarget = nil
+            profile.proteinTarget = nil
+            if profile.targetWeightKg == nil { profile.targetWeightKg = 83 }
+            store.save(profile)
+        }
+        let profile = store.value(UserProfile.self, id: uid)
+
+        func product(_ name: String, _ kcal: Double, _ protein: Double, _ carbs: Double, _ fat: Double) -> FoodProduct {
+            store.save(FoodProduct(userId: uid, barcode: nil, name: name, brand: nil,
+                                   per100g: NutritionValues(calories: kcal, protein: protein, carbs: carbs, fat: fat),
+                                   source: .manual))
+        }
+        let oats = product("Haferflocken", 372, 13.5, 58.7, 7)
+        let chicken = product("Hähnchenbrust", 110, 23, 0, 1.5)
+        let rice = product("Basmatireis gekocht", 130, 2.7, 28, 0.3)
+        let almonds = product("Mandeln", 600, 21, 7, 52)
+        let banana = product("Banane", 89, 1.1, 20, 0.3)
+        let salmon = product("Lachsfilet", 200, 20, 0, 13)
+        let eggs = product("Eier", 145, 12.6, 0.7, 10)
+        let bread = product("Vollkornbrot", 220, 8, 40, 2)
+
+        let minutes = EnergyService.trainingMinutesByDay(LocalWorkoutRepository(store: store).completedWorkouts(), calendar: calendar)
+        let skipped: Set<Int> = [5, 12, 13, 19, 24]
+        let offTarget: Set<Int> = [3, 9, 16, 22]
+        for offset in 1...26 where !skipped.contains(offset) {
+            let start = calendar.startOfDay(for: day(offset, hour: 0))
+            let target = EnergyTargetEngine.targets(EnergyInputs(
+                weightKg: 80.5, targetWeightKg: profile?.targetWeightKg, heightCm: profile?.heightCm,
+                age: profile?.age(now: now), sex: profile?.sex, phase: profile?.goalPhase ?? .bulk,
+                steps: 7_000, trainingMinutes: minutes[start] ?? 0
+            )).calories
+            var meals: [(FoodProduct, Double, Int)] = [(oats, 90, 7), (chicken, 200, 12), (rice, 250, 12)]
+            meals.append(offset.isMultiple(of: 2) ? (almonds, 30, 16) : (banana, 120, 16))
+            if offset.isMultiple(of: 3) {
+                meals.append((salmon, 180, 19))
+            } else {
+                meals += [(eggs, 150, 19), (bread, 100, 19)]
+            }
+            var eaten = 0.0
+            for (food, amount, hour) in meals {
+                let values = NutritionCalculator.values(per100g: food.per100g, amount: amount)
+                eaten += values.calories ?? 0
+                let time = day(offset, hour: hour)
+                store.save(FoodEntry(userId: uid, foodProductId: food.id, name: food.name, amount: amount, unit: "g",
+                                     values: values, consumedAt: time), now: time)
+            }
+            let factor = offTarget.contains(offset) ? 0.75 : [0.97, 1.02, 1.0, 0.95][offset % 4]
+            let rest = Double(target) * factor - eaten
+            if rest > 50 {
+                let time = day(offset, hour: 21)
+                let values = NutritionValues(calories: rest.rounded(), protein: (rest * 0.2 / 4).rounded(),
+                                             carbs: (rest * 0.5 / 4).rounded(), fat: (rest * 0.3 / 9).rounded())
+                store.save(FoodEntry(userId: uid, name: "Abendessen & Snacks", amount: 1, unit: "Portion",
+                                     values: values, consumedAt: time), now: time)
+            }
+        }
+    }
+
     static func seed(store: LocalStore, now: Date = .now) {
         let calendar = Calendar.current
         func day(_ offset: Int, hour: Int = 18) -> Date {
@@ -118,10 +195,11 @@ enum DemoDataSeeder {
                              consumedAt: day(1, hour: 16)), now: day(1, hour: 16))
 
         var profile = UserProfile(id: uid, displayName: "Alex", units: .kg, goalPhase: .bulk,
-                                  goalPhaseStartedAt: day(30), calorieTarget: 2600, proteinTarget: 170)
+                                  goalPhaseStartedAt: day(30))
         profile.sex = .male
         profile.birthYear = 1994
         profile.heightCm = 182
+        profile.targetWeightKg = 83
         profile.experience = .oneToThreeYears
         profile.goalEndDate = Calendar.current.date(byAdding: .weekOfYear, value: 8, to: now)
         profile.endurance = EnduranceBenchmarks(fiveKSeconds: 26 * 60, maxPushUps: 32, maxPullUps: 7, plankSeconds: 90)

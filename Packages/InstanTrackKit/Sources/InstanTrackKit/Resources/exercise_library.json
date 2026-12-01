@@ -1464,5 +1464,276 @@
     "symbol": "dumbbell.fill",
     "is_system": true,
     "is_retired": false
+  },
+  {
+    "aliases": [
+      "Diamond Pushup",
+      "Enge Liegestütze"
+    ],
+    "conversion_group": null,
+    "display_name": "Diamant-Liegestütz",
+    "equipment": "bodyweight",
+    "id": "E1000000-0000-4000-8000-000000000053",
+    "increment_kg": 2.5,
+    "instructions": "Hände eng unter der Brust, Daumen und Zeigefinger bilden ein Dreieck. Ellbogen nah am Körper beugen und strecken.",
+    "is_compound": false,
+    "is_retired": false,
+    "is_system": true,
+    "load_type": "bodyweight",
+    "movement_pattern": "elbow_extension",
+    "muscle_group": "triceps",
+    "name": "Diamond Push-Up",
+    "needs": [],
+    "relative_load": null,
+    "secondary_muscles": [
+      "chest",
+      "shoulders"
+    ],
+    "symbol": "figure.strengthtraining.traditional",
+    "target_reps": 12,
+    "unit_type": "bodyweight_reps"
+  },
+  {
+    "aliases": [
+      "Decline Pushup",
+      "Erhöhte Liegestütze"
+    ],
+    "conversion_group": null,
+    "display_name": "Liegestütz mit erhöhten Füßen",
+    "equipment": "bodyweight",
+    "id": "E1000000-0000-4000-8000-000000000054",
+    "increment_kg": 2.5,
+    "instructions": "Füße auf Bank, Stuhl oder Bett, Hände schulterbreit. Brust kontrolliert zum Boden, kräftig hochdrücken – betont die obere Brust.",
+    "is_compound": true,
+    "is_retired": false,
+    "is_system": true,
+    "load_type": "bodyweight",
+    "movement_pattern": "incline_push",
+    "muscle_group": "chest",
+    "name": "Decline Push-Up",
+    "needs": [],
+    "relative_load": null,
+    "secondary_muscles": [
+      "shoulders",
+      "triceps"
+    ],
+    "symbol": "figure.strengthtraining.traditional",
+    "target_reps": 12,
+    "unit_type": "bodyweight_reps"
+  },
+  {
+    "aliases": [
+      "Archer Pushup",
+      "Bogenschützen-Liegestütz"
+    ],
+    "conversion_group": null,
+    "display_name": "Archer-Liegestütz",
+    "equipment": "bodyweight",
+    "id": "E1000000-0000-4000-8000-000000000055",
+    "increment_kg": 2.5,
+    "instructions": "Hände weit, Gewicht abwechselnd auf einen Arm verlagern, der andere bleibt fast gestreckt. Schwere Variante für Kraft.",
+    "is_compound": true,
+    "is_retired": false,
+    "is_system": true,
+    "load_type": "bodyweight",
+    "movement_pattern": "horizontal_push",
+    "muscle_group": "chest",
+    "name": "Archer Push-Up",
+    "needs": [],
+    "relative_load": null,
+    "secondary_muscles": [
+      "triceps",
+      "shoulders"
+    ],
+    "symbol": "figure.strengthtraining.traditional",
+    "target_reps": 8,
+    "unit_type": "bodyweight_reps"
+  },
+  {
+    "aliases": [
+      "HSPU",
+      "Handstand Pushup"
+    ],
+    "conversion_group": null,
+    "display_name": "Handstand-Liegestütz an der Wand",
+    "equipment": "bodyweight",
+    "id": "E1000000-0000-4000-8000-000000000056",
+    "increment_kg": 2.5,
+    "instructions": "Im Handstand mit den Füßen an der Wand. Kopf kontrolliert zum Boden senken und hochdrücken. Einstieg: Pike-Liegestütz.",
+    "is_compound": true,
+    "is_retired": false,
+    "is_system": true,
+    "load_type": "bodyweight",
+    "movement_pattern": "vertical_push",
+    "muscle_group": "shoulders",
+    "name": "Wall Handstand Push-Up",
+    "needs": [],
+    "relative_load": null,
+    "secondary_muscles": [
+      "triceps"
+    ],
+    "symbol": "figure.gymnastics",
+    "target_reps": 6,
+    "unit_type": "bodyweight_reps"
+  },
+  {
+    "aliases": [
+      "Air Squat",
+      "Freie Kniebeuge"
+    ],
+    "conversion_group": null,
+    "display_name": "Kniebeuge ohne Gewicht",
+    "equipment": "bodyweight",
+    "id": "E1000000-0000-4000-8000-000000000057",
+    "increment_kg": 2.5,
+    "instructions": "Füße schulterbreit, Brust aufrecht. Tief in die Hocke, Knie folgen den Zehen, kräftig aufstehen. Langsam ablassen macht es schwerer.",
+    "is_compound": true,
+    "is_retired": false,
+    "is_system": true,
+    "load_type": "bodyweight",
+    "movement_pattern": "squat",
+    "muscle_group": "quads",
+    "name": "Bodyweight Squat",
+    "needs": [],
+    "relative_load": null,
+    "secondary_muscles": [
+      "glutes"
+    ],
+    "symbol": "figure.strengthtraining.functional",
+    "target_reps": 20,
+    "unit_type": "bodyweight_reps"
+  },
+  {
+    "aliases": [
+      "Single Leg RDL",
+      "Einbeiniges RDL"
+    ],
+    "conversion_group": null,
+    "display_name": "Einbeiniges Kreuzheben",
+    "equipment": "bodyweight",
+    "id": "E1000000-0000-4000-8000-000000000058",
+    "increment_kg": 2.5,
+    "instructions": "Auf einem Bein stehen, Hüfte nach hinten schieben, Oberkörper und freies Bein bilden eine Linie. Rücken gerade, kontrolliert aufrichten.",
+    "is_compound": true,
+    "is_retired": false,
+    "is_system": true,
+    "load_type": "bodyweight",
+    "movement_pattern": "hinge",
+    "muscle_group": "hamstrings",
+    "name": "Single-Leg Romanian Deadlift",
+    "needs": [],
+    "relative_load": null,
+    "secondary_muscles": [
+      "glutes",
+      "core"
+    ],
+    "symbol": "figure.strengthtraining.functional",
+    "target_reps": 12,
+    "unit_type": "bodyweight_reps"
+  },
+  {
+    "aliases": [
+      "Nordic Curl",
+      "Nordics"
+    ],
+    "conversion_group": null,
+    "display_name": "Nordic Curl",
+    "equipment": "bodyweight",
+    "id": "E1000000-0000-4000-8000-000000000059",
+    "increment_kg": 2.5,
+    "instructions": "Knien, Fersen unter Sofa oder Partner fixiert. Oberkörper gerade langsam nach vorne sinken lassen, mit den Händen abfangen.",
+    "is_compound": false,
+    "is_retired": false,
+    "is_system": true,
+    "load_type": "bodyweight",
+    "movement_pattern": "knee_flexion",
+    "muscle_group": "hamstrings",
+    "name": "Nordic Hamstring Curl",
+    "needs": [],
+    "relative_load": null,
+    "secondary_muscles": [
+      "glutes"
+    ],
+    "symbol": "figure.strengthtraining.functional",
+    "target_reps": 6,
+    "unit_type": "bodyweight_reps"
+  },
+  {
+    "aliases": [
+      "Wadenheben einbeinig"
+    ],
+    "conversion_group": null,
+    "display_name": "Einbeiniges Wadenheben",
+    "equipment": "bodyweight",
+    "id": "E1000000-0000-4000-8000-000000000060",
+    "increment_kg": 2.5,
+    "instructions": "Auf einem Bein auf einer Stufe, Ferse tief absenken, hoch auf den Ballen drücken, oben kurz halten.",
+    "is_compound": false,
+    "is_retired": false,
+    "is_system": true,
+    "load_type": "bodyweight",
+    "movement_pattern": "calf_raise",
+    "muscle_group": "calves",
+    "name": "Single-Leg Calf Raise",
+    "needs": [],
+    "relative_load": null,
+    "secondary_muscles": [],
+    "symbol": "figure.step.training",
+    "target_reps": 15,
+    "unit_type": "bodyweight_reps"
+  },
+  {
+    "aliases": [
+      "Y-Raise",
+      "Y Raise"
+    ],
+    "conversion_group": null,
+    "display_name": "Y-Heben in Bauchlage",
+    "equipment": "bodyweight",
+    "id": "E1000000-0000-4000-8000-000000000061",
+    "increment_kg": 2.5,
+    "instructions": "Bauchlage, Arme in Y-Form nach vorne. Daumen nach oben, Arme und Brust leicht abheben, Schulterblätter nach unten ziehen.",
+    "is_compound": false,
+    "is_retired": false,
+    "is_system": true,
+    "load_type": "bodyweight",
+    "movement_pattern": "rear_delt_fly",
+    "muscle_group": "shoulders",
+    "name": "Prone Y-Raise",
+    "needs": [],
+    "relative_load": null,
+    "secondary_muscles": [
+      "back"
+    ],
+    "symbol": "figure.flexibility",
+    "target_reps": 12,
+    "unit_type": "bodyweight_reps"
+  },
+  {
+    "aliases": [
+      "Bodyweight Curl",
+      "Körpergewicht Curl"
+    ],
+    "conversion_group": null,
+    "display_name": "Bizepscurl mit Körpergewicht",
+    "equipment": "bodyweight",
+    "id": "E1000000-0000-4000-8000-000000000062",
+    "increment_kg": 2.5,
+    "instructions": "Unter einer tiefen Stange oder stabilen Tischkante im Untergriff hängen, Körper gerade. Nur die Ellbogen beugen und Stirn zur Stange ziehen.",
+    "is_compound": false,
+    "is_retired": false,
+    "is_system": true,
+    "load_type": "bodyweight",
+    "movement_pattern": "elbow_flexion",
+    "muscle_group": "biceps",
+    "name": "Bodyweight Biceps Curl",
+    "needs": [],
+    "relative_load": null,
+    "secondary_muscles": [
+      "back"
+    ],
+    "symbol": "figure.strengthtraining.traditional",
+    "target_reps": 10,
+    "unit_type": "bodyweight_reps"
   }
 ]

@@ -101,13 +101,8 @@ struct PlanScheduleStep: View {
                     .font(.subheadline)
                 }
             }
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Zeit pro Training").font(.headline)
-                Picker("Dauer", selection: $draft.sessionMinutes) {
-                    ForEach([30, 45, 60, 75], id: \.self) { Text("\($0) min").tag($0) }
-                }
-                .pickerStyle(.segmented)
-            }
+            MinutesPicker(minutes: $draft.sessionMinutes)
+            SplitPicker(split: $draft.split, days: draft.weekdays.count)
         }
     }
 }
@@ -250,5 +245,154 @@ struct PlannedExerciseRow: View {
             return suggestion.reps.map { exercise.unitType == .duration ? "\($0) s" : "\($0) Wdh." } ?? ""
         }
         return "\(suggestion.isEstimate ? "≈ " : "")\(display.load(weight, exercise: exercise))"
+    }
+}
+
+// MARK: - Shared pickers (onboarding + plan setup)
+
+/// Minutes per session as 3D keys.
+struct MinutesPicker: View {
+    @Binding var minutes: Int
+    static let choices = [30, 45, 60, 75, 90]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Zeit pro Training").font(.headline)
+            HStack(spacing: 6) {
+                ForEach(Self.choices, id: \.self) { value in
+                    Button { minutes = value } label: {
+                        VStack(spacing: 0) {
+                            Text("\(value)").font(.headline.weight(.heavy)).monospacedDigit()
+                            Text("min").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 46)
+                    }
+                    .buttonStyle(.tile(selected: minutes == value, corner: 12))
+                    .accessibilityLabel("\(value) Minuten")
+                    .accessibilityAddTraits(minutes == value ? .isSelected : [])
+                }
+            }
+        }
+    }
+}
+
+/// How the week is divided – only splits that suit the number of days; "Automatisch" explains
+/// what the app picks.
+struct SplitPicker: View {
+    @Binding var split: PlanSplit?
+    let days: Int
+
+    var body: some View {
+        let current = split ?? .automatic
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Aufteilung").font(.headline)
+            FlowLayout(spacing: 8) {
+                ForEach(PlanSplit.allCases.filter { $0.suits(days: days) }) { item in
+                    ChoiceChip(title: item.displayName, symbol: item == .automatic ? "sparkles" : nil, isSelected: current == item) {
+                        split = item == .automatic ? nil : item
+                    }
+                }
+            }
+            Text(current == .automatic ? Self.recommendation(days: days) : current.detail)
+                .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .onChange(of: days) { _, count in
+            if let split, !split.suits(days: count) { self.split = nil }
+        }
+    }
+
+    static func recommendation(days: Int) -> String {
+        switch days {
+        case ...3: "Empfohlen bei \(days) Tagen: Ganzkörper – jeder Muskel mehrmals pro Woche."
+        case 4: "Empfohlen bei 4 Tagen: Ober-/Unterkörper im Wechsel."
+        case 5: "Empfohlen bei 5 Tagen: Ober-/Unterkörper + Push/Pull/Beine."
+        default: "Empfohlen bei 6 Tagen: Push/Pull/Beine zweimal."
+        }
+    }
+}
+
+/// Optional emphasis on top of the main goal (Oberkörper, Beine & Po, Core, Haltung).
+struct FocusPicker: View {
+    @Binding var subGoals: [SubGoal]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Schwerpunkt (optional)").font(.headline)
+            FlowLayout(spacing: 8) {
+                ForEach(OnboardingDraft.focusGoals) { goal in
+                    ChoiceChip(title: goal.displayName, symbol: goal.symbol, isSelected: subGoals.contains(goal)) {
+                        if subGoals.contains(goal) { subGoals.removeAll { $0 == goal } } else { subGoals.append(goal) }
+                    }
+                }
+            }
+            Text("Bekommt mehr Sätze und hat Vorrang, wenn eine Woche mal anders läuft.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+}
+
+/// Equipment at home / on the road as chips.
+struct EquipmentPicker: View {
+    @Binding var equipment: Set<AvailableEquipment>
+    var title = "Was hast du dort?"
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(title).font(.headline)
+            FlowLayout(spacing: 8) {
+                ForEach(AvailableEquipment.allCases) { item in
+                    ChoiceChip(title: item.displayName, isSelected: equipment.contains(item)) {
+                        if equipment.contains(item) { equipment.remove(item) } else { equipment.insert(item) }
+                    }
+                }
+            }
+            Text(equipment.isEmpty ? "Ohne Ausstattung baut die App einen Körpergewicht-Plan (Calisthenics)." : "Nur Übungen, die damit gehen.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+}
+
+/// The week the app builds from the answers: day, title and what it trains.
+struct WeekPlanSummary: View {
+    let plan: TrainingPlan
+    var goals: [SubGoal] = []
+
+    var body: some View {
+        Card {
+            HStack {
+                SectionLabel("Dein Plan daraus")
+                Spacer()
+                Text("\(plan.days.count)× pro Woche · \(plan.sessionMinutes) min").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            }
+            ForEach(plan.days) { day in
+                HStack(spacing: 10) {
+                    Text(PlanDay.shortName(day.weekday)).font(.subheadline.weight(.heavy)).foregroundStyle(.white)
+                        .frame(width: 38, height: 38)
+                        .background(Theme.training, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(day.workout.title).font(.subheadline.weight(.bold))
+                        Text(Self.muscles(day)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                    Text("\(day.workout.exercises.count) Übungen").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                }
+                .accessibilityElement(children: .combine)
+            }
+            if !goals.isEmpty {
+                Label(goals.map(\.displayName).joined(separator: " · "), systemImage: "target")
+                    .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    static func muscles(_ day: PlanDay) -> String {
+        var seen: [MuscleGroup] = []
+        for planned in day.workout.exercises {
+            if let group = ExerciseLibrary.exercise(id: planned.exerciseId)?.muscleGroup, group != .core, !seen.contains(group) {
+                seen.append(group)
+            }
+        }
+        return seen.prefix(4).map(\.displayName).joined(separator: " · ")
     }
 }

@@ -22,7 +22,8 @@ struct HomeView: View {
     var body: some View {
         let _ = session.store.revision
         let stats = WeekStats.compute(repository: session.workoutRepository, catalog: workout.catalog)
-        let plan = session.plans.currentPlan()
+        // This week as it will be trained (an adapted holiday week included).
+        let plan = session.plans.currentPlan()?.forWeek(of: .now)
         let weeklyGoal = max(1, plan?.days.count ?? 3)
         let trend = stats.trend(history: workout.history, plannedPerWeek: plan?.days.count)
         let foodStreak = session.foodStreak()
@@ -59,7 +60,7 @@ struct HomeView: View {
                 if #available(iOS 26, *) {
                     // Own capsules instead of the shared glass pill, so nothing gets clipped.
                     ToolbarItem(placement: .topBarLeading) {
-                        FoodStreakBadge(streak: foodStreak) { model.isNutritionPresented = true }
+                        FoodStreakBadge(streak: foodStreak) { model.isActivityCalendarPresented = true }
                     }
                     .sharedBackgroundVisibility(.hidden)
                     ToolbarItem(placement: .topBarLeading) {
@@ -68,7 +69,7 @@ struct HomeView: View {
                     .sharedBackgroundVisibility(.hidden)
                 } else {
                     ToolbarItemGroup(placement: .topBarLeading) {
-                        FoodStreakBadge(streak: foodStreak) { model.isNutritionPresented = true }
+                        FoodStreakBadge(streak: foodStreak) { model.isActivityCalendarPresented = true }
                         WeekTrendBadge(result: trend) { model.isWeekProgressPresented = true }
                     }
                 }
@@ -134,7 +135,7 @@ struct HomeView: View {
 
     private func todayRings(stats: WeekStats, goal: Int) -> some View {
         let totals = session.nutrition.dailyTotals(on: .now)
-        let profile = session.profile
+        let food = session.energyGoal()
         return Card {
             HStack {
                 SectionLabel("Heute")
@@ -144,17 +145,17 @@ struct HomeView: View {
             }
             HStack(alignment: .top) {
                 Button { model.isNutritionPresented = true } label: {
-                    RingStat(title: "Kalorien", value: totals.calories, total: profile.calorieTarget.map(Double.init), unit: "kcal")
+                    RingStat(title: "Kalorien", value: totals.calories, total: Double(food.calories), unit: "kcal")
                 }
                 .buttonStyle(.plain)
                 Button { model.isNutritionPresented = true } label: {
-                    RingStat(title: "Eiweiß", value: totals.protein, total: profile.proteinTarget.map(Double.init), unit: "g",
-                             color: Theme.positive)
+                    RingStat(title: "Eiweiß", value: totals.protein, total: Double(food.protein), unit: "g",
+                             color: MacroTag.protein.color)
                 }
                 .buttonStyle(.plain)
                 Button { model.isWeekProgressPresented = true } label: {
                     RingStat(title: "Training", value: Double(stats.sessionsThisWeek), total: Double(goal), unit: "Woche",
-                             color: Theme.gold)
+                             color: Theme.training)
                 }
                 .buttonStyle(.plain)
             }
@@ -205,6 +206,7 @@ struct HomeView: View {
 
     private func loadHealth() async {
         guard session.health.hasRequestedAuthorization else { return }
+        await session.energy.refreshHealthSteps(from: session.health)
         steps = await session.health.todaySteps()
         sleep = await session.health.sleep(nights: 7)
     }

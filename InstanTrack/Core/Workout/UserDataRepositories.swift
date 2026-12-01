@@ -19,6 +19,8 @@ protocol NutritionRepository: AnyObject {
     @discardableResult func relog(_ food: RecentFood, at date: Date) -> FoodEntry
     /// Days with at least one food entry (for the food streak).
     func loggedDays(since date: Date) -> [Date]
+    /// Calories and number of entries per start-of-day (for the activity calendar).
+    func daySummaries(since date: Date) -> [Date: (calories: Double, entries: Int)]
 }
 
 /// A food eaten before, with the last amount.
@@ -120,6 +122,17 @@ final class LocalNutritionRepository: NutritionRepository {
 
     func loggedDays(since date: Date) -> [Date] {
         store.recent(FoodEntry.self, since: date).map(\.consumedAt)
+    }
+
+    func daySummaries(since date: Date) -> [Date: (calories: Double, entries: Int)] {
+        let calendar = Calendar.current
+        var result: [Date: (calories: Double, entries: Int)] = [:]
+        for entry in store.recent(FoodEntry.self, since: calendar.startOfDay(for: date)) {
+            let day = calendar.startOfDay(for: entry.consumedAt)
+            let current = result[day] ?? (0, 0)
+            result[day] = (current.calories + (entry.calories ?? 0), current.entries + 1)
+        }
+        return result
     }
 }
 

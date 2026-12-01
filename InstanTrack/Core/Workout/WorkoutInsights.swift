@@ -107,7 +107,10 @@ struct WeekStats {
             for item in items {
                 guard let exercise = catalog.exercise(id: item.entry.resolvedExerciseId) else { continue }
                 let volume = WorkoutMath.calculateVolume(item.sets.map(\.asLoggedSet), loadType: exercise.loadType)
-                lastTrained[exercise.muscleGroup] = max(lastTrained[exercise.muscleGroup] ?? .distantPast, session.startedAt)
+                // Secondary muscles worked too (recovery shows for every muscle the set hit).
+                for muscle in [exercise.muscleGroup] + exercise.secondaryMuscles {
+                    lastTrained[muscle] = max(lastTrained[muscle] ?? .distantPast, session.startedAt)
+                }
                 if day >= start7 {
                     volumeByDay[day, default: 0] += volume
                     setsByDay[day, default: 0] += item.sets.count

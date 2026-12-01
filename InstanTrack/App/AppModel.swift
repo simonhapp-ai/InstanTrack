@@ -28,8 +28,20 @@ final class AppModel {
     var isProfilePresented = false
     var isNutritionPresented = false
     var isWeekProgressPresented = false
+    /// Month view behind the streak badge (food + training per day).
+    var isActivityCalendarPresented = false
+    /// `-uiPreview nutrition-history` opens the food history directly (screenshots only).
+    var opensFoodHistory = false
     /// Re-running the onboarding for an existing account (from the profile).
     var isOnboardingReplayPresented = false
+    #if DEBUG
+    /// `-uiPreview onboarding-<stage>` opens the quick onboarding at that stage (screenshots only).
+    var onboardingPreviewStage: String?
+    /// `-uiPreview understand-<front|back|upper|lower>[-<muscle>]` for body map screenshots.
+    var bodyMapPreview: (viewpoint: String, muscle: String?, edit: Bool)?
+    /// `-uiPreview week-adjust|plan-adapted`: the holiday scenario (Arnold split, 2× gym + calisthenics).
+    var weekAdjustPreview: (text: String, scrolls: Bool)?
+    #endif
 
     let configuration: AppConfiguration
     @ObservationIgnored let container: ModelContainer
@@ -181,6 +193,7 @@ final class AppModel {
         isProfilePresented = false
         isNutritionPresented = false
         isWeekProgressPresented = false
+        isActivityCalendarPresented = false
         selectedTab = .home
     }
 
@@ -238,8 +251,9 @@ final class AppModel {
 
     #if DEBUG
     private func applyPreview(_ screen: String) {
-        if screen == "onboarding" {
+        if screen.hasPrefix("onboarding") {
             hasCompletedOnboarding = false
+            onboardingPreviewStage = screen.split(separator: "-").dropFirst().first.map(String.init)
             phase = .signedOut
             return
         }
@@ -256,13 +270,48 @@ final class AppModel {
         switch screen {
         case "plan": selectedTab = .plan
         case "understand": selectedTab = .understand
+        case let name where name.hasPrefix("understand-"):
+            let parts = name.split(separator: "-").dropFirst().map(String.init)
+            bodyMapPreview = (parts.first ?? "front", parts.dropFirst().first, parts.contains("edit"))
+            selectedTab = .understand
         case "progress": selectedTab = .progress
         case "profile": isProfilePresented = true
         case "week": isWeekProgressPresented = true
         case "nutrition": isNutritionPresented = true
+        case "nutrition-history":
+            opensFoodHistory = true
+            isNutritionPresented = true
+        case "calendar": isActivityCalendarPresented = true
+        case "week-adjust", "week-adjust-preview", "plan-adapted":
+            selectedTab = .plan
+            preparePlanScenario(applyHoliday: screen == "plan-adapted", scrolls: screen == "week-adjust-preview")
         case "workout": startTodaysWorkout()
         default: selectedTab = .home
         }
+    }
+
+    /// Arnold split 3× gym with upper-body focus + strength – then "Urlaub: 2× Gym, sonst Calisthenics".
+    private func preparePlanScenario(applyHoliday: Bool, scrolls: Bool) {
+        guard let session else { return }
+        let current = session.plans.currentPlan()
+        session.updateProfile { $0.subGoals = [.upperBody, .strength] }
+        var plan = session.createPlan(from: PlanRequest(
+            name: "Arnold-Split", location: .gym, equipment: TrainingLocation.gym.defaultEquipment, weekdays: [1, 3, 5],
+            sessionMinutes: 60, experience: session.profile.experience ?? .oneToThreeYears, goal: session.profile.goalPhase,
+            subGoals: [.upperBody, .strength], split: .arnold
+        ), replacing: current)
+        plan.setOverride(nil, forWeekOf: .now)
+        plan = session.plans.save(plan)
+        guard applyHoliday else {
+            weekAdjustPreview = ("Nächste Woche Urlaub: nur 2× ins Gym, sonst Calisthenics. Im Park gibt es eine Klimmzugstange.", scrolls)
+            return
+        }
+        let text = "Urlaub: nur 2× ins Gym, sonst Calisthenics. Im Park gibt es eine Klimmzugstange."
+        let wish = WeekWishParser.parse(text)
+        let editable = session.editableWeekdays(weekOf: .now)
+        let request = session.weekRequest(plan: plan, weekOf: .now, availability: wish.availability(planWeekdays: plan.weekdays, editable: editable),
+                                          bodyweightEquipment: wish.equipment, sessionMinutes: plan.sessionMinutes)
+        session.saveWeek(request, result: session.adaptWeek(request), weekOf: .now, reason: wish.reason)
     }
     #endif
 
@@ -291,7 +340,7 @@ final class AppModel {
             return
         }
         let today = TrainingPlan.weekday(of: .now)
-        if let plan = session.plans.currentPlan(),
+        if let plan = session.plans.currentPlan()?.forWeek(of: .now),
            let day = plan.day(for: today) ?? plan.days.first(where: { $0.weekday > today }) ?? plan.days.first {
             session.workout.startWorkout(planned: day.workout)
             isWorkoutPresented = true

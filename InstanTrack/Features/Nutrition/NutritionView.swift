@@ -4,6 +4,8 @@ import InstanTrackKit
 /// Food logging with the fastest paths on top: type what you ate, scan, or re-log a recent
 /// food with one tap. The streak and rings show right away that today counts.
 struct NutritionView: View {
+    /// Opens the history right away (debug screenshots).
+    var opensHistory = false
     @Environment(SessionServices.self) private var session
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isAddingFood = false
@@ -11,6 +13,8 @@ struct NutritionView: View {
     @State private var destination: Destination?
     @State private var route: AddFoodView.Route?
     @State private var lastRelogged: String?
+    @State private var isShowingHistory = false
+    @State private var isEditingActivity = false
     @FocusState private var isTyping: Bool
 
     enum Destination: Hashable {
@@ -21,14 +25,14 @@ struct NutritionView: View {
         let _ = session.store.revision
         let totals = session.nutrition.dailyTotals(on: .now)
         let entries = session.nutrition.entries(on: .now)
-        let profile = session.profile
+        let goal = session.energyGoal()
         let streak = session.foodStreak()
 
         List {
             Section {
                 CoachCard(message: CoachEngine.nutrition(.init(
-                    calories: totals.calories, calorieTarget: profile.calorieTarget.map(Double.init),
-                    protein: totals.protein, proteinTarget: profile.proteinTarget.map(Double.init),
+                    calories: totals.calories, calorieTarget: Double(goal.calories),
+                    protein: totals.protein, proteinTarget: Double(goal.protein),
                     streak: streak, hour: Calendar.current.component(.hour, from: .now)
                 )))
                 .listRowInsets(EdgeInsets())
@@ -36,27 +40,11 @@ struct NutritionView: View {
             }
 
             Section {
-                HStack(alignment: .center, spacing: 18) {
-                    ProgressRing(value: totals.calories, total: Double(profile.calorieTarget ?? 0), lineWidth: 12) {
-                        VStack(spacing: 0) {
-                            Text(totals.calories.roundedText).font(.title2.weight(.heavy)).monospacedDigit().minimumScaleFactor(0.6)
-                            Text(profile.calorieTarget.map { "von \($0) kcal" } ?? "kcal")
-                                .font(.caption2).foregroundStyle(.secondary)
-                        }
-                        .padding(10)
-                    }
-                    .frame(width: 112, height: 112)
-                    VStack(alignment: .leading, spacing: 10) {
-                        MacroBar(label: "Eiweiß", grams: totals.protein, target: profile.proteinTarget.map(Double.init), color: Theme.positive)
-                        MacroBar(label: "Kohlenhydrate", grams: totals.carbs, target: nil, color: Theme.gold)
-                        MacroBar(label: "Fett", grams: totals.fat, target: nil, color: Theme.accent)
-                    }
+                Button { isShowingHistory = true } label: {
+                    TodayNutritionHero(totals: totals, goal: goal, entryCount: entries.count)
                 }
-                .padding(.vertical, 6)
-                if !totals.isComplete {
-                    Text("\(totals.entriesWithUnknownValues) Einträge haben unbekannte Werte – die Summen sind ein Minimum.")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Zeigt, was du gegessen hast")
             } header: {
                 HStack {
                     Text("Heute")
@@ -93,18 +81,16 @@ struct NutritionView: View {
                 Text("Schnell eintragen")
             }
 
-            let recent = session.nutrition.recentFoods(limit: 8)
+            let recent = session.nutrition.recentFoods(limit: 10)
             if !recent.isEmpty {
                 Section {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
-                            ForEach(recent) { food in
-                                RecentFoodChip(food: food) { relog(food) } onEdit: { route = .product(food.product) }
-                            }
+                    FlowLayout(spacing: 8) {
+                        ForEach(recent) { food in
+                            RecentFoodTile(food: food) { relog(food) } onEdit: { route = .product(food.product) }
                         }
-                        .padding(.vertical, 4)
                     }
-                    .listRowInsets(EdgeInsets(top: 4, leading: 12, bottom: 4, trailing: 12))
+                    .padding(.vertical, 6)
+                    .listRowInsets(EdgeInsets(top: 6, leading: 12, bottom: 8, trailing: 12))
                     if let lastRelogged {
                         Label("\(lastRelogged) eingetragen", systemImage: "checkmark.circle.fill")
                             .font(.footnote).foregroundStyle(Theme.positive)
@@ -115,21 +101,19 @@ struct NutritionView: View {
                 }
             }
 
-            Section("Heute eingetragen") {
-                if entries.isEmpty {
-                    Text("Noch nichts eingetragen.").foregroundStyle(.secondary)
-                }
-                ForEach(entries) { entry in
-                    FoodEntryRow(entry: entry)
-                        .swipeActions {
-                            Button("Löschen", role: .destructive) { session.nutrition.deleteEntry(entry) }
-                        }
-                }
+            Section {
+                EnergyBreakdownCard { isEditingActivity = true }
+            } header: {
+                Text("Dein Bedarf heute")
             }
         }
         .navigationTitle("Ernährung")
         .sensoryFeedback(.success, trigger: lastRelogged)
+        .task { await session.energy.refreshHealthSteps(from: session.health) }
+        .onAppear { if opensHistory { isShowingHistory = true } }
         .sheet(isPresented: $isAddingFood) { AddFoodView() }
+        .sheet(isPresented: $isEditingActivity) { ActivityEntrySheet().environment(session) }
+        .navigationDestination(isPresented: $isShowingHistory) { FoodHistoryView() }
         .navigationDestination(item: $destination) { destination in
             switch destination {
             case .describe(let text):
@@ -176,31 +160,45 @@ struct NutritionView: View {
     }
 }
 
-/// A recent food: tap logs the same amount again, the context menu changes the amount.
-struct RecentFoodChip: View {
-    let food: RecentFood
-    let onLog: () -> Void
-    let onEdit: () -> Void
+/// Today's calories and macros against the computed goal; tapping it opens the history.
+struct TodayNutritionHero: View {
+    let totals: NutritionTotals
+    let goal: EnergyService.Goal
+    let entryCount: Int
 
     var body: some View {
-        Button(action: onLog) {
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 4) {
-                    Image(systemName: "plus.circle.fill").foregroundStyle(Theme.accent)
-                    Text(food.product.name).font(.subheadline.weight(.bold)).lineLimit(1)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .center, spacing: 18) {
+                ProgressRing(value: totals.calories, total: Double(goal.calories), lineWidth: 12) {
+                    VStack(spacing: 0) {
+                        Text(totals.calories.roundedText).font(.title2.weight(.heavy)).monospacedDigit().minimumScaleFactor(0.6)
+                        Text("von \(goal.calories.formatted()) kcal").font(.caption2).foregroundStyle(.secondary)
+                            .minimumScaleFactor(0.7)
+                    }
+                    .padding(10)
                 }
-                Text("\(food.amount.formatted()) \(food.unit)\(food.calories.map { " · \($0.roundedText) kcal" } ?? "")")
-                    .font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                .frame(width: 112, height: 112)
+                VStack(alignment: .leading, spacing: 10) {
+                    MacroBar(label: "Eiweiß", grams: totals.protein, target: Double(goal.protein), color: MacroTag.protein.color)
+                    MacroBar(label: "Kohlenhydrate", grams: totals.carbs, target: Double(goal.carbs), color: MacroTag.carbs.color)
+                    MacroBar(label: "Fett", grams: totals.fat, target: Double(goal.fat), color: MacroTag.fat.color)
+                }
             }
-            .padding(.horizontal, 12).padding(.vertical, 8)
-            .frame(minHeight: 41)
+            if !totals.isComplete {
+                Text("\(totals.entriesWithUnknownValues) Einträge haben unbekannte Werte – die Summen sind ein Minimum.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            HStack(spacing: 6) {
+                Image(systemName: "list.bullet").accessibilityHidden(true)
+                Text(entryCount == 0 ? "Noch nichts gegessen · Verlauf" : "\(entryCount) \(entryCount == 1 ? "Eintrag" : "Einträge") heute · Verlauf ansehen")
+                Spacer()
+                Image(systemName: "chevron.right").accessibilityHidden(true)
+            }
+            .font(.caption.weight(.bold))
+            .foregroundStyle(Theme.accent)
         }
-        .buttonStyle(.tile())
-        .contextMenu {
-            Button("Menge ändern", systemImage: "slider.horizontal.3", action: onEdit)
-        }
-        .accessibilityLabel("\(food.product.name), \(food.amount.formatted()) \(food.unit) eintragen")
-        .accessibilityAction(named: "Menge ändern", onEdit)
+        .padding(.vertical, 6)
+        .contentShape(Rectangle())
     }
 }
 

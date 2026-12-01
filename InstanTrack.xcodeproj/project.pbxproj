@@ -408,6 +408,8 @@
 				INFOPLIST_KEY_CFBundleDisplayName = "$(APP_DISPLAY_NAME)";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.healthcare-fitness";
 				INFOPLIST_KEY_NSCameraUsageDescription = "Die Kamera wird zum Scannen von Lebensmittel-Barcodes genutzt. Es werden keine Bilder gespeichert.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Für das Sprach-Onboarding: Du erzählst kurz von dir, die App richtet deinen Plan ein. Die Aufnahme bleibt auf deinem Gerät.";
+				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Deine Sprache wird auf dem Gerät in Text umgewandelt, um deinen Trainingsplan einzurichten. Audio wird nie hochgeladen.";
 				INFOPLIST_KEY_NSHealthShareUsageDescription = "InstanTrack zeigt deine Schritte und deinen Schlaf neben deinem Training an. Die Daten bleiben auf deinem Gerät und werden nie für Werbung genutzt.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
@@ -443,6 +445,8 @@
 				INFOPLIST_KEY_CFBundleDisplayName = "$(APP_DISPLAY_NAME)";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.healthcare-fitness";
 				INFOPLIST_KEY_NSCameraUsageDescription = "Die Kamera wird zum Scannen von Lebensmittel-Barcodes genutzt. Es werden keine Bilder gespeichert.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Für das Sprach-Onboarding: Du erzählst kurz von dir, die App richtet deinen Plan ein. Die Aufnahme bleibt auf deinem Gerät.";
+				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Deine Sprache wird auf dem Gerät in Text umgewandelt, um deinen Trainingsplan einzurichten. Audio wird nie hochgeladen.";
 				INFOPLIST_KEY_NSHealthShareUsageDescription = "InstanTrack zeigt deine Schritte und deinen Schlaf neben deinem Training an. Die Daten bleiben auf deinem Gerät und werden nie für Werbung genutzt.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;

@@ -21,6 +21,9 @@ struct ProfileView: View {
                     NavigationLink { PersonalDataView() } label: {
                         Label("Persönliche Daten", systemImage: "person.text.rectangle")
                     }
+                    NavigationLink { StrengthOriginView() } label: {
+                        Label("Woher kommen deine Werte?", systemImage: "questionmark.circle")
+                    }
                     NavigationLink { StrengthProfileView() } label: {
                         Label {
                             HStack {
@@ -111,16 +114,85 @@ struct GoalEditView: View {
             } header: {
                 Text("Programm")
             }
-            Section("Ernährungsziele") {
-                IntegerField(label: "Kalorien", unit: "kcal", value: session.profile.calorieTarget) { value in
-                    session.updateProfile { $0.calorieTarget = value }
+            Section {
+                HStack {
+                    Text("Jetzt")
+                    Spacer()
+                    Text(session.latestBodyWeight.map(session.weightDisplay.bodyWeight) ?? "–").foregroundStyle(.secondary)
                 }
-                IntegerField(label: "Eiweiß", unit: "g", value: session.profile.proteinTarget) { value in
-                    session.updateProfile { $0.proteinTarget = value }
+                DecimalWeightField(label: "Wunschgewicht", kilograms: session.profile.targetWeightKg,
+                                   unit: session.profile.units) { kg in
+                    session.updateProfile { $0.targetWeightKg = kg }
                 }
+            } header: {
+                Text("Körpergewicht")
+            } footer: {
+                Text("Aus deinem Wunschgewicht berechnet die App Kalorien und Makros – ein Kalorienziel musst du nicht kennen.")
+            }
+            Section {
+                let goal = session.energyGoal()
+                Toggle("Automatisch berechnen", isOn: Binding(
+                    get: { session.profile.calorieTarget == nil },
+                    set: { automatic in
+                        session.updateProfile { profile in
+                            profile.calorieTarget = automatic ? nil : goal.calories
+                            profile.proteinTarget = automatic ? nil : goal.protein
+                        }
+                    }
+                ))
+                .tint(Theme.accent)
+                if session.profile.calorieTarget == nil {
+                    LabeledContent("Heute", value: "\(goal.calories.formatted()) kcal")
+                    LabeledContent("Eiweiß · Kohlenhydrate · Fett", value: "\(goal.protein) · \(goal.carbs) · \(goal.fat) g")
+                } else {
+                    IntegerField(label: "Kalorien", unit: "kcal", value: session.profile.calorieTarget, range: 1000...6000) { value in
+                        session.updateProfile { $0.calorieTarget = value }
+                    }
+                    IntegerField(label: "Eiweiß", unit: "g", value: session.profile.proteinTarget, range: 30...400) { value in
+                        session.updateProfile { $0.proteinTarget = value }
+                    }
+                }
+            } header: {
+                Text("Ernährungsziele")
+            } footer: {
+                Text(session.profile.calorieTarget == nil
+                     ? "Passt sich täglich an deine Schritte und dein Training an."
+                     : "Feste Zahlen ändern sich nicht mit deiner Bewegung.")
             }
         }
         .navigationTitle("Programm anpassen")
+    }
+}
+
+/// Body weight with decimals ("75,5"), kept in kilograms. Typing isn't reformatted mid-way.
+struct DecimalWeightField: View {
+    let label: String
+    let kilograms: Double?
+    let unit: WeightUnit
+    let onChange: (Double?) -> Void
+    @State private var text = ""
+    @State private var didLoad = false
+
+    var body: some View {
+        HStack {
+            Text(label)
+            Spacer()
+            TextField("–", text: $text)
+                .keyboardType(.decimalPad)
+                .multilineTextAlignment(.trailing)
+                .frame(maxWidth: 100)
+                .accessibilityLabel(label)
+                .onChange(of: text) { _, value in
+                    let kg = Double(value.replacingOccurrences(of: ",", with: ".")).map(unit.toKilograms)
+                    if value.isEmpty { onChange(nil) } else if let kg, (30...300).contains(kg) { onChange(kg) }
+                }
+            Text(unit.symbol).foregroundStyle(.secondary)
+        }
+        .onAppear {
+            guard !didLoad else { return }
+            didLoad = true
+            text = kilograms.map { unit.fromKilograms($0).formatted(.number.precision(.fractionLength(0...1)).locale(DateText.locale)) } ?? ""
+        }
     }
 }
 
