@@ -73,6 +73,7 @@ final class SessionServices {
         )
         workout.unit = profile.units
         workout.profileInputs = { [weak self] in self?.strengthInputs ?? StrengthProfileInputs() }
+        workout.weeklyGoal = { [weak self] in max(1, self?.plans.currentPlan()?.days.count ?? 3) }
         workout.refreshStrengthProfile()
 
         store.onLocalChange = { [weak self] in self?.sync.scheduleSync() }
@@ -104,6 +105,12 @@ final class SessionServices {
         profile = profiles.save(updated)
         workout.unit = profile.units
         workout.refreshStrengthProfile()
+    }
+
+    /// Days in a row with logged food (today still open doesn't break it).
+    func foodStreak(now: Date = .now) -> Streak {
+        let since = Calendar.current.date(byAdding: .day, value: -400, to: now) ?? now
+        return StreakCalculator.dailyStreak(days: nutrition.loggedDays(since: since), today: now)
     }
 
     func logBodyWeight(_ kg: Double) {

@@ -215,9 +215,31 @@ struct WeekProgressView: View {
     var body: some View {
         let stats = WeekStats.compute(repository: session.workoutRepository, catalog: workout.catalog)
         let recent = session.workoutRepository.completedWorkouts().filter { $0.startedAt > .now.addingTimeInterval(-7 * 86_400) }
+        let plan = session.plans.currentPlan()
+        let trend = stats.trend(history: workout.history, plannedPerWeek: plan?.days.count)
+        let streak = stats.trainingStreak(weeklyGoal: max(1, plan?.days.count ?? 3))
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
+                    Card {
+                        HStack(spacing: 12) {
+                            Image(systemName: trend.trend.symbol)
+                                .font(.title2.weight(.heavy))
+                                .foregroundStyle(trend.trend == .up ? Theme.positive : (trend.trend == .down ? Theme.negative : .secondary))
+                                .frame(width: 44, height: 44)
+                                .background(Color(.tertiarySystemFill), in: Circle())
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(trend.reason).font(.headline)
+                                Text("Letzte 7 Tage im Vergleich zu den 7 Tagen davor").font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                        .accessibilityElement(children: .combine)
+                        if streak.count > 0 {
+                            Label("\(streak.count) \(streak.count == 1 ? "Woche" : "Wochen") in Folge dein Wochenziel geschafft",
+                                  systemImage: "flame.fill")
+                                .font(.subheadline).foregroundStyle(Theme.accent)
+                        }
+                    }
                     Card {
                         HStack {
                             StatTile(value: "\(recent.count)", label: "Trainings")
@@ -226,7 +248,7 @@ struct WeekProgressView: View {
                         }
                         Chart(stats.days) { day in
                             BarMark(x: .value("Tag", day.date, unit: .day), y: .value("Volumen", day.volume))
-                                .foregroundStyle(Theme.accent.gradient).cornerRadius(4)
+                                .foregroundStyle(Theme.accent).cornerRadius(6)
                         }
                         .chartXAxis { AxisMarks(values: .stride(by: .day)) { _ in AxisValueLabel(format: .dateTime.weekday(.abbreviated)) } }
                         .frame(height: 160)
@@ -240,14 +262,11 @@ struct WeekProgressView: View {
                         if stats.setsByMuscle.isEmpty {
                             Text("Diese Woche noch kein Training.").font(.subheadline).foregroundStyle(.secondary)
                         }
+                        let target = MuscleVolume.weeklyTarget(for: session.profile.experience ?? .underOneYear)
                         ForEach(stats.setsByMuscle.sorted { $0.value > $1.value }, id: \.key) { muscle, sets in
-                            HStack {
-                                Text(muscle.displayName)
-                                Spacer()
-                                Text("\(sets)").monospacedDigit().foregroundStyle(.secondary)
-                            }
+                            MuscleVolumeRow(muscle: muscle, sets: sets, target: target)
                         }
-                        Text("Richtwert für Muskelaufbau: etwa 10–20 harte Sätze pro Muskel und Woche.")
+                        Text("Dein Zielbereich: \(Int(target.lowerBound))–\(Int(target.upperBound)) harte Sätze pro Muskel und Woche. Mithelfende Muskeln zählen halb.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     if let improvement = WorkoutInsights.latestImprovement(repository: session.workoutRepository, catalog: workout.catalog,
@@ -369,5 +388,39 @@ struct ManualHistoryEntryView: View {
         }
         workout.reloadHistory()
         dismiss()
+    }
+}
+
+/// Sets of one muscle against the personal weekly target band.
+struct MuscleVolumeRow: View {
+    let muscle: MuscleGroup
+    let sets: Double
+    let target: ClosedRange<Double>
+
+    var body: some View {
+        let scale = max(target.upperBound + 4, sets)
+        let inRange = target.contains(sets)
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(muscle.displayName).font(.subheadline)
+                Spacer()
+                Text("\(Int(sets.rounded()))").font(.subheadline.weight(.semibold)).monospacedDigit()
+                    .foregroundStyle(inRange ? Theme.positive : .secondary)
+            }
+            GeometryReader { proxy in
+                let width = proxy.size.width
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Theme.track)
+                    Capsule().fill(Theme.positive.opacity(0.22))
+                        .frame(width: width * (target.upperBound - target.lowerBound) / scale)
+                        .offset(x: width * target.lowerBound / scale)
+                    Capsule().fill(inRange ? Theme.positive : Theme.accent)
+                        .frame(width: max(6, width * min(sets, scale) / scale))
+                }
+            }
+            .frame(height: 10)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(muscle.displayName): \(Int(sets.rounded())) Sätze, Ziel \(Int(target.lowerBound)) bis \(Int(target.upperBound))")
     }
 }

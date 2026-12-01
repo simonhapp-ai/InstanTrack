@@ -36,10 +36,9 @@ struct PlanView: View {
                                            isSelected: item.id == plan?.id) { selectedPlanId = item.id }
                             }
                             Button { setup = .new } label: {
-                                Image(systemName: "plus").frame(width: 44, height: 44)
-                                    .background(Color(.tertiarySystemFill), in: Circle())
+                                Image(systemName: "plus").font(.subheadline.weight(.heavy)).frame(width: 41, height: 41)
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.tile(corner: 14))
                             .accessibilityLabel("Weiteren Plan erstellen")
                         }
                     }
@@ -97,10 +96,10 @@ struct WeekPathView: View {
                 VStack(spacing: 6) {
                     ZStack {
                         Circle()
-                            .fill(done ? Theme.positive : (planned != nil ? Theme.accent.opacity(weekday < today ? 0.25 : 0.15) : Color(.tertiarySystemFill)))
+                            .fill(done ? Theme.positive : (planned != nil ? Theme.accentSoft : Theme.track))
                             .frame(width: weekday == today ? 44 : 36, height: weekday == today ? 44 : 36)
                         if weekday == today {
-                            Circle().stroke(Theme.accent, lineWidth: 3).frame(width: 50, height: 50)
+                            Circle().stroke(Theme.accent, lineWidth: 3.5).frame(width: 50, height: 50)
                         }
                         if done {
                             Image(systemName: "checkmark").font(.subheadline.weight(.bold)).foregroundStyle(.white)
@@ -119,11 +118,11 @@ struct WeekPathView: View {
             }
         }
         .background(alignment: .top) {
-            Rectangle().fill(Color(.separator)).frame(height: 2).padding(.horizontal, 24).offset(y: 25)
+            Rectangle().fill(Theme.border).frame(height: 3).padding(.horizontal, 24).offset(y: 25)
         }
         .padding(.vertical, 8)
         .padding(.horizontal, 4)
-        .background(Theme.cardBackground, in: RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
+        .cardSurface()
     }
 }
 
@@ -141,14 +140,12 @@ struct LosButton: View {
             Button {
                 if workout.isActive { model.isWorkoutPresented = true } else if let day { model.start(day.workout) }
             } label: {
-                Text(workout.isActive ? "WEITER" : "LOS")
-                    .font(.title2.weight(.black))
-                    .foregroundStyle(.white)
-                    .frame(width: 104, height: 104)
-                    .background(Theme.accent.gradient, in: Circle())
-                    .shadow(color: Theme.accent.opacity(0.35), radius: 12, y: 6)
+                VStack(spacing: 0) {
+                    Image(systemName: workout.isActive ? "play.fill" : "bolt.fill").font(.headline)
+                    Text(workout.isActive ? "WEITER" : "LOS").font(.title2.weight(.black))
+                }
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.chunkyCircle(diameter: 104))
             .sensoryFeedback(.impact(weight: .medium), trigger: workout.isActive)
             .accessibilityLabel(workout.isActive ? "Training fortsetzen" : "Training starten")
             VStack(alignment: .leading, spacing: 4) {
@@ -202,7 +199,7 @@ struct PlanDayCard: View {
             }
         }
         .padding(14)
-        .background(Theme.cardBackground, in: RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
+        .cardSurface()
     }
 }
 
@@ -220,7 +217,7 @@ struct PlanSetupFlow: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                ProgressView(value: Double(step + 1), total: Double(steps)).tint(Theme.accent).padding(.horizontal)
+                ChunkyProgressBar(value: Double(step + 1) / Double(steps), height: 14).padding(.horizontal)
                 ScrollView {
                     Group {
                         switch step {

@@ -6,7 +6,7 @@ import InstanTrackKit
 final class WorkoutServiceTests: XCTestCase {
     func testAddingExerciseShowsLastPerformanceAndProgressionDraft() throws {
         let env = try TestEnvironment()
-        env.seedWorkout(.push, daysAgo: 6, [(Lib.bench, [(80, 10), (80, 9), (75, 10)])])
+        env.seedWorkout(.push, daysAgo: 6, [(Lib.bench, [(80, 10), (80, 10), (75, 10)])])
         let service = env.makeService()
 
         service.startWorkout(focus: .push)
@@ -14,8 +14,10 @@ final class WorkoutServiceTests: XCTestCase {
 
         let last = try XCTUnwrap(service.lastPerformance(for: Lib.bench.id))
         XCTAssertEqual(last.sets.map(\.weight), [80, 80, 75])
-        XCTAssertEqual(last.sets.map(\.reps), [10, 9, 10])
-        XCTAssertEqual(service.draft(for: entry.id), SetDraft(weight: 82.5, reps: 10, origin: .progression))
+        XCTAssertEqual(last.sets.map(\.reps), [10, 10, 10])
+        // Double progression: every working set hit 10 → +2.5 kg, back to the bottom of 6–10.
+        XCTAssertEqual(service.draft(for: entry.id), SetDraft(weight: 82.5, reps: 6, origin: .progression))
+        XCTAssertEqual(service.progression(for: Lib.bench)?.reason, .increaseWeight)
         XCTAssertEqual(entry.plannedSets, 3)
     }
 
@@ -53,7 +55,7 @@ final class WorkoutServiceTests: XCTestCase {
 
     func testStartingFromPlanAddsAllExercisesWithPlannedSets() throws {
         let env = try TestEnvironment()
-        env.seedWorkout(.push, daysAgo: 6, [(Lib.bench, [(80, 10), (80, 9), (75, 10)])])
+        env.seedWorkout(.push, daysAgo: 6, [(Lib.bench, [(80, 10), (80, 10), (75, 10)])])
         let service = env.makeService()
         let plan = PlanGenerator.generate(PlanRequest(location: .gym, equipment: TrainingLocation.gym.defaultEquipment,
                                                       weekdays: [1, 3, 5], sessionMinutes: 45, experience: .oneToThreeYears,

@@ -9,6 +9,8 @@ struct UnderstandView: View {
     @State private var selected: MuscleGroup?
     @State private var question = ""
     @State private var askedQuestion: AskedQuestion?
+    @State private var spin = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     struct AskedQuestion: Identifiable {
         let id = UUID()
@@ -18,8 +20,8 @@ struct UnderstandView: View {
     var body: some View {
         let _ = session.store.revision
         let stats = WeekStats.compute(repository: session.workoutRepository, catalog: workout.catalog)
-        let maxSets = Double(max(10, stats.setsByMuscle.values.max() ?? 0))
-        let heat = stats.setsByMuscle.mapValues { Double($0) / maxSets }
+        let maxSets = max(10, stats.setsByMuscle.values.max() ?? 0)
+        let heat = stats.setsByMuscle.mapValues { $0 / maxSets }
 
         NavigationStack {
             ScrollView {
@@ -30,19 +32,34 @@ struct UnderstandView: View {
                     .pickerStyle(.segmented)
 
                     VStack(spacing: 0) {
-                        BodyMapView(preset: preset, selected: selected, heat: heat) { group in
-                            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { selected = group }
+                        ZStack(alignment: .topTrailing) {
+                            BodyMapView(preset: preset, selected: selected, heat: heat, reduceMotion: reduceMotion,
+                                        spinTrigger: spin) { group in
+                                withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { selected = group }
+                            }
+                            .frame(height: 380)
+                            if !reduceMotion {
+                                Button { spin += 1 } label: {
+                                    Image(systemName: "rotate.3d").font(.subheadline.weight(.heavy)).foregroundStyle(Theme.accent)
+                                        .frame(width: 41, height: 41)
+                                }
+                                .buttonStyle(.tile(corner: 14))
+                                .padding(10)
+                                .accessibilityLabel("Körper einmal drehen")
+                            }
                         }
-                        .frame(height: 360)
-                        HStack(spacing: 6) {
-                            Circle().fill(Theme.accent.opacity(0.7)).frame(width: 8, height: 8)
-                            Text("Farbe = Sätze diese Woche").font(.caption2).foregroundStyle(.secondary)
-                            Spacer()
-                            Label("Wischen zum Drehen", systemImage: "hand.draw").font(.caption2).foregroundStyle(.tertiary)
+                        // Compact strip under the model – never covers it.
+                        if let selected {
+                            SelectedMuscleStrip(muscle: selected, stats: stats) {
+                                withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { self.selected = nil }
+                            }
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                        } else {
+                            HeatLegend().padding(.horizontal, 12).padding(.bottom, 10)
                         }
-                        .padding(.horizontal, 12).padding(.bottom, 10)
                     }
-                    .background(Theme.cardBackground, in: RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
+                    .cardSurface()
                     .sensoryFeedback(.selection, trigger: selected)
 
                     // Accessible alternative to tapping the 3D model.
@@ -68,7 +85,7 @@ struct UnderstandView: View {
                     }
 
                     HStack {
-                        Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                        Image(systemName: "magnifyingglass").foregroundStyle(.secondary).fontWeight(.bold)
                         TextField("Frag etwas, z. B. Wie wachsen Muskeln?", text: $question)
                             .submitLabel(.search)
                             .onSubmit(ask)
@@ -77,7 +94,7 @@ struct UnderstandView: View {
                         }
                     }
                     .padding(12)
-                    .background(Theme.cardBackground, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .cardSurface(corner: 14)
 
                     Text("Beiträge").font(.title3.weight(.semibold))
                     ScrollView(.horizontal, showsIndicators: false) {
@@ -143,7 +160,7 @@ struct MuscleFocusCard: View {
                 Image(systemName: muscle.symbolName).font(.title).foregroundStyle(Theme.accent)
             }
             HStack {
-                StatTile(value: "\(stats.setsByMuscle[muscle] ?? 0)", label: "Sätze (7 Tage)")
+                StatTile(value: "\(stats.sets(for: muscle))", label: "Sätze (7 Tage)")
                 StatTile(value: stats.lastTrained[muscle].map { DateText.relativeDay($0) } ?? "–", label: "Zuletzt")
                 StatTile(value: StrengthLevel(index: index).displayName, label: "Niveau \(region.displayName)")
             }
@@ -177,21 +194,66 @@ struct MuscleFocusCard: View {
     }
 }
 
+/// Compact strip for the selected muscle under the 3D model.
+struct SelectedMuscleStrip: View {
+    let muscle: MuscleGroup
+    let stats: WeekStats
+    let onClose: () -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: muscle.symbolName).font(.title3.weight(.bold)).foregroundStyle(.white)
+                .frame(width: 40, height: 40).chunky(.primary, corner: 12, lip: 3)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(muscle.displayName).font(.headline)
+                Text("\(stats.sets(for: muscle)) Sätze in 7 Tagen · zuletzt \(stats.lastTrained[muscle].map { DateText.relativeDay($0) } ?? "–")")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            Button(action: onClose) {
+                Image(systemName: "xmark").font(.caption.weight(.bold)).frame(width: 44, height: 44)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Auswahl aufheben")
+        }
+        .padding(.horizontal, 12).padding(.vertical, 6)
+        .background(Theme.accentSoft)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Grey → orange → red: sets this week.
+struct HeatLegend: View {
+    var body: some View {
+        HStack(spacing: 8) {
+            Text("0").font(.caption2).foregroundStyle(.secondary)
+            Capsule()
+                .fill(LinearGradient(colors: [Color(red: 0.66, green: 0.68, blue: 0.74), Theme.accent, Color(red: 0.9, green: 0.22, blue: 0.1)],
+                                     startPoint: .leading, endPoint: .trailing))
+                .frame(width: 90, height: 6)
+            Text("viele Sätze diese Woche").font(.caption2).foregroundStyle(.secondary)
+            Spacer()
+            Label("Wischen zum Drehen", systemImage: "hand.draw").font(.caption2).foregroundStyle(.tertiary)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
 struct ArticleCard: View {
     let article: Article
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Image(systemName: article.muscleGroups.first?.symbolName ?? "book.fill")
-                .font(.title2).foregroundStyle(Theme.accent)
-            Text(article.title).font(.headline).lineLimit(3).multilineTextAlignment(.leading)
-            Text(article.summary).font(.caption).foregroundStyle(.secondary).lineLimit(3).multilineTextAlignment(.leading)
+            ArticleHeaderArt(category: article.category, height: 84)
+            Text(article.title).font(.headline).lineLimit(2).multilineTextAlignment(.leading)
+            Text(article.takeaway ?? article.summary).font(.caption).foregroundStyle(.secondary).lineLimit(3)
+                .multilineTextAlignment(.leading)
             Spacer(minLength: 0)
             Text("\(article.readingMinutes) min Lesezeit").font(.caption2).foregroundStyle(.tertiary)
         }
-        .padding(14)
-        .frame(width: 220, height: 200, alignment: .topLeading)
-        .background(Theme.cardBackground, in: RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
+        .padding(10)
+        .frame(width: 230, height: 250, alignment: .topLeading)
+        .cardSurface()
         .accessibilityElement(children: .combine)
     }
 }
@@ -202,11 +264,10 @@ struct ArticleView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
+                ArticleHeaderArt(category: article.category, height: 170)
                 Text(article.title).font(.largeTitle.bold()).tracking(-0.5)
-                Text(article.summary).font(.title3).foregroundStyle(.secondary)
                 Text("\(article.readingMinutes) min Lesezeit").font(.caption).foregroundStyle(.tertiary)
-                Divider()
-                MarkdownBody(text: article.body)
+                MarkdownBody(blocks: article.blocks)
             }
             .padding()
         }
@@ -215,28 +276,44 @@ struct ArticleView: View {
     }
 }
 
-/// Minimal Markdown: ### headings, - bullets, 1. lists, **bold** inline.
+/// Renders the article blocks: takeaway box, headings, lists, **bold** inline and diagrams.
 struct MarkdownBody: View {
-    let text: String
+    let blocks: [ArticleBlock]
+
+    init(blocks: [ArticleBlock]) { self.blocks = blocks }
+    init(text: String) { self.blocks = ArticleBlock.parse(text) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            ForEach(Array(text.components(separatedBy: "\n").enumerated()), id: \.offset) { _, line in
-                let trimmed = line.trimmingCharacters(in: .whitespaces)
-                if trimmed.hasPrefix("### ") {
-                    Text(inline(String(trimmed.dropFirst(4)))).font(.title3.weight(.semibold)).padding(.top, 6)
-                } else if trimmed.hasPrefix("- ") {
+            ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
+                switch block {
+                case .takeaway(let text):
+                    HStack(alignment: .top, spacing: 10) {
+                        Image(systemName: "lightbulb.fill").foregroundStyle(Theme.accent)
+                        Text(inline(text)).font(.headline)
+                    }
+                    .padding(14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Theme.accentSoft, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Theme.accent, lineWidth: 2))
+                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel("Kurz gesagt: \(text)")
+                case .heading(let text):
+                    Text(inline(text)).font(.title3.weight(.semibold)).padding(.top, 6)
+                case .paragraph(let text):
+                    Text(inline(text))
+                case .bullet(let text):
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text("•").foregroundStyle(Theme.accent)
-                        Text(inline(String(trimmed.dropFirst(2))))
+                        Text(inline(text))
                     }
-                } else if let match = trimmed.firstMatch(of: /^(\d+)\.\s+(.*)$/) {
+                case .numbered(let number, let text):
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text("\(match.1).").foregroundStyle(Theme.accent).monospacedDigit()
-                        Text(inline(String(match.2)))
+                        Text("\(number).").foregroundStyle(Theme.accent).monospacedDigit()
+                        Text(inline(text))
                     }
-                } else if !trimmed.isEmpty {
-                    Text(inline(trimmed))
+                case .visual(let visual):
+                    ArticleVisualView(visual: visual).padding(.vertical, 4)
                 }
             }
         }

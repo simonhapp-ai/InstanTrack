@@ -65,7 +65,10 @@ public struct ExerciseCatalog: Sendable {
 
     public func exercise(id: UUID) -> ExerciseDefinition? { index[id] }
 
+    /// Exercises offered for new choices (retired variants only resolve old history).
+    public var selectable: [ExerciseDefinition] { all.filter(\.isSelectable) }
+
     public func search(_ query: String) -> [ExerciseDefinition] {
-        all.filter { $0.matches(query) }.sorted { $0.name < $1.name }
+        selectable.filter { $0.matches(query) }.sorted { $0.title < $1.title }
     }
 }

@@ -18,15 +18,16 @@ profile button top right, food tracking and 7-day progress top left.
 | Area | What works |
 |---|---|
 | **Strength & endurance profile** (core) | From a few benchmark lifts (or just the experience level) and your logged sets the app estimates your strength per movement family (bench, squat, hinge, rows, …) and applies it to **every** exercise – including ones you never did (e.g. bench 80×8 → incline dumbbell press ≈ 24 kg/hand × 10). Endurance from 5 km time / push-ups / pull-ups / plank (VO2max estimate, easy pace, rep targets). Sources are always shown (history / your input / estimated) |
-| Onboarding | Long first run: about you, goal + program length, experience, strength benchmarks with live profile, endurance, limitations, **first training plan** (location + equipment, days, duration, favourite exercises, sub-goals), summary, Apple Health (steps + sleep), bio age, account / local / demo |
-| Plan | Deterministic plan generator (split by days, equipment filter for gym/home, injuries, preferences, sub-goals). "Mein Trainingsplan": locations, week path Mo–So, big LOS button, days with target weights; plan workouts start with all exercises pre-filled |
-| Workout core | Last performance + best recent + progression on the exercise screen, one-tap logging, quick actions, quick text entry, rest timer, pause/resume, switching with honest estimates (own history → conversion → strength profile), summary |
-| Verstehen | Interactive 3D body (SceneKit primitives, placeholder for a real model): rotate, tap muscles, tinted by sets this week; focus card with key exercises + personal estimates; search with matching articles and a short Gemini answer; 10 starter articles |
+| Onboarding | **Under a minute to the first plan:** goal, experience, location + equipment, days + duration → plan with start weights, then Apple Health (steps + sleep, optional) and "Ohne Konto starten" (account / demo optional). Body data, benchmarks, endurance, limitations, preferences and bio age come later as optional cards on Home and in the profile (the replay from the profile shows every step) |
+| Plan | Deterministic, evidence-based generator: 1–3 days full body, 4 upper/lower, 5 upper/lower + PPL, 6 PPL×2; weekly effective sets per muscle inside the experience target (6–10 … 12–16, secondary muscles count ½), junk volume trimmed, compounds before isolation; equipment filter, injuries, preferences, sub-goals. Big LOS button starts today's workout with everything pre-filled |
+| Workout core | Last performance + "Heute empfohlen" (double progression with the planned rep range) without navigation, **one tap = the prepared set** (button shows the values), inline steppers, quick text entry, rest timer with target (non-blocking, haptic when ready), inline **PR badge** + haptic, "Gerät besetzt?" alternatives with converted start weight inline (1 tap), one-tap finish → rewarding summary (PRs, week ring, streak, volume comparison, milestones) |
+| Motivation | Tasteful, non-blocking: food streak 🔥 and 7-day trend arrow (up/steady/down) top left on Home, calorie/protein/training rings, a small coach with context-based tips on Home and Nutrition (never in the set logger), weekly training streak |
+| Verstehen | Procedural 3D athlete (smooth lofted SceneKit meshes, oval muscle bellies named after `MuscleGroup`, studio + rim light): 360° spin, tap to focus and zoom, heat map grey → orange → red by effective sets this week, compact strip under the model; focus card with key exercises; search with articles and a short Gemini answer; 12 articles with category illustrations and interactive mini diagrams (`::: visual …` blocks) |
 | Fortschritt | Multi-exercise charts (top weight / est. 1RM / volume), **manual history entry** for past training, body weight with 7-day average, workout history; 7-day sheet |
 | Profile | Current program (goal, until date), personal data, strength & endurance, bio-age calculator, settings, privacy, sign out, delete account |
 | Data | SwiftData local cache + outbox, Supabase Postgres with RLS, last-write-wins sync, offline-first; local profile without account |
 | System | Live Activity + Dynamic Island with quick actions (App Intents), home-screen widget, HealthKit **steps + sleep only** (read), daily reminder |
-| Nutrition | Daily totals, recent foods, barcode scanner → Open Food Facts, search, quick add, manual entry, AI text input with deterministic fallback |
+| Nutrition | Top level: type what you ate ("250 g Magerquark und 1 Banane"), scan, search, **re-log a recent food with one tap**; calorie ring + macro bars, streak feedback; quick add, manual entry, AI text input with deterministic fallback |
 | AI | `gemini-parser` Edge Function: food parsing, exercise alternatives, short explanations – structured output, validated on server *and* client |
 
 ## Architecture
@@ -109,6 +110,7 @@ Migrations:
 | `…05_service_role_grants.sql` | table grants for `service_role` (newer projects don't grant them by default) |
 | `…06_fitness_profile_and_plans.sql` | onboarding fields on `profiles`, `training_plans` (+ RLS) |
 | `…07_content_update.sql` | **generated**: German exercise names, equipment needs, 10 home exercises, `articles` |
+| `…08_content_update.sql` | **generated**: cleaned-up library (`is_retired`, muscle mapping, rep targets), conservative conversion rules (German), 12 rewritten articles |
 
 Tables: `profiles`, `exercises`, `custom_exercises`, `workout_sessions`, `workout_exercises`,
 `set_logs`, `food_products`, `food_entries`, `body_weight_entries`, `conversion_rules`,

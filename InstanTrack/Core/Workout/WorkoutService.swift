@@ -14,6 +14,21 @@ struct SetDraft: Equatable, Sendable {
     var origin: Origin
 }
 
+/// Rewards shown after a workout. Derived, deterministic, never blocking.
+struct WorkoutCelebration: Equatable, Sendable {
+    struct Record: Equatable, Sendable {
+        var exerciseName: String
+        var record: PersonalRecord
+    }
+
+    var records: [Record]
+    var milestone: Int?
+    var weeklyStreak: Streak
+    var sessionsThisWeek: Int
+    var weeklyGoal: Int
+    var volumeComparison: String?
+}
+
 /// Single source of truth for the active workout.
 ///
 /// SwiftUI, the Live Activity, the widget and App Intents all go through this
@@ -49,6 +64,12 @@ final class WorkoutService {
         performances: [], benchmarks: [], endurance: nil, bodyWeight: nil, sex: nil, experience: nil
     )
     private(set) var lastSummary: WorkoutSummary?
+    /// Rewards for the finished workout (PRs, milestone, streak) – shown in the summary.
+    private(set) var lastCelebration: WorkoutCelebration?
+    /// Personal records set in the running workout, per entry (newest last).
+    private(set) var records: [UUID: [PersonalRecord]] = [:]
+    /// The set that just set a record – drives the short inline PR animation.
+    private(set) var latestRecordSetId: UUID?
     /// Planned workout the current session was started from, if any.
     private(set) var plannedWorkout: PlannedWorkout?
     private var conversionPreferences: [ConversionPreference] = []
@@ -103,7 +124,20 @@ final class WorkoutService {
 
     func progression(for exercise: ExerciseDefinition) -> ProgressionSuggestion? {
         guard let last = lastPerformance(for: exercise.id) else { return nil }
-        return ProgressionEngine.suggestNextWeight(lastSets: last.sets, exercise: exercise)
+        return ProgressionEngine.suggestNextWeight(lastSets: last.sets, exercise: exercise,
+                                                   repRange: plannedRepRange(for: exercise.id))
+    }
+
+    /// The rep range of the running plan day for an exercise (nil outside a plan).
+    func plannedRepRange(for exerciseId: UUID) -> ClosedRange<Int>? {
+        guard let planned = plannedWorkout?.exercises.first(where: { $0.exerciseId == exerciseId }),
+              planned.repMin > 0, planned.repMax >= planned.repMin else { return nil }
+        return planned.repMin...planned.repMax
+    }
+
+    /// Recommended rest after a set: heavy compounds longer, isolation and core shorter.
+    func restSeconds(for exercise: ExerciseDefinition) -> Int {
+        RestTimer.recommendedSeconds(for: exercise)
     }
 
     func draft(for entryId: UUID) -> SetDraft? { drafts[entryId] }
@@ -238,6 +272,11 @@ final class WorkoutService {
     func finishWorkout() -> WorkoutSummary? {
         guard var session, session.isActive, totalCompletedSets > 0 else { return nil }
         let now = clock()
+        let finishedRecords = entries.flatMap { entry -> [(String, PersonalRecord)] in
+            guard let exercise = exercise(for: entry), let best = records[entry.id]?.last else { return [] }
+            return [(exercise.title, best)]
+        }
+        let previousWorkoutCount = repository.completedWorkouts().count
         if let pausedAt = session.pausedAt {
             session.pausedSeconds += Int(now.timeIntervalSince(pausedAt))
             session.pausedAt = nil
@@ -262,6 +301,15 @@ final class WorkoutService {
                                                   unit: unit, now: now)
         analytics.track(.workoutCompleted, ["focus": session.focus.rawValue, "count": "\(summary.setCount)"])
         liveActivity.end(finalState: activityState())
+        let workoutDates = repository.completedWorkouts().map(\.startedAt)
+        lastCelebration = WorkoutCelebration(
+            records: finishedRecords.map { WorkoutCelebration.Record(exerciseName: $0.0, record: $0.1) },
+            milestone: Milestones.workoutMilestone(previous: previousWorkoutCount, current: workoutDates.count),
+            weeklyStreak: StreakCalculator.weeklyStreak(sessionDates: workoutDates, weeklyGoal: weeklyGoal(), now: now),
+            sessionsThisWeek: workoutDates.filter { $0 >= StreakCalculator.weekStart(of: now) }.count,
+            weeklyGoal: weeklyGoal(),
+            volumeComparison: VolumeComparison.text(forKilograms: summary.volume)
+        )
         clearState()
         lastSummary = summary
         widgetPublisher.publish(.inactive)
@@ -280,7 +328,13 @@ final class WorkoutService {
         widgetPublisher.publish(.inactive)
     }
 
-    func dismissSummary() { lastSummary = nil }
+    func dismissSummary() {
+        lastSummary = nil
+        lastCelebration = nil
+    }
+
+    /// Planned sessions per week (from the plan the app knows about, at least 1).
+    @ObservationIgnored var weeklyGoal: () -> Int = { 3 }
 
     // MARK: Exercises
 
@@ -500,11 +554,19 @@ final class WorkoutService {
             completed: true,
             performedAt: now
         ))
+        let earlier = history.filter { $0.exerciseId == exercise.id && $0.workoutId != session?.id }.flatMap(\.sets)
+            + done.map(\.asLoggedSet)
+        if let record = PersonalRecordDetector.record(for: log.asLoggedSet, exercise: exercise, previous: earlier) {
+            records[entry.id, default: []].append(record)
+            latestRecordSetId = log.id
+            analytics.track(.personalRecord, ["exercise": exercise.name, "kind": record.kind.rawValue])
+        }
         setsByEntry[entry.id, default: []].append(log)
 
         if done.isEmpty { learnFromConversion(entry: entry, target: exercise, chosenWeight: draft.weight) }
 
-        var next = ProgressionEngine.nextSetDraft(after: log.asLoggedSet, exercise: exercise)
+        var next = ProgressionEngine.nextSetDraft(after: log.asLoggedSet, exercise: exercise,
+                                                  repRange: plannedRepRange(for: exercise.id))
         next.rir = nil
         drafts[entry.id] = SetDraft(weight: next.weight, reps: next.reps, origin: .repeatPrevious)
         if done.count + 1 > entry.plannedSets {
@@ -522,6 +584,10 @@ final class WorkoutService {
         guard let entryId = setsByEntry.first(where: { $0.value.contains { $0.id == setId } })?.key,
               let set = setsByEntry[entryId]?.first(where: { $0.id == setId }) else { return }
         repository.delete(set)
+        if latestRecordSetId == setId {
+            latestRecordSetId = nil
+            records[entryId]?.removeLast()
+        }
         var remaining = completedSets(for: entryId).filter { $0.id != setId }
         for index in remaining.indices where remaining[index].setNumber != index + 1 {
             remaining[index].setNumber = index + 1
@@ -608,12 +674,13 @@ final class WorkoutService {
         -> (draft: SetDraft, suggestion: StartingSuggestion?) {
         guard let exercise = exercise(for: entry) else { return (SetDraft(weight: 0, reps: 10, origin: .empty), nil) }
         let done = completedSets(for: entry.id)
+        let range = planned.map { $0.repMin...max($0.repMin, $0.repMax) } ?? plannedRepRange(for: exercise.id)
         if let previous = done.last {
-            let next = ProgressionEngine.nextSetDraft(after: previous.asLoggedSet, exercise: exercise)
+            let next = ProgressionEngine.nextSetDraft(after: previous.asLoggedSet, exercise: exercise, repRange: range)
             return (SetDraft(weight: next.weight, reps: next.reps, origin: .repeatPrevious), nil)
         }
         if let last = lastPerformance(for: exercise.id) {
-            if let suggestion = ProgressionEngine.suggestNextWeight(lastSets: last.sets, exercise: exercise) {
+            if let suggestion = ProgressionEngine.suggestNextWeight(lastSets: last.sets, exercise: exercise, repRange: range) {
                 return (SetDraft(weight: suggestion.weight, reps: suggestion.reps, origin: .progression), nil)
             }
             if let top = last.topSet {
@@ -679,6 +746,8 @@ final class WorkoutService {
         session = nil
         plannedWorkout = nil
         entries = []
+        records = [:]
+        latestRecordSetId = nil
         setsByEntry = [:]
         currentEntryId = nil
         drafts = [:]

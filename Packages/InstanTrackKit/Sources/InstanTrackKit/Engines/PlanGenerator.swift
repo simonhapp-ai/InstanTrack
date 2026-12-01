@@ -33,8 +33,16 @@ public struct PlanRequest: Hashable, Sendable {
 }
 
 /// Deterministic plan generator – no AI. Picks a split from the number of days,
-/// fills each day with slots (movement families) and chooses exercises that fit the
-/// equipment, limitations, preferences and history.
+/// fills each day with slots (movement families), chooses exercises that fit the
+/// equipment, limitations, preferences and history, then balances the week:
+///
+/// - Split: 1–3 days full body · 4 days upper/lower · 5 days upper/lower + push/pull/legs ·
+///   6 days push/pull/legs twice.
+/// - Volume: effective weekly sets per muscle (`MuscleVolume`) inside the experience
+///   target (≈ 6–10 for beginners up to 12–16 for advanced lifters). Sets above the cap are
+///   removed from isolation work first (no junk volume); major muscles below the floor get
+///   an extra set where the session has time.
+/// - Order: heavy compounds first, then other compounds, isolation, core last.
 public enum PlanGenerator {
     /// A slot accepts exercises from these conversion groups / movement patterns.
     struct Slot {
@@ -96,17 +104,17 @@ public enum PlanGenerator {
         switch kind {
         case .fullBody(let variant):
             switch variant % 3 {
-            case 0: return [squat, horizontalPress, row, hinge, lateralRaise, core, biceps]
-            case 1: return [hinge, verticalPress, verticalPull, lunge, triceps, core, calves]
-            default: return [squat, inclinePress, row, glutes, rearDelt, core, biceps]
+            case 0: return [squat, horizontalPress, row, hinge, lateralRaise, biceps, core]
+            case 1: return [hinge, verticalPress, verticalPull, lunge, chestFly, triceps, core]
+            default: return [squat, inclinePress, row, glutes, legCurl, rearDelt, core]
             }
         case .push: return [horizontalPress, verticalPress, inclinePress, lateralRaise, triceps, chestFly, core]
-        case .pull: return [verticalPull, row, rearDelt, biceps, biceps, hinge, core]
+        case .pull: return [verticalPull, row, row, rearDelt, biceps, core]
         case .legs: return [squat, hinge, lunge, legCurl, calves, glutes, core]
         case .upper(let variant):
             return variant % 2 == 0
-                ? [horizontalPress, row, verticalPress, verticalPull, biceps, triceps, lateralRaise]
-                : [verticalPull, inclinePress, row, verticalPress, triceps, biceps, rearDelt]
+                ? [horizontalPress, row, verticalPull, verticalPress, chestFly, biceps, triceps]
+                : [inclinePress, verticalPull, row, lateralRaise, triceps, biceps, rearDelt]
         case .lower(let variant):
             return variant % 2 == 0
                 ? [squat, hinge, lunge, legCurl, calves, core, legExtension]
@@ -118,14 +126,16 @@ public enum PlanGenerator {
         switch days {
         case ...1: return [.fullBody(0)]
         case 2: return [.fullBody(0), .fullBody(1)]
-        case 3: return experience == .new || experience == .underOneYear
-            ? [.fullBody(0), .fullBody(1), .fullBody(2)]
-            : [.push, .pull, .legs]
+        // Full body 3× trains every muscle 3× a week – the best fit at every level.
+        case 3: return [.fullBody(0), .fullBody(1), .fullBody(2)]
         case 4: return [.upper(0), .lower(0), .upper(1), .lower(1)]
-        case 5: return [.push, .pull, .legs, .upper(0), .lower(0)]
+        case 5: return [.upper(0), .lower(0), .push, .pull, .legs]
         default: return [.push, .pull, .legs, .push, .pull, .legs]
         }
     }
+
+    /// Hard sets that fit into a session (≈ 3,5 min per set incl. rest and changing over).
+    static func setBudget(minutes: Int) -> Int { max(10, minutes / 3) }
 
     static func exerciseCount(minutes: Int) -> Int {
         switch minutes {
@@ -148,26 +158,35 @@ public enum PlanGenerator {
         let weekdays = request.weekdays.isEmpty ? [1, 3, 5] : Array(request.weekdays.prefix(6))
         let kinds = split(days: weekdays.count, experience: request.experience)
         let available = library.filter { exercise in
-            exercise.isAvailable(with: request.equipment) && !request.injuries.contains { $0.excludes(exercise) }
+            exercise.isSelectable && exercise.isAvailable(with: request.equipment)
+                && !request.injuries.contains { $0.excludes(exercise) }
         }
         let count = exerciseCount(minutes: request.sessionMinutes)
         var usedInPlan: [UUID: Int] = [:]
 
-        let days = zip(weekdays, kinds).map { weekday, kind -> PlanDay in
+        var week: [[Item]] = kinds.prefix(weekdays.count).map { kind in
             var slots = slots(for: kind)
             slots = adjust(slots, for: request.subGoals, kind: kind)
-            var chosen: [PlannedExercise] = []
+            var chosen: [Item] = []
             var usedToday = Set<UUID>()
             for slot in slots where chosen.count < count {
                 guard let exercise = pick(slot, from: available, request: request, usage: usage,
                                           usedToday: usedToday, usedInPlan: usedInPlan) else { continue }
                 usedToday.insert(exercise.id)
                 usedInPlan[exercise.id, default: 0] += 1
-                let reps = repRange(for: exercise, slot: slot, request: request)
-                chosen.append(PlannedExercise(exerciseId: exercise.id, sets: sets(for: slot, request: request),
-                                              repMin: reps.lowerBound, repMax: reps.upperBound))
+                let firstOfSlot = !chosen.contains { $0.slot.label == slot.label }
+                chosen.append(Item(exercise: exercise, slot: slot, sets: sets(for: slot, request: request),
+                                   reps: repRange(for: exercise, slot: slot, request: request), isFirstOfSlot: firstOfSlot))
             }
-            return PlanDay(weekday: weekday, workout: PlannedWorkout(title: kind.title, focus: kind.focus, exercises: chosen))
+            return chosen
+        }
+        balance(&week, request: request)
+
+        let days = zip(weekdays, zip(kinds, week)).map { weekday, pair -> PlanDay in
+            let exercises = ordered(pair.1).map {
+                PlannedExercise(exerciseId: $0.exercise.id, sets: $0.sets, repMin: $0.reps.lowerBound, repMax: $0.reps.upperBound)
+            }
+            return PlanDay(weekday: weekday, workout: PlannedWorkout(title: pair.0.title, focus: pair.0.focus, exercises: exercises))
         }
 
         return TrainingPlan(
@@ -182,6 +201,95 @@ public enum PlanGenerator {
             startsOn: now,
             createdAt: now
         )
+    }
+
+    struct Item {
+        var exercise: ExerciseDefinition
+        var slot: Slot
+        var sets: Int
+        var reps: ClosedRange<Int>
+        /// The second row on a pull day is extra volume, not a main lift.
+        var isFirstOfSlot = true
+
+        var isMainCompound: Bool { slot.isMain && exercise.isCompound && isFirstOfSlot }
+        /// 0 heavy compound · 1 other compound · 2 isolation · 3 core.
+        var orderRank: Int {
+            if exercise.muscleGroup == .core { return 3 }
+            if isMainCompound { return 0 }
+            return exercise.isCompound ? 1 : 2
+        }
+    }
+
+    static let minimumSets = 2
+    static let maximumSets = 4
+
+    /// Heavy compounds first (fresh, best technique), isolation after, core last.
+    static func ordered(_ items: [Item]) -> [Item] {
+        items.enumerated().sorted { lhs, rhs in
+            lhs.element.orderRank != rhs.element.orderRank
+                ? lhs.element.orderRank < rhs.element.orderRank : lhs.offset < rhs.offset
+        }.map(\.element)
+    }
+
+    static func weeklyVolume(_ week: [[Item]]) -> [MuscleGroup: Double] {
+        MuscleVolume.total(week.flatMap { $0.map { (exercise: $0.exercise, sets: $0.sets) } })
+    }
+
+    /// Brings every muscle into the experience target: trims junk volume above the cap
+    /// (isolation first, then the latest exercise of the week) and tops up major muscles below
+    /// the floor where the session still has time.
+    static func balance(_ week: inout [[Item]], request: PlanRequest) {
+        let target = MuscleVolume.weeklyTarget(for: request.experience)
+        let budget = setBudget(minutes: request.sessionMinutes)
+
+        // 1. Cap: never more than the upper end (+ one set of slack for the secondary halves).
+        func reduce(_ muscle: MuscleGroup) -> Bool {
+            var best: (day: Int, index: Int, score: Int)?
+            for (day, items) in week.enumerated() {
+                for (index, item) in items.enumerated() where item.sets > minimumSets {
+                    guard (MuscleVolume.sets(for: item.exercise, count: 1)[muscle] ?? 0) > 0 else { continue }
+                    let primary = item.exercise.muscleGroup == muscle
+                    let score = (primary ? 100 : 0) + (item.isMainCompound ? 0 : 50) + item.sets * 5 + day
+                    if best == nil || score > best!.score { best = (day, index, score) }
+                }
+            }
+            if let best {
+                week[best.day][best.index].sets -= 1
+                return true
+            }
+            // Everything is at the minimum: drop the latest non-main exercise for that muscle.
+            for day in week.indices.reversed() where week[day].count > 3 {
+                if let index = week[day].lastIndex(where: { $0.exercise.muscleGroup == muscle && !$0.isMainCompound }) {
+                    week[day].remove(at: index)
+                    return true
+                }
+            }
+            return false
+        }
+        for _ in 0..<300 {
+            let over = weeklyVolume(week).filter { $0.value > target.upperBound + 1 }.sorted { $0.value > $1.value }
+            guard !over.isEmpty, over.contains(where: { reduce($0.key) }) else { break }
+        }
+
+        // 2. Floor: major muscles below the target get one more set per pass on their own exercises.
+        for _ in 0..<60 {
+            let volume = weeklyVolume(week)
+            guard let muscle = MuscleVolume.majorMuscles.first(where: { (volume[$0] ?? 0) < target.lowerBound }) else { break }
+            var added = false
+            for day in week.indices {
+                let daySets = week[day].reduce(0) { $0 + $1.sets }
+                guard daySets < budget,
+                      let index = week[day].firstIndex(where: { $0.exercise.muscleGroup == muscle && $0.sets < maximumSets })
+                else { continue }
+                // Never push another muscle over its cap.
+                let extra = MuscleVolume.sets(for: week[day][index].exercise, count: 1)
+                guard extra.allSatisfy({ (volume[$0.key] ?? 0) + $0.value <= target.upperBound + 1 }) else { continue }
+                week[day][index].sets += 1
+                added = true
+                break
+            }
+            if !added { break }
+        }
     }
 
     /// Sub-goals reshape the day: extra core, posture work, regional focus.
@@ -243,6 +351,8 @@ public enum PlanGenerator {
         if let used = usage[exercise.id] { score += Double(min(used.sessionCount, 10)) * 4 }
         if slot.isMain && exercise.isCompound { score += 12 }
         if exercise.conversionGroup.map(slot.groups.contains) ?? false { score += 6 }
+        // The slot's target muscle as the primary mover (RDL before deadlift for "Hüftbeuge").
+        if slot.muscles.contains(exercise.muscleGroup) { score += 3 }
         // Beginners: machines and dumbbells before heavy barbell lifts.
         if request.experience == .new && exercise.equipment == .barbell { score -= 6 }
         // Posture: unilateral and supported rows.

@@ -28,7 +28,8 @@
     "target_reps": 10,
     "is_compound": true,
     "symbol": "figure.strengthtraining.traditional",
-    "is_system": true
+    "is_system": true,
+    "is_retired": false
   },
   {
     "id": "E1000000-0000-4000-8000-000000000002",
@@ -58,7 +59,8 @@
     "target_reps": 10,
     "is_compound": true,
     "symbol": "figure.strengthtraining.traditional",
-    "is_system": true
+    "is_system": true,
+    "is_retired": false
   },
   {
     "id": "E1000000-0000-4000-8000-000000000003",
@@ -88,7 +90,8 @@
     "target_reps": 10,
     "is_compound": true,
     "symbol": "dumbbell.fill",
-    "is_system": true
+    "is_system": true,
+    "is_retired": false
   },
   {
     "id": "E1000000-0000-4000-8000-000000000004",
@@ -118,7 +121,8 @@
     "target_reps": 10,
     "is_compound": true,
     "symbol": "dumbbell.fill",
-    "is_system": true
+    "is_system": true,
+    "is_retired": false
   },
   {
     "id": "E1000000-0000-4000-8000-000000000005",
@@ -147,7 +151,8 @@
     "target_reps": 10,
     "is_compound": true,
     "symbol": "figure.strengthtraining.traditional",
-    "is_system": true
+    "is_system": true,
+    "is_retired": false
   },
   {
     "id": "E1000000-0000-4000-8000-000000000006",
@@ -175,7 +180,8 @@
     "target_reps": 10,
     "is_compound": true,
     "symbol": "figure.strengthtraining.traditional",
-    "is_system": true
+    "is_system": true,
+    "is_retired": true
   },
   {
     "id": "E1000000-0000-4000-8000-000000000007",
@@ -203,7 +209,8 @@
     "target_reps": 12,
     "is_compound": false,
     "symbol": "figure.strengthtraining.traditional",
-    "is_system": true
+    "is_system": true,
+    "is_retired": false
   },
   {
     "id": "E1000000-0000-4000-8000-000000000008",
@@ -231,7 +238,8 @@
     "target_reps": 10,
     "is_compound": true,
     "symbol": "figure.rower",
-    "is_system": true
+    "is_system": true,
+    "is_retired": false
   },
   {
     "id": "E1000000-0000-4000-8000-000000000009",
@@ -259,7 +267,8 @@
     "target_reps": 10,
     "is_compound": true,
     "symbol": "figure.rower",
-    "is_system": true
+    "is_system": true,
+    "is_retired": false
   },
   {
     "id": "E1000000-0000-4000-8000-000000000010",
@@ -287,7 +296,8 @@
     "target_reps": 10,
     "is_compound": true,
     "symbol": "figure.rower",
-    "is_system": true
+    "is_system": true,
+    "is_retired": false
   },
   {
     "id": "E1000000-0000-4000-8000-000000000011",
@@ -315,7 +325,8 @@
     "target_reps": 10,
     "is_compound": true,
     "symbol": "figure.rower",
-    "is_system": true
+    "is_system": true,
+    "is_retired": false
   },
   {
     "id": "E1000000-0000-4000-8000-000000000012",
@@ -344,7 +355,8 @@
     "target_reps": 10,
     "is_compound": true,
     "symbol": "figure.rower",
-    "is_system": true
+    "is_system": true,
+    "is_retired": false
   },
   {
     "id": "E1000000-0000-4000-8000-000000000013",
@@ -374,7 +386,8 @@
     "target_reps": 10,
     "is_compound": true,
     "symbol": "dumbbell.fill",
-    "is_system": true
+    "is_system": true,
+    "is_retired": false
   },
   {
     "id": "E1000000-0000-4000-8000-000000000014",
@@ -383,7 +396,7 @@
     "muscle_group": "back",
     "secondary_muscles": [
       "biceps",
-      "hamstrings"
+      "shoulders"
     ],
     "movement_pattern": "horizontal_pull",
     "equipment": "barbell",
@@ -403,16 +416,17 @@
     "target_reps": 10,
     "is_compound": true,
     "symbol": "figure.rower",
-    "is_system": true
+    "is_system": true,
+    "is_retired": false
   },
   {
     "id": "E1000000-0000-4000-8000-000000000015",
     "name": "Deadlift",
     "display_name": "Kreuzheben",
-    "muscle_group": "back",
+    "muscle_group": "glutes",
     "secondary_muscles": [
       "hamstrings",
-      "glutes"
+      "back"
     ],
     "movement_pattern": "hinge",
     "equipment": "barbell",
@@ -428,11 +442,12 @@
     ],
     "conversion_group": "hinge",
     "relative_load": 1,
-    "increment_kg": 5,
+    "increment_kg": 2.5,
     "target_reps": 8,
     "is_compound": true,
     "symbol": "figure.strengthtraining.functional",
-    "is_system": true
+    "is_system": true,
+    "is_retired": false
   },
   {
     "id": "E1000000-0000-4000-8000-000000000016",
@@ -461,7 +476,8 @@
     "target_reps": 8,
     "is_compound": true,
     "symbol": "figure.strengthtraining.traditional",
-    "is_system": true
+    "is_system": true,
+    "is_retired": false
   },
   {
     "id": "E1000000-0000-4000-8000-000000000017",
@@ -489,7 +505,8 @@
     "target_reps": 10,
     "is_compound": true,
     "symbol": "dumbbell.fill",
-    "is_system": true
+    "is_system": true,
+    "is_retired": false
   },
   {
     "id": "E1000000-0000-4000-8000-000000000018",
@@ -516,7 +533,8 @@
     "target_reps": 10,
     "is_compound": true,
     "symbol": "figure.strengthtraining.traditional",
-    "is_system": true
+    "is_system": true,
+    "is_retired": false
   },
   {
     "id": "E1000000-0000-4000-8000-000000000019",
@@ -539,10 +557,11 @@
     "conversion_group": "lateral_raise",
     "relative_load": 1,
     "increment_kg": 1,
-    "target_reps": 12,
+    "target_reps": 15,
     "is_compound": false,
     "symbol": "dumbbell.fill",
-    "is_system": true
+    "is_system": true,
+    "is_retired": false
   },
   {
     "id": "E1000000-0000-4000-8000-000000000020",
@@ -565,10 +584,11 @@
     "conversion_group": "lateral_raise",
     "relative_load": 0.6,
     "increment_kg": 1,
-    "target_reps": 12,
+    "target_reps": 15,
     "is_compound": false,
     "symbol": "figure.strengthtraining.traditional",
-    "is_system": true
+    "is_system": true,
+    "is_retired": false
   },
   {
     "id": "E1000000-0000-4000-8000-000000000021",
@@ -593,10 +613,11 @@
     "conversion_group": "rear_delt",
     "relative_load": 1,
     "increment_kg": 1,
-    "target_reps": 12,
+    "target_reps": 15,
     "is_compound": false,
     "symbol": "dumbbell.fill",
-    "is_system": true
+    "is_system": true,
+    "is_retired": false
   },
   {
     "id": "E1000000-0000-4000-8000-000000000022",
@@ -604,8 +625,7 @@
     "display_name": "Kniebeuge",
     "muscle_group": "quads",
     "secondary_muscles": [
-      "glutes",
-      "hamstrings"
+      "glutes"
     ],
     "movement_pattern": "squat",
     "equipment": "barbell",
@@ -626,7 +646,8 @@
     "target_reps": 8,
     "is_compound": true,
     "symbol": "figure.strengthtraining.functional",
-    "is_system": true
+    "is_system": true,
+    "is_retired": false
   },
   {
     "id": "E1000000-0000-4000-8000-000000000023",
@@ -653,7 +674,8 @@
     "target_reps": 10,
     "is_compound": true,
     "symbol": "figure.strengthtraining.functional",
-    "is_system": true
+    "is_system": true,
+    "is_retired": false
   },
   {
     "id": "E1000000-0000-4000-8000-000000000024",
@@ -661,8 +683,7 @@
     "display_name": "Rumänisches Kreuzheben",
     "muscle_group": "hamstrings",
     "secondary_muscles": [
-      "glutes",
-      "back"
+      "glutes"
     ],
     "movement_pattern": "hinge",
     "equipment": "barbell",
@@ -682,7 +703,8 @@
     "target_reps": 10,
     "is_compound": true,
     "symbol": "figure.strengthtraining.functional",
-    "is_system": true
+    "is_system": true,
+    "is_retired": false
   },
   {
     "id": "E1000000-0000-4000-8000-000000000025",
@@ -708,7 +730,8 @@
     "target_reps": 12,
     "is_compound": false,
     "symbol": "figure.strengthtraining.functional",
-    "is_system": true
+    "is_system": true,
+    "is_retired": false
   },
   {
     "id": "E1000000-0000-4000-8000-000000000026",
@@ -733,7 +756,8 @@
     "target_reps": 12,
     "is_compound": false,
     "symbol": "figure.strengthtraining.functional",
-    "is_system": true
+    "is_system": true,
+    "is_retired": false
   },
   {
     "id": "E1000000-0000-4000-8000-000000000027",
@@ -762,16 +786,15 @@
     "target_reps": 10,
     "is_compound": true,
     "symbol": "dumbbell.fill",
-    "is_system": true
+    "is_system": true,
+    "is_retired": false
   },
   {
     "id": "E1000000-0000-4000-8000-000000000028",
     "name": "Hip Thrust",
     "display_name": "Hip Thrust",
     "muscle_group": "glutes",
-    "secondary_muscles": [
-      "hamstrings"
-    ],
+    "secondary_muscles": [],
     "movement_pattern": "hip_extension",
     "equipment": "barbell",
     "needs": [
@@ -787,11 +810,12 @@
     ],
     "conversion_group": "hip_thrust",
     "relative_load": 1,
-    "increment_kg": 5,
+    "increment_kg": 2.5,
     "target_reps": 10,
     "is_compound": true,
     "symbol": "figure.strengthtraining.functional",
-    "is_system": true
+    "is_system": true,
+    "is_retired": false
   },
   {
     "id": "E1000000-0000-4000-8000-000000000029",
@@ -814,10 +838,11 @@
     "conversion_group": "calf_raise",
     "relative_load": 1,
     "increment_kg": 5,
-    "target_reps": 12,
+    "target_reps": 15,
     "is_compound": false,
     "symbol": "figure.strengthtraining.functional",
-    "is_system": true
+    "is_system": true,
+    "is_retired": false
   },
   {
     "id": "E1000000-0000-4000-8000-000000000030",
@@ -840,10 +865,11 @@
     "conversion_group": "curl",
     "relative_load": 1,
     "increment_kg": 2.5,
-    "target_reps": 10,
+    "target_reps": 12,
     "is_compound": false,
     "symbol": "dumbbell.fill",
-    "is_system": true
+    "is_system": true,
+    "is_retired": false
   },
   {
     "id": "E1000000-0000-4000-8000-000000000031",
@@ -866,10 +892,11 @@
     "conversion_group": "curl",
     "relative_load": 0.8,
     "increment_kg": 2,
-    "target_reps": 10,
+    "target_reps": 12,
     "is_compound": false,
     "symbol": "dumbbell.fill",
-    "is_system": true
+    "is_system": true,
+    "is_retired": false
   },
   {
     "id": "E1000000-0000-4000-8000-000000000032",
@@ -891,10 +918,11 @@
     "conversion_group": "curl",
     "relative_load": 0.9,
     "increment_kg": 2,
-    "target_reps": 10,
+    "target_reps": 12,
     "is_compound": false,
     "symbol": "dumbbell.fill",
-    "is_system": true
+    "is_system": true,
+    "is_retired": false
   },
   {
     "id": "E1000000-0000-4000-8000-000000000033",
@@ -919,7 +947,8 @@
     "target_reps": 12,
     "is_compound": false,
     "symbol": "dumbbell.fill",
-    "is_system": true
+    "is_system": true,
+    "is_retired": false
   },
   {
     "id": "E1000000-0000-4000-8000-000000000034",
@@ -945,7 +974,8 @@
     "target_reps": 12,
     "is_compound": false,
     "symbol": "figure.strengthtraining.traditional",
-    "is_system": true
+    "is_system": true,
+    "is_retired": false
   },
   {
     "id": "E1000000-0000-4000-8000-000000000035",
@@ -971,7 +1001,8 @@
     "target_reps": 12,
     "is_compound": false,
     "symbol": "figure.strengthtraining.traditional",
-    "is_system": true
+    "is_system": true,
+    "is_retired": false
   },
   {
     "id": "E1000000-0000-4000-8000-000000000036",
@@ -1000,7 +1031,8 @@
     "target_reps": 10,
     "is_compound": true,
     "symbol": "figure.strengthtraining.traditional",
-    "is_system": true
+    "is_system": true,
+    "is_retired": false
   },
   {
     "id": "E1000000-0000-4000-8000-000000000037",
@@ -1026,7 +1058,8 @@
     "target_reps": 15,
     "is_compound": false,
     "symbol": "figure.core.training",
-    "is_system": true
+    "is_system": true,
+    "is_retired": false
   },
   {
     "id": "E1000000-0000-4000-8000-000000000038",
@@ -1052,17 +1085,20 @@
     "target_reps": 15,
     "is_compound": false,
     "symbol": "figure.core.training",
-    "is_system": true
+    "is_system": true,
+    "is_retired": false
   },
   {
     "id": "E1000000-0000-4000-8000-000000000039",
     "name": "Ab Crunch",
-    "display_name": "Bauchcrunch",
+    "display_name": "Bauchcrunch (Maschine)",
     "muscle_group": "core",
     "secondary_muscles": [],
     "movement_pattern": "core_flexion",
     "equipment": "machine",
-    "needs": [],
+    "needs": [
+      "machines"
+    ],
     "load_type": "total",
     "unit_type": "weight_reps",
     "instructions": "Crunch-Maschine oder Matte. Oberkörper Richtung Hüfte einrollen, oben ausatmen.",
@@ -1076,7 +1112,8 @@
     "target_reps": 15,
     "is_compound": false,
     "symbol": "figure.core.training",
-    "is_system": true
+    "is_system": true,
+    "is_retired": false
   },
   {
     "id": "E1000000-0000-4000-8000-000000000040",
@@ -1100,7 +1137,8 @@
     "target_reps": 60,
     "is_compound": false,
     "symbol": "figure.core.training",
-    "is_system": true
+    "is_system": true,
+    "is_retired": false
   },
   {
     "id": "E1000000-0000-4000-8000-000000000041",
@@ -1127,7 +1165,8 @@
     "target_reps": 10,
     "is_compound": true,
     "symbol": "figure.strengthtraining.functional",
-    "is_system": true
+    "is_system": true,
+    "is_retired": false
   },
   {
     "id": "E1000000-0000-4000-8000-000000000042",
@@ -1154,7 +1193,8 @@
     "target_reps": 15,
     "is_compound": true,
     "symbol": "figure.strengthtraining.traditional",
-    "is_system": true
+    "is_system": true,
+    "is_retired": false
   },
   {
     "id": "E1000000-0000-4000-8000-000000000043",
@@ -1181,7 +1221,8 @@
     "target_reps": 12,
     "is_compound": true,
     "symbol": "dumbbell.fill",
-    "is_system": true
+    "is_system": true,
+    "is_retired": false
   },
   {
     "id": "E1000000-0000-4000-8000-000000000044",
@@ -1189,8 +1230,7 @@
     "display_name": "Rumänisches Kreuzheben (Kurzhantel)",
     "muscle_group": "hamstrings",
     "secondary_muscles": [
-      "glutes",
-      "back"
+      "glutes"
     ],
     "movement_pattern": "hinge",
     "equipment": "dumbbell",
@@ -1210,16 +1250,15 @@
     "target_reps": 10,
     "is_compound": true,
     "symbol": "dumbbell.fill",
-    "is_system": true
+    "is_system": true,
+    "is_retired": false
   },
   {
     "id": "E1000000-0000-4000-8000-000000000045",
     "name": "Glute Bridge",
     "display_name": "Glute Bridge",
     "muscle_group": "glutes",
-    "secondary_muscles": [
-      "hamstrings"
-    ],
+    "secondary_muscles": [],
     "movement_pattern": "hip_extension",
     "equipment": "bodyweight",
     "needs": [],
@@ -1236,7 +1275,8 @@
     "target_reps": 15,
     "is_compound": false,
     "symbol": "figure.strengthtraining.functional",
-    "is_system": true
+    "is_system": true,
+    "is_retired": false
   },
   {
     "id": "E1000000-0000-4000-8000-000000000046",
@@ -1262,7 +1302,8 @@
     "target_reps": 12,
     "is_compound": true,
     "symbol": "figure.strengthtraining.functional",
-    "is_system": true
+    "is_system": true,
+    "is_retired": false
   },
   {
     "id": "E1000000-0000-4000-8000-000000000047",
@@ -1287,7 +1328,8 @@
     "target_reps": 10,
     "is_compound": true,
     "symbol": "figure.strengthtraining.traditional",
-    "is_system": true
+    "is_system": true,
+    "is_retired": false
   },
   {
     "id": "E1000000-0000-4000-8000-000000000048",
@@ -1313,7 +1355,8 @@
     "target_reps": 12,
     "is_compound": true,
     "symbol": "figure.rower",
-    "is_system": true
+    "is_system": true,
+    "is_retired": false
   },
   {
     "id": "E1000000-0000-4000-8000-000000000049",
@@ -1341,7 +1384,8 @@
     "target_reps": 10,
     "is_compound": true,
     "symbol": "figure.rower",
-    "is_system": true
+    "is_system": true,
+    "is_retired": false
   },
   {
     "id": "E1000000-0000-4000-8000-000000000050",
@@ -1364,7 +1408,8 @@
     "target_reps": 45,
     "is_compound": false,
     "symbol": "figure.core.training",
-    "is_system": true
+    "is_system": true,
+    "is_retired": false
   },
   {
     "id": "E1000000-0000-4000-8000-000000000051",
@@ -1387,7 +1432,8 @@
     "target_reps": 12,
     "is_compound": false,
     "symbol": "figure.core.training",
-    "is_system": true
+    "is_system": true,
+    "is_retired": false
   },
   {
     "id": "E1000000-0000-4000-8000-000000000052",
@@ -1416,6 +1462,7 @@
     "target_reps": 12,
     "is_compound": false,
     "symbol": "dumbbell.fill",
-    "is_system": true
+    "is_system": true,
+    "is_retired": false
   }
 ]

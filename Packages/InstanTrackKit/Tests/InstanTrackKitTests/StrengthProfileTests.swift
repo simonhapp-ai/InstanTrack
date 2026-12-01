@@ -10,9 +10,9 @@ final class StrengthProfileTests: XCTestCase {
             benchmarks: [StrengthBenchmark(exerciseId: lib("Bench Press").id, weight: 80, reps: 8)],
             endurance: nil, bodyWeight: 80, sex: .male, experience: .oneToThreeYears
         )
-        // Bench 80×8 → e1RM ≈ 101.3 kg, measured from the user's own value.
+        // Bench 80×8 → e1RM ≈ 99.3 kg (Brzycki), measured from the user's own value.
         let bench = try XCTUnwrap(profile.domains["horizontal_press"])
-        XCTAssertEqual(bench.referenceOneRepMax, 101.33, accuracy: 0.01)
+        XCTAssertEqual(bench.referenceOneRepMax, 99.31, accuracy: 0.01)
         XCTAssertEqual(bench.source, .benchmark)
         XCTAssertEqual(profile.measuredDomainCount, 1)
 
@@ -34,7 +34,62 @@ final class StrengthProfileTests: XCTestCase {
             endurance: nil, bodyWeight: 80, sex: .male, experience: .new
         )
         XCTAssertEqual(profile.domains["horizontal_press"]?.source, .history)
-        XCTAssertEqual(profile.domains["horizontal_press"]?.referenceOneRepMax ?? 0, 108, accuracy: 0.01)
+        XCTAssertEqual(profile.domains["horizontal_press"]?.referenceOneRepMax ?? 0, 104.52, accuracy: 0.01)
+    }
+
+    func testOneRepMaxHybridIsContinuousAndCapsLongSets() {
+        // Brzycki ≤ 10 reps, Epley above – both give 1.333 × weight at 10 reps.
+        XCTAssertEqual(WorkoutMath.estimatedOneRepMax(weight: 100, reps: 1), 100)
+        XCTAssertEqual(WorkoutMath.estimatedOneRepMax(weight: 100, reps: 5), 112.5, accuracy: 0.01)
+        XCTAssertEqual(WorkoutMath.estimatedOneRepMax(weight: 100, reps: 10), 133.33, accuracy: 0.01)
+        XCTAssertEqual(WorkoutMath.estimatedOneRepMax(weight: 100, reps: 11), 136.67, accuracy: 0.01)
+        // 30 reps count as 15: no absurd 1RM from a pump set.
+        XCTAssertEqual(WorkoutMath.estimatedOneRepMax(weight: 40, reps: 30), WorkoutMath.estimatedOneRepMax(weight: 40, reps: 15))
+        XCTAssertEqual(WorkoutMath.estimatedOneRepMax(weight: 0, reps: 10), 0)
+        // The inverse round-trips.
+        for reps in [1, 3, 6, 10, 12, 15] {
+            let oneRM = WorkoutMath.estimatedOneRepMax(weight: 80, reps: reps)
+            XCTAssertEqual(WorkoutMath.weight(forOneRepMax: oneRM, reps: reps), 80, accuracy: 0.001, "\(reps) reps")
+        }
+    }
+
+    func testASingleOutlierSessionDoesNotInflateTheProfile() {
+        let bench = lib("Bench Press")
+        let normal = (1...3).map { day in
+            ExercisePerformance(workoutId: UUID(), exerciseId: bench.id, date: Date.now.addingTimeInterval(Double(-day) * 86_400),
+                                sets: [LoggedSet(setNumber: 1, weight: 80, reps: 8)])
+        }
+        // Typo: 180 instead of 80.
+        let typo = ExercisePerformance(workoutId: UUID(), exerciseId: bench.id, date: .now,
+                                       sets: [LoggedSet(setNumber: 1, weight: 180, reps: 8)])
+        let profile = StrengthProfileBuilder.build(performances: normal + [typo], benchmarks: [], endurance: nil,
+                                                   bodyWeight: 80, sex: .male, experience: .oneToThreeYears)
+        XCTAssertEqual(profile.domains["horizontal_press"]?.referenceOneRepMax ?? 0, 99.31, accuracy: 0.01)
+        XCTAssertEqual(StrengthProfileBuilder.robustBest([100, 104]), 104, "two samples: no outlier logic")
+        XCTAssertEqual(StrengthProfileBuilder.robustBest([100, 102, 104]), 104)
+        XCTAssertEqual(StrengthProfileBuilder.robustBest([]), 0)
+    }
+
+    func testRetiredExercisesResolveButAreNotOffered() throws {
+        let retired = try XCTUnwrap(ExerciseLibrary.exercise(named: "Cable Chest Press"))
+        XCTAssertFalse(retired.isSelectable)
+        let catalog = ExerciseCatalog()
+        XCTAssertNotNil(catalog.exercise(id: retired.id), "old history stays readable")
+        XCTAssertFalse(catalog.search("Brustpresse").contains(retired))
+        XCTAssertFalse(RecommendationEngine.rankExercises(for: .push, library: catalog.all, usage: [:]).contains(retired))
+        XCTAssertFalse(RecommendationEngine.alternatives(for: Fixtures.bench, library: catalog.all, usage: [:], limit: 50).contains(retired))
+    }
+
+    func testMuscleMappingAvoidsOvercounting() {
+        // Squats barely grow the hamstrings; RDLs don't count as back volume.
+        XCTAssertFalse(lib("Squat").secondaryMuscles.contains(.hamstrings))
+        XCTAssertFalse(lib("Romanian Deadlift").secondaryMuscles.contains(.back))
+        XCTAssertEqual(lib("Deadlift").muscleGroup, .glutes)
+        for exercise in ExerciseLibrary.exercises {
+            XCTAssertFalse(exercise.secondaryMuscles.contains(exercise.muscleGroup), exercise.name)
+            XCTAssertLessThanOrEqual(exercise.secondaryMuscles.count, 2, exercise.name)
+            if exercise.equipment == .machine { XCTAssertTrue((exercise.needs ?? []).contains(.machines), exercise.name) }
+        }
     }
 
     func testWithoutDataTheExperienceLevelIsUsed() {
@@ -112,10 +167,65 @@ final class PlanGeneratorTests: XCTestCase {
             sessionMinutes: 60, experience: .oneToThreeYears, goal: .bulk
         ), userId: UUID())
         XCTAssertEqual(plan.days.map(\.weekday), [1, 3, 5])
-        XCTAssertEqual(plan.days.map(\.workout.title), ["Push – Drücken", "Pull – Ziehen", "Beine"])
+        // 3 days: full body at every level – each muscle 3× per week.
+        XCTAssertEqual(plan.days.map(\.workout.title), ["Ganzkörper A", "Ganzkörper B", "Ganzkörper C"])
         XCTAssertTrue(plan.days.allSatisfy { $0.workout.exercises.count == 6 })
         XCTAssertTrue(plan.days.allSatisfy { Set($0.workout.exercises.map(\.exerciseId)).count == $0.workout.exercises.count })
-        XCTAssertEqual(plan.days[0].workout.exercises.first?.exerciseId, lib("Bench Press").id)
+        XCTAssertEqual(plan.days[0].workout.exercises.first?.exerciseId, lib("Squat").id, "heavy compound first")
+    }
+
+    func testSplitsByNumberOfDays() {
+        func titles(_ days: [Int], _ experience: ExperienceLevel = .oneToThreeYears) -> [String] {
+            PlanGenerator.generate(PlanRequest(location: .gym, equipment: TrainingLocation.gym.defaultEquipment, weekdays: days,
+                                               sessionMinutes: 60, experience: experience, goal: .bulk), userId: UUID())
+                .days.map(\.workout.title)
+        }
+        XCTAssertEqual(titles([1, 4]), ["Ganzkörper A", "Ganzkörper B"])
+        XCTAssertEqual(titles([1, 2, 4, 5]), ["Oberkörper A", "Unterkörper A", "Oberkörper B", "Unterkörper B"])
+        XCTAssertEqual(titles([1, 2, 3, 5, 6]), ["Oberkörper A", "Unterkörper A", "Push – Drücken", "Pull – Ziehen", "Beine"])
+        XCTAssertEqual(titles([1, 2, 3, 4, 5, 6], .moreThanThreeYears),
+                       ["Push – Drücken", "Pull – Ziehen", "Beine", "Push – Drücken", "Pull – Ziehen", "Beine"])
+    }
+
+    /// Every generated week stays inside the evidence-based volume window: no muscle above the
+    /// cap (junk volume), major muscles close to the floor once there are 3+ days.
+    func testWeeklyVolumeStaysInsideTheTargetForEveryLevel() {
+        for experience in ExperienceLevel.allCases {
+            let target = MuscleVolume.weeklyTarget(for: experience)
+            for dayCount in 2...6 {
+                let weekdays = PlanGenerator.suggestedWeekdays(count: dayCount)
+                let plan = PlanGenerator.generate(PlanRequest(location: .gym, equipment: TrainingLocation.gym.defaultEquipment,
+                                                              weekdays: weekdays, sessionMinutes: 60, experience: experience,
+                                                              goal: .bulk), userId: UUID())
+                let items = plan.days.flatMap(\.workout.exercises).compactMap { planned in
+                    ExerciseLibrary.exercise(id: planned.exerciseId).map { (exercise: $0, sets: planned.sets) }
+                }
+                let volume = MuscleVolume.total(items)
+                let label = "\(experience.rawValue), \(dayCount) days: \(volume.mapValues { $0 })"
+                for (muscle, value) in volume {
+                    XCTAssertLessThanOrEqual(value, target.upperBound + 1, "\(muscle) – \(label)")
+                }
+                if dayCount >= 3 {
+                    for muscle in MuscleVolume.majorMuscles {
+                        XCTAssertGreaterThanOrEqual(volume[muscle] ?? 0, target.lowerBound - 2, "\(muscle) – \(label)")
+                    }
+                }
+                for day in plan.days {
+                    XCTAssertTrue(day.workout.exercises.allSatisfy { (2...4).contains($0.sets) }, label)
+                    // Compounds before isolation, core last.
+                    let ranks = day.workout.exercises.compactMap { ExerciseLibrary.exercise(id: $0.exerciseId) }
+                        .map { $0.muscleGroup == .core ? 2 : ($0.isCompound ? 0 : 1) }
+                    XCTAssertEqual(ranks, ranks.sorted(), "\(day.workout.title) – \(label)")
+                }
+            }
+        }
+    }
+
+    func testMuscleVolumeCountsSecondaryMusclesAsHalf() {
+        let volume = MuscleVolume.total([(exercise: lib("Bench Press"), sets: 3), (exercise: lib("Triceps Pushdown"), sets: 2)])
+        XCTAssertEqual(volume[.chest], 3)
+        XCTAssertEqual(volume[.triceps], 3.5)
+        XCTAssertEqual(volume[.shoulders], 1.5)
     }
 
     func testBeginnerGetsFullBodyAndFewerSets() {
@@ -212,6 +322,33 @@ final class ArticleAndExplainTests: XCTestCase {
         XCTAssertEqual(ArticleLibrary.search("Wie wachsen Muskeln").first?.slug, "wie-muskeln-wachsen")
         XCTAssertFalse(ArticleLibrary.articles(for: .chest).isEmpty)
         XCTAssertTrue(ArticleLibrary.search("xyz").isEmpty)
+    }
+
+    func testEveryArticleHasACategoryTakeawayAndValidVisuals() {
+        let articles = ArticleLibrary.bundled
+        XCTAssertGreaterThanOrEqual(articles.count, 12)
+        XCTAssertEqual(Set(articles.map(\.category)), Set(ArticleCategory.allCases), "every category has an article")
+        for article in articles {
+            XCTAssertNotNil(article.takeaway, article.slug)
+            XCTAssertNotEqual(article.blocks.first.map { if case .takeaway = $0 { true } else { false } }, false, article.slug)
+            // Every `:::` line must parse into a known visual (no silently dropped diagrams).
+            let directives = article.body.components(separatedBy: "\n").filter { $0.hasPrefix(":::") }.count
+            let visuals = article.blocks.filter { if case .visual = $0 { true } else { false } }.count
+            XCTAssertEqual(directives, visuals, article.slug)
+            XCTAssertLessThanOrEqual(article.readingMinutes, 3, article.slug)
+        }
+        let used = Set(articles.flatMap(\.blocks).compactMap { block -> ArticleVisual? in
+            if case .visual(let visual) = block { return visual } else { return nil }
+        })
+        XCTAssertEqual(used, Set(ArticleVisual.allCases), "every diagram is used somewhere")
+    }
+
+    func testArticleBlockParser() {
+        let blocks = ArticleBlock.parse("> Merke\n\n### Titel\nText **fett**\n- Punkt\n2. Zweitens\n::: visual rir\n::: visual unbekannt\n3.5 kg sind kein Listenpunkt")
+        XCTAssertEqual(blocks, [.takeaway("Merke"), .heading("Titel"), .paragraph("Text **fett**"), .bullet("Punkt"),
+                                .numbered(2, "Zweitens"), .visual(.rir), .paragraph("3.5 kg sind kein Listenpunkt")])
+        let article = Article(id: UUID(), slug: "x", title: "x", summary: "", body: "", tags: ["Schlaf"], muscleGroups: [], readingMinutes: 1)
+        XCTAssertEqual(article.category, .regeneration)
     }
 
     func testExplainValidation() throws {

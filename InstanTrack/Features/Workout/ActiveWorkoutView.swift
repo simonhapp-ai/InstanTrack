@@ -12,9 +12,10 @@ struct ActiveWorkoutView: View {
     var body: some View {
         Group {
             if let summary = workout.lastSummary, !workout.isActive {
-                WorkoutSummaryView(summary: summary) {
+                WorkoutSummaryView(summary: summary, celebration: workout.lastCelebration) {
                     workout.dismissSummary()
                     model.isWorkoutPresented = false
+                    model.selectedTab = .home
                 }
             } else if workout.isActive {
                 NavigationStack {
@@ -59,22 +60,34 @@ struct ActiveWorkoutView: View {
             WorkoutTimerView()
         }
         ToolbarItem(placement: .topBarTrailing) {
-            Button("Beenden") { isConfirmingFinish = true }
-                .fontWeight(.semibold)
-                .confirmationDialog("Training beenden?", isPresented: $isConfirmingFinish, titleVisibility: .visible) {
-                    if workout.totalCompletedSets > 0 {
-                        Button("Training beenden") { workout.finishWorkout() }
-                    }
-                    Button("Training verwerfen", role: .destructive) {
-                        workout.discardWorkout()
-                        model.isWorkoutPresented = false
-                    }
-                    Button("Weiter trainieren", role: .cancel) {}
-                } message: {
-                    Text(workout.totalCompletedSets > 0
-                         ? "\(workout.totalCompletedSets) Sätze werden gespeichert."
-                         : "Noch keine Sätze eingetragen.")
+            // One clear finish: saves locally and shows the summary – no extra questions.
+            if workout.totalCompletedSets > 0 {
+                Button("Fertig") { workout.finishWorkout() }
+                    .fontWeight(.semibold)
+                    .accessibilityHint("Speichert \(workout.totalCompletedSets) Sätze und zeigt die Zusammenfassung")
+            } else {
+                Button("Abbrechen") {
+                    workout.discardWorkout()
+                    model.isWorkoutPresented = false
                 }
+                .accessibilityHint("Noch keine Sätze – das Training wird verworfen")
+            }
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+            Menu {
+                Button("Training verwerfen", systemImage: "trash", role: .destructive) { isConfirmingFinish = true }
+            } label: {
+                Image(systemName: "ellipsis.circle")
+            }
+            .accessibilityLabel("Weitere Optionen")
+            .confirmationDialog("Training verwerfen?", isPresented: $isConfirmingFinish, titleVisibility: .visible) {
+                Button("Verwerfen", role: .destructive) {
+                    workout.discardWorkout()
+                    model.isWorkoutPresented = false
+                }
+            } message: {
+                Text("\(workout.totalCompletedSets) Sätze werden gelöscht.")
+            }
         }
     }
 
@@ -97,11 +110,10 @@ struct ActiveWorkoutView: View {
                                         .background(.thinMaterial, in: Capsule())
                                 }
                             }
-                            .font(.subheadline.weight(isCurrent ? .semibold : .regular))
-                            .padding(.horizontal, 14).frame(minHeight: 44)
-                            .foregroundStyle(isCurrent ? Color.white : Color.primary)
-                            .background(isCurrent ? Theme.accent : Color(.tertiarySystemFill), in: Capsule())
+                            .font(.subheadline.weight(.bold))
+                            .padding(.horizontal, 14).frame(minHeight: 41)
                         }
+                        .buttonStyle(.chunky(isCurrent ? .primary : .neutral))
                         .id(entry.id)
                         .accessibilityLabel("\(workout.exercise(for: entry)?.title ?? "Übung"), \(count) Sätze")
                         .accessibilityAddTraits(isCurrent ? .isSelected : [])
@@ -111,19 +123,17 @@ struct ActiveWorkoutView: View {
                             workout.addExercise(next)
                         } label: {
                             Label("Nächste: \(next.title)", systemImage: "arrow.right")
-                                .font(.subheadline)
-                                .padding(.horizontal, 14).frame(minHeight: 44)
-                                .background(Color(.tertiarySystemFill), in: Capsule())
+                                .font(.subheadline.weight(.bold))
+                                .padding(.horizontal, 14).frame(minHeight: 41)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.tile())
                     }
                     Button {
                         isPickingExercise = true
                     } label: {
-                        Image(systemName: "plus").frame(width: 44, height: 44)
-                            .background(Color(.tertiarySystemFill), in: Circle())
+                        Image(systemName: "plus").font(.subheadline.weight(.heavy)).frame(width: 41, height: 41)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.tile())
                     .accessibilityLabel("Übung hinzufügen")
                 }
                 .padding(.horizontal)
@@ -202,7 +212,7 @@ struct ExerciseRow: View {
                 .font(.title3)
                 .foregroundStyle(Theme.accent)
                 .frame(width: 36, height: 36)
-                .background(Theme.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+                .background(Theme.accentSoft, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(exercise.title).font(.body.weight(.medium)).foregroundStyle(.primary)

@@ -28,6 +28,8 @@ public struct ExerciseDefinition: Codable, Hashable, Sendable, Identifiable {
     public var isCompound: Bool
     public var symbol: String
     public var isSystem: Bool
+    /// Retired system variants stay resolvable for history but are no longer offered.
+    public var isRetired: Bool?
 
     public init(
         id: UUID,
@@ -74,10 +76,34 @@ public struct ExerciseDefinition: Codable, Hashable, Sendable, Identifiable {
         (needs ?? []).allSatisfy(equipment.contains)
     }
 
-    /// Repetition range used for suggestions, e.g. 8–10 for a target of 10.
-    public var repRange: ClosedRange<Int> {
-        if unitType == .duration { return max(1, targetReps - 15)...targetReps }
-        return max(1, targetReps - 2)...max(1, targetReps)
+    /// Whether the exercise is offered in pickers, recommendations and new plans.
+    public var isSelectable: Bool { !(isRetired ?? false) }
+
+    /// Repetition range for double progression, ending at `targetReps`:
+    /// compounds ≈ 60–100 % of the target (10 → 6–10, 8 → 5–8),
+    /// isolation ≈ 67–100 % (12 → 8–12, 15 → 10–15).
+    public var repRange: ClosedRange<Int> { repRange(upTo: targetReps) }
+
+    public func repRange(upTo target: Int) -> ClosedRange<Int> {
+        if unitType == .duration { return max(1, target - 15)...max(1, target) }
+        let upper = max(1, target)
+        let lower = Int((Double(upper) * (isCompound ? 0.6 : 2.0 / 3)).rounded())
+        return max(1, min(lower, upper))...upper
+    }
+
+    /// Smallest practical weight change (barbell/machine 2,5 kg, dumbbells 1–2 kg per hand).
+    public var weightStep: Double { incrementKg > 0 ? incrementKg : 1 }
+
+    /// Weight added once the top of the rep range is reached: 5 kg for lower-body barbell
+    /// and machine compounds, otherwise the normal step.
+    public var progressionStepKg: Double {
+        guard incrementKg > 0 else { return 0 }
+        let lowerBody: Set<MuscleGroup> = [.quads, .hamstrings, .glutes]
+        if isCompound, loadType == .total, equipment == .barbell || equipment == .machine,
+           lowerBody.contains(muscleGroup) {
+            return max(incrementKg, 5)
+        }
+        return incrementKg
     }
 
     public var usesWeight: Bool { unitType == .weightReps || loadType == .bodyweight || loadType == .assistance }

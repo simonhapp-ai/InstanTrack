@@ -23,6 +23,7 @@ struct RootView: View {
                     .id(session.user.id)
             }
         }
+        .fontDesign(.rounded)
         .animation(.spring(response: 0.5, dampingFraction: 0.85), value: model.hasCompletedOnboarding)
     }
 }

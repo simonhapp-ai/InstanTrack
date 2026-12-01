@@ -99,14 +99,14 @@ enum DemoDataSeeder {
 
         // Today's nutrition: 2,350 kcal · 165 g protein · 230 g carbs · 70 g fat.
         let meals: [(String, NutritionValues, Int)] = [
-            ("Oats with whey & berries", NutritionValues(calories: 650, protein: 45, carbs: 80, fat: 14), 8),
-            ("Chicken, rice & vegetables", NutritionValues(calories: 850, protein: 62, carbs: 95, fat: 18), 12),
-            ("Skyr with banana", NutritionValues(calories: 255, protein: 27, carbs: 35, fat: 1), 16),
-            ("Salmon with potatoes", NutritionValues(calories: 595, protein: 31, carbs: 20, fat: 37), 19),
+            ("Haferflocken mit Whey & Beeren", NutritionValues(calories: 650, protein: 45, carbs: 80, fat: 14), 8),
+            ("Hähnchen, Reis & Gemüse", NutritionValues(calories: 850, protein: 62, carbs: 95, fat: 18), 12),
+            ("Skyr mit Banane", NutritionValues(calories: 255, protein: 27, carbs: 35, fat: 1), 16),
+            ("Lachs mit Kartoffeln", NutritionValues(calories: 595, protein: 31, carbs: 20, fat: 37), 19),
         ]
         for meal in meals {
             let time = day(0, hour: meal.2)
-            store.save(FoodEntry(userId: uid, name: meal.0, amount: 1, unit: "serving", values: meal.1, consumedAt: time), now: time)
+            store.save(FoodEntry(userId: uid, name: meal.0, amount: 1, unit: "Portion", values: meal.1, consumedAt: time), now: time)
         }
 
         // A product for the "Recent foods" list.

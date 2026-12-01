@@ -5,6 +5,7 @@ import InstanTrackKit
 /// AI (or the deterministic fallback) only extracts names and amounts. Nutrition values
 /// always come from local products or Open Food Facts – never from the model.
 struct AIFoodInputView: View {
+    var initialText: String = ""
     let onSaved: () -> Void
     @Environment(SessionServices.self) private var session
     @State private var text = ""
@@ -50,6 +51,12 @@ struct AIFoodInputView: View {
         }
         .navigationTitle("Essen beschreiben")
         .navigationBarTitleDisplayMode(.inline)
+        .task {
+            // Typed on the nutrition screen: interpret right away, no second tap.
+            guard text.isEmpty, !initialText.isEmpty else { return }
+            text = initialText
+            await interpret()
+        }
     }
 
     private func interpret() async {

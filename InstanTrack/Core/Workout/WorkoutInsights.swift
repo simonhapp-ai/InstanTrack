@@ -60,10 +60,17 @@ struct WeekStats {
     var sessionsThisWeek: Int
     /// Rolling last 7 days, oldest first.
     var days: [Day]
-    var setsByMuscle: [MuscleGroup: Int]
+    /// Effective sets per muscle in the last 7 days (primary 1, secondary ½ – see `MuscleVolume`).
+    var setsByMuscle: [MuscleGroup: Double]
     var volumeLast7: Double
     var volumePrevious7: Double
+    var sessionsLast7: Int = 0
+    var sessionsPrevious7: Int = 0
     var lastTrained: [MuscleGroup: Date]
+    /// Start dates of all finished workouts (for the weekly streak).
+    var workoutDates: [Date] = []
+
+    func sets(for muscle: MuscleGroup) -> Int { Int((setsByMuscle[muscle] ?? 0).rounded()) }
 
     var volumeTrend: Double? {
         guard volumePrevious7 > 0 else { return nil }
@@ -81,14 +88,18 @@ struct WeekStats {
         var sessions = 0
         var volumeByDay: [Date: Double] = [:]
         var setsByDay: [Date: Int] = [:]
-        var setsByMuscle: [MuscleGroup: Int] = [:]
+        var setsByMuscle: [MuscleGroup: Double] = [:]
         var lastTrained: [MuscleGroup: Date] = [:]
         var last7 = 0.0, previous7 = 0.0
+        var sessionsLast7 = 0, sessionsPrevious7 = 0
+        var workoutDates: [Date] = []
 
         for session in repository.completedWorkouts() {
             let day = calendar.startOfDay(for: session.startedAt)
             let items = repository.performances(for: session).filter { !$0.sets.isEmpty }
             guard !items.isEmpty else { continue }
+            workoutDates.append(session.startedAt)
+            if day >= start7 { sessionsLast7 += 1 } else if day >= start14 { sessionsPrevious7 += 1 }
             if day >= weekStart {
                 completed.insert(TrainingPlan.weekday(of: session.startedAt, calendar: calendar))
                 sessions += 1
@@ -100,7 +111,9 @@ struct WeekStats {
                 if day >= start7 {
                     volumeByDay[day, default: 0] += volume
                     setsByDay[day, default: 0] += item.sets.count
-                    setsByMuscle[exercise.muscleGroup, default: 0] += item.sets.count
+                    for (muscle, value) in MuscleVolume.sets(for: exercise, count: item.sets.count) {
+                        setsByMuscle[muscle, default: 0] += value
+                    }
                     last7 += volume
                 } else if day >= start14 {
                     previous7 += volume
@@ -112,6 +125,18 @@ struct WeekStats {
             return Day(date: date, volume: volumeByDay[date] ?? 0, sets: setsByDay[date] ?? 0)
         }
         return WeekStats(completedWeekdays: completed, sessionsThisWeek: sessions, days: days, setsByMuscle: setsByMuscle,
-                         volumeLast7: last7, volumePrevious7: previous7, lastTrained: lastTrained)
+                         volumeLast7: last7, volumePrevious7: previous7, sessionsLast7: sessionsLast7,
+                         sessionsPrevious7: sessionsPrevious7, lastTrained: lastTrained, workoutDates: workoutDates)
+    }
+
+    /// Up / steady / down arrow for the Home toolbar (deterministic, see `WeekTrendEngine`).
+    func trend(history: [ExercisePerformance], plannedPerWeek: Int?, now: Date = .now) -> WeekTrendResult {
+        WeekTrendEngine.evaluate(performances: history, volumeLast7: volumeLast7, volumePrevious7: volumePrevious7,
+                                 sessionsLast7: sessionsLast7, sessionsPrevious7: sessionsPrevious7,
+                                 plannedPerWeek: plannedPerWeek, now: now)
+    }
+
+    func trainingStreak(weeklyGoal: Int, now: Date = .now) -> Streak {
+        StreakCalculator.weeklyStreak(sessionDates: workoutDates, weeklyGoal: weeklyGoal, now: now)
     }
 }

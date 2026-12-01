@@ -13,6 +13,24 @@ protocol NutritionRepository: AnyObject {
     @discardableResult func addQuickEntry(name: String, values: NutritionValues, at date: Date) -> FoodEntry
     func deleteEntry(_ entry: FoodEntry)
     func dailyTotals(on day: Date) -> NutritionTotals
+    /// Recent foods with the amount eaten last time – for 1-tap re-logging.
+    func recentFoods(limit: Int) -> [RecentFood]
+    /// Logs a recent food again with the same amount. Local write only.
+    @discardableResult func relog(_ food: RecentFood, at date: Date) -> FoodEntry
+    /// Days with at least one food entry (for the food streak).
+    func loggedDays(since date: Date) -> [Date]
+}
+
+/// A food eaten before, with the last amount.
+struct RecentFood: Identifiable, Hashable {
+    var product: FoodProduct
+    var amount: Double
+    var unit: String
+    var id: UUID { product.id }
+
+    var calories: Double? {
+        NutritionCalculator.values(per100g: product.per100g, amount: amount).calories
+    }
 }
 
 @MainActor
@@ -71,7 +89,7 @@ final class LocalNutritionRepository: NutritionRepository {
     @discardableResult
     func addQuickEntry(name: String, values: NutritionValues, at date: Date = .now) -> FoodEntry {
         store.save(FoodEntry(
-            userId: store.userId, name: name.isEmpty ? "Quick add" : name, amount: 1, unit: "serving",
+            userId: store.userId, name: name.isEmpty ? "Schnell eingetragen" : name, amount: 1, unit: "Portion",
             values: values, consumedAt: date
         ))
     }
@@ -80,6 +98,28 @@ final class LocalNutritionRepository: NutritionRepository {
 
     func dailyTotals(on day: Date) -> NutritionTotals {
         NutritionCalculator.calculateDailyNutrition(entries: entries(on: day), on: day)
+    }
+
+    func recentFoods(limit: Int = 8) -> [RecentFood] {
+        let products = Dictionary(store.all(FoodProduct.self).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var seen = Set<UUID>()
+        return store.all(FoodEntry.self)
+            .sorted { $0.consumedAt > $1.consumedAt }
+            .compactMap { entry -> RecentFood? in
+                guard let id = entry.foodProductId, let product = products[id], seen.insert(id).inserted else { return nil }
+                return RecentFood(product: product, amount: entry.amount, unit: entry.unit)
+            }
+            .prefix(limit)
+            .map { $0 }
+    }
+
+    @discardableResult
+    func relog(_ food: RecentFood, at date: Date = .now) -> FoodEntry {
+        addEntry(product: food.product, amount: food.amount, unit: food.unit, at: date)
+    }
+
+    func loggedDays(since date: Date) -> [Date] {
+        store.recent(FoodEntry.self, since: date).map(\.consumedAt)
     }
 }
 

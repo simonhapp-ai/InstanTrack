@@ -161,8 +161,8 @@ public struct StrengthProfile: Hashable, Sendable {
     /// A working weight for `reps` reps with ~2 reps in reserve, rounded down to the exercise's step.
     public func workingWeight(for exercise: ExerciseDefinition, reps: Int, repsInReserve: Int = 2) -> Double? {
         guard let oneRepMax = estimatedOneRepMax(for: exercise), reps > 0 else { return nil }
-        let raw = oneRepMax / (1 + Double(reps + repsInReserve) / 30)
-        let step = exercise.incrementKg > 0 ? exercise.incrementKg : 1
+        let raw = WorkoutMath.weight(forOneRepMax: oneRepMax, reps: reps + repsInReserve)
+        let step = exercise.weightStep
         return max(step, WorkoutMath.roundDown(raw, step: step))
     }
 
@@ -258,17 +258,17 @@ public enum StrengthProfileBuilder {
         }
 
         // 1. History: best recent estimate per domain (last 8 weeks; older data counts 10 % less).
-        var fromHistory: [String: Double] = [:]
+        //    One session = one value (its best set); a single outlier session can't dominate.
+        var samples: [String: [Double]] = [:]
         let recentCutoff = now.addingTimeInterval(-56 * 86_400)
         let oldestCutoff = now.addingTimeInterval(-365 * 86_400)
         for performance in performances where performance.date >= oldestCutoff {
             guard let exercise = index[performance.exerciseId], let group = exercise.conversionGroup else { continue }
             let decay = performance.date >= recentCutoff ? 1.0 : 0.9
-            for set in performance.sets {
-                guard let value = referenceOneRepMax(exercise, weight: set.weight, reps: set.reps) else { continue }
-                fromHistory[group] = max(fromHistory[group] ?? 0, value * decay)
-            }
+            let best = performance.sets.compactMap { referenceOneRepMax(exercise, weight: $0.weight, reps: $0.reps) }.max()
+            if let best { samples[group, default: []].append(best * decay) }
         }
+        let fromHistory = samples.mapValues(robustBest)
 
         // 2. Benchmarks the user entered.
         var fromBenchmarks: [String: Double] = [:]
@@ -317,6 +317,15 @@ public enum StrengthProfileBuilder {
             endurance: enduranceProfile(endurance ?? EnduranceBenchmarks(), sex: sex, age: age),
             measuredDomainCount: known.count
         )
+    }
+
+    /// The best value, unless it is a lone outlier: with 3+ samples, a best value more than 25 %
+    /// above the runner-up (typo, wrong unit) is replaced by the runner-up.
+    public static func robustBest(_ values: [Double]) -> Double {
+        let sorted = values.sorted(by: >)
+        guard let best = sorted.first else { return 0 }
+        guard sorted.count >= 3, sorted[1] > 0, best > sorted[1] * 1.25 else { return best }
+        return sorted[1]
     }
 
     // MARK: Endurance

@@ -11,6 +11,7 @@ enum AnalyticsEvent: String, CaseIterable, Sendable {
     case conversionUsed = "conversion_used"
     case conversionAdjusted = "conversion_adjusted"
     case workoutCompleted = "workout_completed"
+    case personalRecord = "personal_record"
     case liveActivityStarted = "live_activity_started"
     case liveActivityAction = "live_activity_action"
     case foodAdded = "food_added"
@@ -37,7 +38,7 @@ extension ProductAnalytics {
 final class LocalProductAnalytics: ProductAnalytics {
     /// Keys that are allowed in properties. Anything else is dropped.
     static let allowedPropertyKeys: Set<String> = [
-        "focus", "exercise", "source", "origin", "action", "task", "reason", "count", "mode",
+        "focus", "exercise", "source", "origin", "action", "task", "reason", "count", "mode", "kind",
     ]
 
     private(set) var recordedEvents: [(AnalyticsEvent, [String: String])] = []

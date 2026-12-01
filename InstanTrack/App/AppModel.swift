@@ -101,7 +101,7 @@ final class AppModel {
 
     func launch() async {
         #if DEBUG
-        // Screenshot/QA helper: `-uiPreview home|plan|understand|progress|profile|week|workout|onboarding`.
+        // Screenshot/QA helper: `-uiPreview home|plan|understand|progress|profile|week|nutrition|workout|onboarding`.
         if let screen = defaults.string(forKey: "uiPreview") {
             applyPreview(screen)
             return
@@ -259,6 +259,7 @@ final class AppModel {
         case "progress": selectedTab = .progress
         case "profile": isProfilePresented = true
         case "week": isWeekProgressPresented = true
+        case "nutrition": isNutritionPresented = true
         case "workout": startTodaysWorkout()
         default: selectedTab = .home
         }
@@ -281,14 +282,17 @@ final class AppModel {
         }
     }
 
-    /// "LOS": today's planned workout, otherwise the focus picker.
+    /// "LOS": today's planned workout (on a rest day the next one, like the LOS button),
+    /// started in one step with everything pre-filled. Without a plan: the focus picker.
     func startTodaysWorkout() {
         guard let session else { return }
         if session.workout.isActive {
             isWorkoutPresented = true
             return
         }
-        if let plan = session.plans.currentPlan(), let day = plan.day(for: TrainingPlan.weekday(of: .now)) {
+        let today = TrainingPlan.weekday(of: .now)
+        if let plan = session.plans.currentPlan(),
+           let day = plan.day(for: today) ?? plan.days.first(where: { $0.weekday > today }) ?? plan.days.first {
             session.workout.startWorkout(planned: day.workout)
             isWorkoutPresented = true
         } else {

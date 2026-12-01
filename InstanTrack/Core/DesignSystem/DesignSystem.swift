@@ -1,19 +1,52 @@
 import SwiftUI
 import InstanTrackKit
 
-/// Small, native design system: system fonts (Dynamic Type), semantic colors
-/// (dark/light), large touch targets. No gradients, no gamification.
+/// InstanTrack design system – playful-solid, like a game controller, never noisy:
+/// one brand orange from the logo, flat colours (no gradients, no glow), 2 pt outlines and
+/// "3D" controls with a darker bottom edge that press down on tap. SF Rounded everywhere.
 enum Theme {
+    /// Brand orange (asset: #FF6A00 light / #FF8A1F dark) and its darker edge.
     static let accent = Color.accentColor
-    static let cardBackground = Color(.secondarySystemGroupedBackground)
-    static let background = Color(.systemGroupedBackground)
-    static let positive = Color.green
-    static let corner: CGFloat = 16
+    static let accentEdge = dynamic(light: (0.78, 0.31, 0.0), dark: (0.78, 0.33, 0.0))
+    /// Light orange fill for selected states and highlights.
+    static let accentSoft = dynamic(light: (1.0, 0.93, 0.86), dark: (0.30, 0.17, 0.06))
+
+    static let positive = dynamic(light: (0.35, 0.78, 0.0), dark: (0.40, 0.82, 0.12))
+    static let positiveEdge = dynamic(light: (0.27, 0.62, 0.0), dark: (0.29, 0.62, 0.05))
+    static let gold = dynamic(light: (1.0, 0.78, 0.0), dark: (1.0, 0.80, 0.1))
+    static let goldEdge = dynamic(light: (0.88, 0.62, 0.0), dark: (0.84, 0.62, 0.0))
+    static let negative = dynamic(light: (1.0, 0.29, 0.29), dark: (1.0, 0.38, 0.38))
+    static let negativeEdge = dynamic(light: (0.82, 0.19, 0.19), dark: (0.78, 0.22, 0.22))
+
+    /// Outlines and the edge of neutral controls.
+    static let border = dynamic(light: (0.898, 0.898, 0.898), dark: (0.24, 0.24, 0.26))
+    static let borderEdge = dynamic(light: (0.80, 0.80, 0.80), dark: (0.17, 0.17, 0.18))
+    /// Track behind progress bars and rings.
+    static let track = dynamic(light: (0.93, 0.93, 0.93), dark: (0.20, 0.20, 0.22))
+
+    static let cardBackground = dynamic(light: (1, 1, 1), dark: (0.11, 0.11, 0.12))
+    static let background = dynamic(light: (0.965, 0.965, 0.97), dark: (0, 0, 0))
+    /// Anthracite for illustrations (adapts to dark mode).
+    static let ink = dynamic(light: (0.16, 0.17, 0.19), dark: (0.86, 0.86, 0.88))
+    /// Kept for illustrations: the soft orange fill.
+    static let warmTint = accentSoft
+
+    static let corner: CGFloat = 18
     static let spacing: CGFloat = 16
+    /// The darker edge under 3D controls.
+    static let lip: CGFloat = 4
     /// Minimum height for primary actions during a workout.
-    static let bigButtonHeight: CGFloat = 60
+    static let bigButtonHeight: CGFloat = 58
+
+    static func dynamic(light: (Double, Double, Double), dark: (Double, Double, Double)) -> Color {
+        Color(uiColor: UIColor { traits in
+            let c = traits.userInterfaceStyle == .dark ? dark : light
+            return UIColor(red: c.0, green: c.1, blue: c.2, alpha: 1)
+        })
+    }
 }
 
+/// Flat card with a 2 pt outline – no shadow, no tint.
 struct Card<Content: View>: View {
     var padding: CGFloat = Theme.spacing
     @ViewBuilder var content: Content
@@ -22,7 +55,16 @@ struct Card<Content: View>: View {
         VStack(alignment: .leading, spacing: 10) { content }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(padding)
-            .background(Theme.cardBackground, in: RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
+            .cardSurface()
+    }
+}
+
+extension View {
+    /// White (dark: graphite) surface with the 2 pt outline used by every card.
+    func cardSurface(corner: CGFloat = Theme.corner, highlighted: Bool = false) -> some View {
+        background(Theme.cardBackground, in: RoundedRectangle(cornerRadius: corner, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: corner, style: .continuous)
+                .strokeBorder(highlighted ? Theme.accent : Theme.border, lineWidth: 2))
     }
 }
 
@@ -33,49 +75,170 @@ struct SectionLabel: View {
 
     var body: some View {
         Text(text.uppercased())
-            .font(.caption.weight(.semibold))
+            .font(.caption.weight(.heavy))
             .foregroundStyle(.secondary)
-            .tracking(0.6)
+            .tracking(0.8)
             .accessibilityAddTraits(.isHeader)
     }
 }
 
-struct PrimaryButtonStyle: ButtonStyle {
-    var tint: Color = Theme.accent
+// MARK: - 3D controls
+
+/// Colour set of a 3D control: face, bottom edge, label.
+struct ChunkyPalette {
+    var face: Color
+    var edge: Color
+    var label: Color
+    var outline: Color?
+
+    static let primary = ChunkyPalette(face: Theme.accent, edge: Theme.accentEdge, label: .white)
+    static let success = ChunkyPalette(face: Theme.positive, edge: Theme.positiveEdge, label: .white)
+    static let gold = ChunkyPalette(face: Theme.gold, edge: Theme.goldEdge, label: .white)
+    static let destructive = ChunkyPalette(face: Theme.negative, edge: Theme.negativeEdge, label: .white)
+    static let neutral = ChunkyPalette(face: Theme.cardBackground, edge: Theme.border, label: .primary, outline: Theme.border)
+    static let selected = ChunkyPalette(face: Theme.accentSoft, edge: Theme.accent, label: Theme.accent, outline: Theme.accent)
+    static let disabled = ChunkyPalette(face: Theme.border, edge: Theme.borderEdge, label: Color.secondary)
+}
+
+/// Face + darker edge underneath; pressed, the face sinks onto the edge.
+struct ChunkySurface<S: InsettableShape>: ViewModifier {
+    var palette: ChunkyPalette
+    var shape: S
+    var isPressed: Bool
+    var lip: CGFloat = Theme.lip
+
+    func body(content: Content) -> some View {
+        content
+            .foregroundStyle(palette.label)
+            .background {
+                ZStack {
+                    shape.fill(palette.edge).offset(y: isPressed ? 0 : lip)
+                    shape.fill(palette.face)
+                    if let outline = palette.outline { shape.strokeBorder(outline, lineWidth: 2) }
+                }
+            }
+            .offset(y: isPressed ? lip : 0)
+            .padding(.bottom, lip)
+            .animation(.spring(response: 0.16, dampingFraction: 0.72), value: isPressed)
+    }
+}
+
+extension View {
+    func chunky<S: InsettableShape>(_ palette: ChunkyPalette, shape: S, pressed: Bool = false, lip: CGFloat = Theme.lip) -> some View {
+        modifier(ChunkySurface(palette: palette, shape: shape, isPressed: pressed, lip: lip))
+    }
+
+    func chunky(_ palette: ChunkyPalette, corner: CGFloat = 16, pressed: Bool = false, lip: CGFloat = Theme.lip) -> some View {
+        chunky(palette, shape: RoundedRectangle(cornerRadius: corner, style: .continuous), pressed: pressed, lip: lip)
+    }
+}
+
+/// The app's button: a 3D key that presses down, with a light haptic.
+struct ChunkyButtonStyle: ButtonStyle {
+    enum Size { case large, compact }
+    var palette: ChunkyPalette = .primary
+    var size: Size = .large
+    var fullWidth: Bool? = nil
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
+        let large = size == .large
         configuration.label
-            .font(.headline)
-            .frame(maxWidth: .infinity, minHeight: Theme.bigButtonHeight)
-            .foregroundStyle(.white)
-            .background(
-                (isEnabled ? tint : Color.gray.opacity(0.5))
-                    .opacity(configuration.isPressed ? 0.8 : 1),
-                in: RoundedRectangle(cornerRadius: Theme.corner, style: .continuous)
-            )
-            .scaleEffect(configuration.isPressed ? 0.98 : 1)
+            .font(large ? .headline.weight(.heavy) : .subheadline.weight(.bold))
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .padding(.horizontal, large ? 18 : 12)
+            .frame(maxWidth: (fullWidth ?? large) ? .infinity : nil,
+                   minHeight: large ? Theme.bigButtonHeight - Theme.lip : 44 - 3)
+            .contentShape(Rectangle())
+            .chunky(isEnabled ? palette : .disabled, corner: large ? 16 : 13,
+                    pressed: configuration.isPressed, lip: large ? Theme.lip : 3)
+            .sensoryFeedback(.impact(weight: .light, intensity: 0.7), trigger: configuration.isPressed) { _, new in new }
     }
 }
 
-struct SecondaryButtonStyle: ButtonStyle {
+/// Big round 3D key (LOS).
+struct ChunkyCircleButtonStyle: ButtonStyle {
+    var diameter: CGFloat = 104
+    var palette: ChunkyPalette = .primary
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.subheadline.weight(.semibold))
-            .frame(minWidth: 44, minHeight: 44)
-            .padding(.horizontal, 12)
-            .foregroundStyle(.primary)
-            .background(Color(.tertiarySystemFill).opacity(configuration.isPressed ? 0.6 : 1),
-                        in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .frame(width: diameter, height: diameter)
+            .chunky(palette, shape: Circle(), pressed: configuration.isPressed, lip: 7)
+            .sensoryFeedback(.impact(weight: .medium), trigger: configuration.isPressed) { _, new in new }
     }
 }
 
-extension ButtonStyle where Self == PrimaryButtonStyle {
-    static var primary: PrimaryButtonStyle { PrimaryButtonStyle() }
+typealias PrimaryButtonStyle = ChunkyButtonStyle
+
+/// Compact neutral key (inline actions, steppers).
+struct SecondaryButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        ChunkyButtonStyle(palette: .neutral, size: .compact).makeBody(configuration: configuration)
+    }
+}
+
+extension ButtonStyle where Self == ChunkyButtonStyle {
+    static var primary: ChunkyButtonStyle { ChunkyButtonStyle() }
+    static var success: ChunkyButtonStyle { ChunkyButtonStyle(palette: .success) }
+    static func chunky(_ palette: ChunkyPalette, size: ChunkyButtonStyle.Size = .compact, fullWidth: Bool? = nil) -> ChunkyButtonStyle {
+        ChunkyButtonStyle(palette: palette, size: size, fullWidth: fullWidth)
+    }
 }
 
 extension ButtonStyle where Self == SecondaryButtonStyle {
     static var secondary: SecondaryButtonStyle { SecondaryButtonStyle() }
+}
+
+extension ButtonStyle where Self == ChunkyCircleButtonStyle {
+    static func chunkyCircle(diameter: CGFloat = 104) -> ChunkyCircleButtonStyle { ChunkyCircleButtonStyle(diameter: diameter) }
+}
+
+/// A tappable tile (answers, chips, recent foods): neutral, or orange when selected.
+struct ChunkyTileStyle: ButtonStyle {
+    var isSelected = false
+    var corner: CGFloat = 16
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .contentShape(Rectangle())
+            .chunky(isSelected ? .selected : .neutral, corner: corner, pressed: configuration.isPressed, lip: 3)
+    }
+}
+
+extension ButtonStyle where Self == ChunkyTileStyle {
+    static func tile(selected: Bool = false, corner: CGFloat = 16) -> ChunkyTileStyle { ChunkyTileStyle(isSelected: selected, corner: corner) }
+}
+
+/// Thick, flat progress bar with a highlight stripe (Duolingo-style).
+struct ChunkyProgressBar: View {
+    let value: Double
+    var color: Color = Theme.accent
+    var height: CGFloat = 12
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        GeometryReader { proxy in
+            let width = proxy.size.width * min(1, max(0, value))
+            ZStack(alignment: .leading) {
+                Capsule().fill(Theme.track)
+                if value > 0 {
+                    Capsule().fill(color)
+                        .frame(width: max(height, width))
+                        .overlay(alignment: .top) {
+                            Capsule().fill(.white.opacity(0.3))
+                                .frame(height: height * 0.28)
+                                .padding(.horizontal, height * 0.5)
+                                .padding(.top, height * 0.2)
+                        }
+                }
+            }
+            .animation(reduceMotion ? nil : .spring(response: 0.55, dampingFraction: 0.8), value: value)
+        }
+        .frame(height: height)
+        .accessibilityHidden(true)
+    }
 }
 
 /// Large metric with a label, e.g. "48 min / Duration".
@@ -85,7 +248,7 @@ struct StatTile: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(value).font(.title3.weight(.semibold)).monospacedDigit()
+            Text(value).font(.title3.weight(.heavy)).monospacedDigit()
             Text(label).font(.caption).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -121,7 +284,7 @@ struct SyncStatusLabel: View {
     }
 }
 
-/// Selectable capsule used for multi-choice answers (days, goals, equipment).
+/// Selectable 3D chip used for multi-choice answers (days, goals, equipment).
 struct ChoiceChip: View {
     let title: String
     var symbol: String?
@@ -131,15 +294,13 @@ struct ChoiceChip: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 6) {
-                if let symbol { Image(systemName: symbol).font(.subheadline) }
-                Text(title).font(.subheadline.weight(.medium)).lineLimit(1)
+                if let symbol { Image(systemName: symbol).font(.subheadline.weight(.bold)) }
+                Text(title).font(.subheadline.weight(.bold)).lineLimit(1)
             }
             .padding(.horizontal, 14)
-            .frame(minHeight: 44)
-            .foregroundStyle(isSelected ? Color.white : Color.primary)
-            .background(isSelected ? Theme.accent : Color(.tertiarySystemFill), in: Capsule())
+            .frame(minHeight: 41)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.tile(selected: isSelected, corner: 14))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .sensoryFeedback(.selection, trigger: isSelected)
     }
@@ -196,14 +357,7 @@ struct StrengthBar: View {
                 Spacer()
                 Text(StrengthLevel(index: index).displayName).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
             }
-            GeometryReader { proxy in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(Color(.tertiarySystemFill))
-                    Capsule().fill(Theme.accent.gradient)
-                        .frame(width: max(8, proxy.size.width * min(1, index / 1.6)))
-                }
-            }
-            .frame(height: 8)
+            ChunkyProgressBar(value: index / 1.6, height: 10)
             if let caption { Text(caption).font(.caption2).foregroundStyle(.secondary) }
         }
         .accessibilityElement(children: .combine)
@@ -228,7 +382,7 @@ struct OverviewCard<Content: View>: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, minHeight: 150, maxHeight: .infinity, alignment: .topLeading)
-        .background(Theme.cardBackground, in: RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
+        .cardSurface()
         .contentShape(Rectangle())
     }
 }

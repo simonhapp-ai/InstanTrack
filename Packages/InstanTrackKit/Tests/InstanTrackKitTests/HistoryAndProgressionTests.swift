@@ -69,15 +69,78 @@ final class HistoryTests: XCTestCase {
 }
 
 final class ProgressionTests: XCTestCase {
-    func testSuggestsIncreaseWhenTargetRepsReached() {
+    func testDoubleProgressionIncreasesOnlyWhenEveryWorkingSetReachedTheTop() {
+        // Bench: compound, 6–10. Both sets at 80 kg reached 10 → +2,5 kg, back to 6 reps.
+        // The lighter back-off set (75 kg) doesn't count as a working set.
         let suggestion = ProgressionEngine.suggestNextWeight(
-            lastSets: Fixtures.sets([(80, 10), (80, 9), (75, 10)]), exercise: Fixtures.bench
+            lastSets: Fixtures.sets([(80, 10), (80, 10), (75, 8)]), exercise: Fixtures.bench
         )
         XCTAssertEqual(suggestion?.weight, 82.5)
-        XCTAssertEqual(suggestion?.reps, 10)
-        XCTAssertEqual(suggestion?.repRange, 8...10)
+        XCTAssertEqual(suggestion?.reps, 6)
+        XCTAssertEqual(suggestion?.repRange, 6...10)
         XCTAssertEqual(suggestion?.reason, .increaseWeight)
-        XCTAssertEqual(suggestion?.text(), "82,5 × 8–10")
+        XCTAssertEqual(suggestion?.weightChange, 2.5)
+        XCTAssertEqual(suggestion?.text(), "82,5 × 6–10")
+        XCTAssertEqual(suggestion?.reasonText(), "Oberes Ende geschafft – +2,5 kg")
+
+        // One working set short of the top → same weight, fill up the reps first.
+        let notYet = ProgressionEngine.suggestNextWeight(
+            lastSets: Fixtures.sets([(80, 10), (80, 9), (75, 10)]), exercise: Fixtures.bench
+        )
+        XCTAssertEqual(notYet?.weight, 80)
+        XCTAssertEqual(notYet?.reps, 10)
+        XCTAssertEqual(notYet?.reason, .addRep)
+    }
+
+    func testRepRangesFollowTheExerciseType() {
+        XCTAssertEqual(Fixtures.bench.repRange, 6...10)
+        XCTAssertEqual(ExerciseLibrary.exercise(named: "Squat")!.repRange, 5...8)
+        XCTAssertEqual(Fixtures.lateralRaise.repRange, 10...15)
+        XCTAssertEqual(ExerciseLibrary.exercise(named: "Leg Curl")!.repRange, 8...12)
+        XCTAssertEqual(ExerciseLibrary.exercise(named: "Dumbbell Curl")!.repRange, 8...12)
+        XCTAssertEqual(Fixtures.plank.repRange, 45...60)
+    }
+
+    func testLowerBodyCompoundsProgressInFiveKilograms() {
+        let squat = ExerciseLibrary.exercise(named: "Squat")!
+        XCTAssertEqual(squat.progressionStepKg, 5)
+        XCTAssertEqual(squat.weightStep, 2.5, "the stepper stays at 2,5 kg")
+        XCTAssertEqual(ProgressionEngine.suggestNextWeight(lastSets: Fixtures.sets([(100, 8), (100, 8)]), exercise: squat)?.weight, 105)
+        XCTAssertEqual(ExerciseLibrary.exercise(named: "Deadlift")!.progressionStepKg, 5)
+        XCTAssertEqual(Fixtures.bench.progressionStepKg, 2.5)
+        XCTAssertEqual(Fixtures.dbBench.progressionStepKg, 2)
+        XCTAssertEqual(Fixtures.lateralRaise.progressionStepKg, 1)
+        XCTAssertEqual(ExerciseLibrary.exercise(named: "Leg Extension")!.progressionStepKg, 2.5)
+    }
+
+    func testClearlyBelowTheRangeSuggestsALighterWeight() {
+        // 6–10 range, only 4 reps → about 10 % lighter, rounded down to 2,5 kg.
+        let suggestion = ProgressionEngine.suggestNextWeight(lastSets: Fixtures.sets([(80, 4), (80, 3)]), exercise: Fixtures.bench)
+        XCTAssertEqual(suggestion?.weight, 70)
+        XCTAssertEqual(suggestion?.reps, 6)
+        XCTAssertEqual(suggestion?.reason, .reduceWeight)
+        // One rep short is still inside the normal "add a rep" path.
+        let close = ProgressionEngine.suggestNextWeight(lastSets: Fixtures.sets([(80, 5)]), exercise: Fixtures.bench)
+        XCTAssertEqual(close?.weight, 80)
+        XCTAssertEqual(close?.reps, 6)
+    }
+
+    func testPlannedRepRangeOverridesTheDefault() {
+        // A strength block plans 4–6: 6 reps on every set is the top.
+        let suggestion = ProgressionEngine.suggestNextWeight(
+            lastSets: Fixtures.sets([(100, 6), (100, 6), (100, 6)]), exercise: Fixtures.bench, repRange: 4...6
+        )
+        XCTAssertEqual(suggestion?.weight, 102.5)
+        XCTAssertEqual(suggestion?.reps, 4)
+    }
+
+    func testNextSetInsideAWorkoutOnlyJumpsWhenFarAboveTheRange() {
+        let same = ProgressionEngine.nextSetDraft(after: LoggedSet(setNumber: 1, weight: 80, reps: 10), exercise: Fixtures.bench)
+        XCTAssertEqual(same.weight, 80)
+        XCTAssertEqual(same.setNumber, 2)
+        let jump = ProgressionEngine.nextSetDraft(after: LoggedSet(setNumber: 1, weight: 80, reps: 14), exercise: Fixtures.bench)
+        XCTAssertEqual(jump.weight, 82.5)
+        XCTAssertEqual(jump.reps, 10)
     }
 
     func testKeepsWeightAndAddsRepWhenTargetMissed() {
@@ -88,7 +151,7 @@ final class ProgressionTests: XCTestCase {
     }
 
     func testSmallExercisesUseSmallIncrements() {
-        let suggestion = ProgressionEngine.suggestNextWeight(lastSets: Fixtures.sets([(10, 12)]), exercise: Fixtures.lateralRaise)
+        let suggestion = ProgressionEngine.suggestNextWeight(lastSets: Fixtures.sets([(10, 15)]), exercise: Fixtures.lateralRaise)
         XCTAssertEqual(suggestion?.weight, 11)
     }
 
@@ -191,7 +254,8 @@ final class SummaryTests: XCTestCase {
         XCTAssertEqual(summary.volume, 825 + 742.5 + 560, accuracy: 0.001)
         XCTAssertEqual(summary.lines.first?.delta, .weight(2.5))
         XCTAssertEqual(summary.improvements.map(\.exerciseName), ["Bankdrücken"])
-        XCTAssertEqual(summary.lines.first?.nextTime, "85 × 8–10")
+        // 82,5 × 10, 9 → not every set at the top yet → same weight next time.
+        XCTAssertEqual(summary.lines.first?.nextTime, "82,5 × 6–10")
     }
 
     func testElapsedExcludesPauses() {

@@ -2,7 +2,8 @@ import Charts
 import SwiftUI
 import InstanTrackKit
 
-/// Home: training phase + today, overview (training, food), strength profile, sleep.
+/// Home: coach, today's workout (one tap on LOS), today's rings, setup cards, strength, sleep.
+/// Toolbar left: food streak + 7-day trend; right: profile.
 struct HomeView: View {
     @Environment(AppModel.self) private var model
     @Environment(SessionServices.self) private var session
@@ -10,25 +11,36 @@ struct HomeView: View {
     @State private var sleep: [SleepNight] = []
     @State private var steps: Double?
     @State private var isSettingUpPlan = false
+    @State private var setupSheet: SetupSheet?
+    @AppStorage("home.setupCard.dismissed") private var isSetupDismissed = false
+
+    enum SetupSheet: String, Identifiable {
+        case personal, strength
+        var id: String { rawValue }
+    }
 
     var body: some View {
         let _ = session.store.revision
         let stats = WeekStats.compute(repository: session.workoutRepository, catalog: workout.catalog)
         let plan = session.plans.currentPlan()
+        let weeklyGoal = max(1, plan?.days.count ?? 3)
+        let trend = stats.trend(history: workout.history, plannedPerWeek: plan?.days.count)
+        let foodStreak = session.foodStreak()
 
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    TrainingPhaseCard(plan: plan, stats: stats, onSetup: { isSettingUpPlan = true })
+                    CoachCard(message: CoachEngine.home(coachContext(plan: plan, stats: stats, goal: weeklyGoal, trend: trend.trend)))
 
-                    Text("Übersicht").font(.title3.weight(.semibold)).padding(.top, 4)
-                    HStack(alignment: .top, spacing: 12) {
-                        Button { model.selectedTab = .progress } label: { trainingCard(stats: stats, plan: plan) }
-                            .buttonStyle(.plain)
-                        Button { model.isNutritionPresented = true } label: { foodCard }
-                            .buttonStyle(.plain)
+                    TodayHeroCard(plan: plan, stats: stats, onSetup: { isSettingUpPlan = true })
+
+                    todayRings(stats: stats, goal: weeklyGoal)
+
+                    if !isSetupDismissed, let missing = missingSetup {
+                        SetupCard(missing: missing, onOpen: { setupSheet = $0 }) {
+                            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { isSetupDismissed = true }
+                        }
                     }
-                    .fixedSize(horizontal: false, vertical: true)
 
                     NavigationLink { StrengthProfileView() } label: { StrengthSummaryCard(plan: plan) }
                         .buttonStyle(.plain)
@@ -44,11 +56,21 @@ struct HomeView: View {
             .background(Theme.background)
             .navigationTitle(greeting)
             .toolbar {
-                ToolbarItemGroup(placement: .topBarLeading) {
-                    Button { model.isNutritionPresented = true } label: { Image(systemName: "fork.knife") }
-                        .accessibilityLabel("Ernährung")
-                    Button { model.isWeekProgressPresented = true } label: { Image(systemName: "chart.bar.xaxis") }
-                        .accessibilityLabel("Fortschritt der letzten 7 Tage")
+                if #available(iOS 26, *) {
+                    // Own capsules instead of the shared glass pill, so nothing gets clipped.
+                    ToolbarItem(placement: .topBarLeading) {
+                        FoodStreakBadge(streak: foodStreak) { model.isNutritionPresented = true }
+                    }
+                    .sharedBackgroundVisibility(.hidden)
+                    ToolbarItem(placement: .topBarLeading) {
+                        WeekTrendBadge(result: trend) { model.isWeekProgressPresented = true }
+                    }
+                    .sharedBackgroundVisibility(.hidden)
+                } else {
+                    ToolbarItemGroup(placement: .topBarLeading) {
+                        FoodStreakBadge(streak: foodStreak) { model.isNutritionPresented = true }
+                        WeekTrendBadge(result: trend) { model.isWeekProgressPresented = true }
+                    }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { model.isProfilePresented = true } label: {
@@ -65,6 +87,18 @@ struct HomeView: View {
             .sheet(isPresented: $isSettingUpPlan) {
                 PlanSetupFlow(existing: nil).environment(session).environment(workout)
             }
+            .sheet(item: $setupSheet) { sheet in
+                switch sheet {
+                case .personal:
+                    NavigationStack {
+                        PersonalDataView()
+                            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { setupSheet = nil } } }
+                    }
+                    .environment(session)
+                case .strength:
+                    StrengthEditorView().environment(session).environment(workout)
+                }
+            }
         }
     }
 
@@ -73,59 +107,58 @@ struct HomeView: View {
         return DateText.greeting()
     }
 
-    // MARK: Overview cards
-
-    private func trainingCard(stats: WeekStats, plan: TrainingPlan?) -> some View {
-        OverviewCard(title: "Training", symbol: "figure.strengthtraining.traditional") {
-            HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Text("\(stats.sessionsThisWeek)").font(.title.weight(.bold)).monospacedDigit()
-                Text("von \(plan?.days.count ?? 3)").font(.subheadline).foregroundStyle(.secondary)
-            }
-            Text("Einheiten diese Woche").font(.caption).foregroundStyle(.secondary)
-            Chart(stats.days) { day in
-                BarMark(x: .value("Tag", day.date, unit: .day), y: .value("Volumen", day.volume))
-                    .foregroundStyle(Theme.accent.gradient)
-                    .cornerRadius(3)
-            }
-            .chartXAxis(.hidden)
-            .chartYAxis(.hidden)
-            .frame(height: 36)
-            .accessibilityHidden(true)
-            if let trend = stats.volumeTrend {
-                Label("\(trend >= 0 ? "+" : "")\(Int((trend * 100).rounded())) % Volumen",
-                      systemImage: trend >= 0 ? "arrow.up.right" : "arrow.down.right")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(trend >= 0 ? Theme.positive : .secondary)
-            }
-        }
+    private func coachContext(plan: TrainingPlan?, stats: WeekStats, goal: Int, trend: WeekTrend) -> CoachEngine.HomeContext {
+        let today = TrainingPlan.weekday(of: .now)
+        let next = plan?.days.first { $0.weekday > today } ?? plan?.days.first
+        return CoachEngine.HomeContext(
+            isWorkoutActive: workout.isActive,
+            trainedToday: stats.completedWeekdays.contains(today),
+            plannedTodayTitle: plan?.day(for: today)?.workout.title,
+            nextPlanned: next.map { "\(PlanDay.longName($0.weekday)) – \($0.workout.title)" },
+            sessionsThisWeek: stats.sessionsThisWeek,
+            weeklyGoal: plan == nil ? 0 : goal,
+            trend: trend
+        )
     }
 
-    private var foodCard: some View {
+    /// Progressive disclosure: details the short onboarding skipped.
+    private var missingSetup: Set<SetupSheet>? {
+        let profile = session.profile
+        var missing = Set<SetupSheet>()
+        if profile.sex == nil || profile.birthYear == nil || session.profiles.bodyWeights().isEmpty { missing.insert(.personal) }
+        if (profile.strengthBenchmarks ?? []).isEmpty && workout.history.isEmpty { missing.insert(.strength) }
+        return missing.isEmpty ? nil : missing
+    }
+
+    // MARK: Today rings
+
+    private func todayRings(stats: WeekStats, goal: Int) -> some View {
         let totals = session.nutrition.dailyTotals(on: .now)
-        let target = Double(session.profile.calorieTarget ?? 2_400)
-        return OverviewCard(title: "Essen", symbol: "fork.knife") {
-            Gauge(value: min(totals.calories, target), in: 0...target) {
-                Text("kcal")
-            } currentValueLabel: {
-                Text(totals.calories.roundedText).font(.caption.weight(.bold)).monospacedDigit()
+        let profile = session.profile
+        return Card {
+            HStack {
+                SectionLabel("Heute")
+                Spacer()
+                Button("Essen eintragen") { model.isNutritionPresented = true }
+                    .font(.subheadline.weight(.semibold))
             }
-            .gaugeStyle(.accessoryCircularCapacity)
-            .tint(Theme.accent)
-            .accessibilityLabel("\(totals.calories.roundedText) von \(Int(target)) Kilokalorien")
-            HStack(spacing: 8) {
-                macro("Eiweiß", totals.protein)
-                macro("KH", totals.carbs)
-                macro("Fett", totals.fat)
+            HStack(alignment: .top) {
+                Button { model.isNutritionPresented = true } label: {
+                    RingStat(title: "Kalorien", value: totals.calories, total: profile.calorieTarget.map(Double.init), unit: "kcal")
+                }
+                .buttonStyle(.plain)
+                Button { model.isNutritionPresented = true } label: {
+                    RingStat(title: "Eiweiß", value: totals.protein, total: profile.proteinTarget.map(Double.init), unit: "g",
+                             color: Theme.positive)
+                }
+                .buttonStyle(.plain)
+                Button { model.isWeekProgressPresented = true } label: {
+                    RingStat(title: "Training", value: Double(stats.sessionsThisWeek), total: Double(goal), unit: "Woche",
+                             color: Theme.gold)
+                }
+                .buttonStyle(.plain)
             }
         }
-    }
-
-    private func macro(_ label: String, _ grams: Double) -> some View {
-        VStack(spacing: 0) {
-            Text("\(grams.roundedText) g").font(.caption.weight(.semibold)).monospacedDigit()
-            Text(label).font(.caption2).foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity)
     }
 
     // MARK: Sleep
@@ -158,7 +191,7 @@ struct HomeView: View {
                 Text("Ø \(average.formatted(.number.precision(.fractionLength(1)))) h pro Nacht").font(.headline)
                 Chart(sleep) { night in
                     BarMark(x: .value("Nacht", night.date, unit: .day), y: .value("Stunden", night.hoursAsleep))
-                        .foregroundStyle(Color.indigo.opacity(night.hoursAsleep >= 7 ? 1 : 0.5).gradient)
+                        .foregroundStyle(Color.indigo.opacity(night.hoursAsleep >= 7 ? 1 : 0.5))
                         .cornerRadius(3)
                     RuleMark(y: .value("Ziel", 7)).foregroundStyle(.secondary.opacity(0.4)).lineStyle(StrokeStyle(dash: [4]))
                 }
@@ -177,8 +210,8 @@ struct HomeView: View {
     }
 }
 
-/// "Trainingsphase" with today's workout and the big start button.
-struct TrainingPhaseCard: View {
+/// Today's workout with the big LOS button – one tap starts it with prefilled weights.
+struct TodayHeroCard: View {
     let plan: TrainingPlan?
     let stats: WeekStats
     let onSetup: () -> Void
@@ -193,30 +226,10 @@ struct TrainingPhaseCard: View {
                 Spacer()
                 Text(phaseText).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
             }
-            if workout.isActive {
-                Text(workout.currentExercise?.title ?? "Training läuft").font(.title3.weight(.semibold))
-                Text("\(workout.totalCompletedSets) Sätze erledigt").font(.subheadline).foregroundStyle(.secondary)
+            if let plan {
+                LosButton(plan: plan, completed: stats.completedWeekdays)
+            } else if workout.isActive {
                 Button("Training fortsetzen") { model.isWorkoutPresented = true }.buttonStyle(.primary)
-            } else if let plan {
-                let today = TrainingPlan.weekday(of: .now)
-                if let day = plan.day(for: today) {
-                    Text("Heute: \(day.workout.title)").font(.title3.weight(.semibold))
-                    Text("\(day.workout.exercises.count) Übungen · ca. \(day.workout.estimatedMinutes(exercise: workout.catalog.exercise(id:))) min")
-                        .font(.subheadline).foregroundStyle(.secondary)
-                    Button {
-                        model.start(day.workout)
-                    } label: {
-                        Label(stats.completedWeekdays.contains(today) ? "Noch eine Einheit" : "Training starten", systemImage: "play.fill")
-                    }
-                    .buttonStyle(.primary)
-                } else {
-                    Text("Heute ist Pause").font(.title3.weight(.semibold))
-                    if let next = plan.days.first(where: { $0.weekday > today }) ?? plan.days.first {
-                        Text("Nächstes Training: \(PlanDay.longName(next.weekday)) – \(next.workout.title)")
-                            .font(.subheadline).foregroundStyle(.secondary)
-                        Button("Trotzdem trainieren") { model.start(next.workout) }.buttonStyle(.secondary)
-                    }
-                }
             } else {
                 Text("Noch kein Trainingsplan").font(.title3.weight(.semibold))
                 Text("Erstelle in einer Minute deinen Plan – oder trainiere heute frei.")
@@ -245,6 +258,49 @@ struct TrainingPhaseCard: View {
             }
         }
         return text
+    }
+}
+
+/// "Mach die App genauer": the details the short onboarding skipped, one tap each, dismissable.
+struct SetupCard: View {
+    let missing: Set<HomeView.SetupSheet>
+    let onOpen: (HomeView.SetupSheet) -> Void
+    let onDismiss: () -> Void
+
+    var body: some View {
+        Card {
+            HStack {
+                SectionLabel("Genauere Startgewichte")
+                Spacer()
+                Button("Später", action: onDismiss).font(.subheadline).foregroundStyle(.secondary)
+            }
+            Text("Zwei Minuten, die jede Gewichtsempfehlung genauer machen. Alles optional.")
+                .font(.subheadline).foregroundStyle(.secondary)
+            if missing.contains(.personal) {
+                setupRow("person.fill", "Über dich", "Geschlecht, Alter, Körpergewicht") { onOpen(.personal) }
+            }
+            if missing.contains(.strength) {
+                setupRow("bolt.heart.fill", "Kraft & Ausdauer", "2–3 Bestwerte, z. B. Bankdrücken") { onOpen(.strength) }
+            }
+        }
+    }
+
+    private func setupRow(_ symbol: String, _ title: String, _ detail: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Image(systemName: symbol).font(.subheadline.weight(.bold)).foregroundStyle(Theme.accent).frame(width: 32, height: 32)
+                    .background(Theme.accentSoft, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title).font(.subheadline.weight(.semibold))
+                    Text(detail).font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }
 

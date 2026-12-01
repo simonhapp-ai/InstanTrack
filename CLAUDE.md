@@ -58,7 +58,17 @@ training assistant, never like a database.
   No god objects, no third-party dependencies beyond `supabase-swift` without a strong reason.
 * Pure logic goes into `InstanTrackKit` with XCTest coverage.
 * UI: native SwiftUI, semantic colors, Dynamic Type, VoiceOver labels, ≥44 pt targets, spring
-  animations only where they guide attention, respect Reduce Motion. No gamification.
+  animations only where they guide attention, respect Reduce Motion.
+* **One coherent look (Duolingo/Yazio-like, see `DesignSystem.swift`):** brand orange from the logo
+  + `Theme` tokens only, SF Rounded, flat colours (no gradients, no glow shadows), cards via
+  `Card`/`cardSurface()` (2 pt outline), every control is a 3D key with a darker bottom edge:
+  `.primary`, `.secondary`, `.success`, `.chunky(…)`, `.tile(selected:)`, `.chunkyCircle()`;
+  progress via `ChunkyProgressBar`/`ProgressRing`. No ad-hoc button backgrounds.
+* **Tasteful, non-blocking gamification.** Allowed: food and training streaks, daily macro/volume
+  progress rings, subtle PR celebrations (short glow + haptic on a new best), milestone cards in
+  the workout summary, the coach/mascot on resting/overview screens (Home, Nutrition – never in
+  the set logger). Forbidden: blocking popups during a workout, extra mandatory taps, cluttered
+  screens. Streak/trend/PR logic is deterministic and lives in `InstanTrackKit`.
 
 ## Navigation (from the UI sketch)
 
@@ -66,7 +76,7 @@ Tabs: Home · Plan · Verstehen · Fortschritt. Home toolbar: food + 7-day progr
 (right). Settings live in the profile. The body map is a SceneKit placeholder whose muscle nodes are
 named after `MuscleGroup` raw values – keep that contract when swapping in a real model.
 
-Debug screenshots without tapping: launch with `-uiPreview home|plan|understand|progress|profile|week|workout|onboarding`.
+Debug screenshots without tapping: launch with `-uiPreview home|plan|understand|progress|profile|week|nutrition|workout|onboarding`.
 
 ## Verify after every change
 

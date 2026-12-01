@@ -1,9 +1,11 @@
 import SwiftUI
 import InstanTrackKit
 
-/// Long first-run onboarding: who you are, what you can do (strength + endurance),
-/// your first training plan, Apple Health (steps + sleep), bio age, account.
-/// Every answer is optional where possible; the strength profile updates live.
+/// First run in under a minute: goal, experience, where and when you train → your plan.
+/// Then Apple Health (steps + sleep, optional) and how to save. Everything else – body data,
+/// strength benchmarks, endurance, limitations, preferences, bio age – comes later as
+/// optional cards on Home and in the profile (progressive disclosure). Replaying from the
+/// profile shows every step.
 struct OnboardingFlow: View {
     enum Mode {
         case newUser
@@ -24,9 +26,12 @@ struct OnboardingFlow: View {
     @State private var step: Step = .welcome
     @State private var didLoad = false
 
+    /// Minimal path to the first workout. Optional details live on Home / in the profile.
+    static let quickSteps: [Step] = [.welcome, .goal, .experience, .location, .schedule, .summary, .health, .account]
+
     private var steps: [Step] {
         switch mode {
-        case .newUser: Step.allCases
+        case .newUser: Self.quickSteps
         case .update: Step.allCases.filter { $0 != .welcome && $0 != .account }
         }
     }
@@ -75,8 +80,8 @@ struct OnboardingFlow: View {
             } else {
                 Color.clear.frame(width: 44, height: 44)
             }
-            ProgressView(value: Double(position + 1), total: Double(steps.count))
-                .tint(Theme.accent)
+            ChunkyProgressBar(value: Double(position + 1) / Double(steps.count), height: 14)
+                .accessibilityElement()
                 .accessibilityLabel("Schritt \(position + 1) von \(steps.count)")
             if case .update = mode {
                 Button("Abbrechen") { model.isOnboardingReplayPresented = false }.font(.subheadline)
@@ -176,11 +181,11 @@ private struct WelcomeStep: View {
             LogoMark().frame(height: 72)
             VStack(alignment: .leading, spacing: 10) {
                 Text("Du trainierst.\nWir merken uns alles.").font(.largeTitle.bold()).tracking(-0.5)
-                Text("In ein paar Minuten kennt die App deine Kraft, deine Ausdauer und deinen Alltag – und baut daraus deinen ersten Plan.")
+                Text("Vier kurze Fragen, dann steht dein erster Plan – mit passenden Startgewichten.")
                     .foregroundStyle(.secondary)
             }
             VStack(alignment: .leading, spacing: 16) {
-                feature("bolt.heart.fill", "Kennt deine Kraft", "Ein paar Bestwerte reichen – die App überträgt sie auf jede Übung.")
+                feature("bolt.heart.fill", "Lernt deine Kraft", "Aus jedem Satz – und aus Bestwerten, wenn du magst.")
                 feature("calendar", "Dein Plan", "Für Gym oder Zuhause, passend zu deinen Tagen und Zielen.")
                 feature("hand.tap.fill", "Ein Tap pro Satz", "Letztes Mal ist immer sichtbar, der nächste Satz vorbereitet.")
             }
@@ -390,7 +395,8 @@ private struct SummaryStep: View {
         let plan = PlanGenerator.generate(draft.planRequest, userId: UUID())
         let display = WeightDisplay(unit: draft.units)
         VStack(alignment: .leading, spacing: 20) {
-            StepHeader(eyebrow: "Zusammenfassung", title: "Das weiß die App jetzt über dich")
+            StepHeader(eyebrow: "Fertig", title: "Dein Plan steht",
+                       message: "Startgewichte sind geschätzt und werden mit jedem Satz genauer. Details wie Körperdaten oder Bestwerte kannst du später ergänzen.")
             Card {
                 StrengthPreview(profile: profile)
                 if let vo2 = profile.endurance.vo2max, let level = profile.endurance.cardioLevel {
@@ -516,48 +522,55 @@ private struct AccountStep: View {
     @State private var password = ""
     @State private var isBusy = false
     @State private var message: String?
+    @State private var isShowingAccount = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
-            StepHeader(eyebrow: "Fast fertig", title: "Wo sollen wir uns alles merken?",
-                       message: "Mit Konto sind deine Daten gesichert und auf allen Geräten da.")
-            if model.isCloudAvailable {
-                VStack(spacing: 12) {
-                    TextField("E-Mail", text: $email)
-                        .textContentType(.emailAddress).keyboardType(.emailAddress)
-                        .textInputAutocapitalization(.never).autocorrectionDisabled()
-                        .padding(14).background(Theme.cardBackground, in: RoundedRectangle(cornerRadius: 12))
-                    SecureField("Passwort (mind. 8 Zeichen)", text: $password)
-                        .textContentType(.newPassword)
-                        .padding(14).background(Theme.cardBackground, in: RoundedRectangle(cornerRadius: 12))
-                    Button {
-                        createAccount()
-                    } label: {
-                        if isBusy { ProgressView().tint(.white) } else { Text("Konto erstellen") }
-                    }
-                    .buttonStyle(.primary)
-                    .disabled(isBusy || email.isEmpty || password.count < 8)
-                    if let message { Text(message).font(.footnote).foregroundStyle(.secondary) }
-                }
-            }
+            StepHeader(eyebrow: "Los geht's", title: "Wo sollen wir uns alles merken?",
+                       message: "Starte direkt – ein Konto zum Sichern auf allen Geräten kannst du jederzeit später anlegen.")
             VStack(spacing: 10) {
                 Button {
                     model.finishOnboarding(draft)
                     model.startLocal()
                 } label: {
-                    Label("Ohne Konto starten", systemImage: "iphone").frame(maxWidth: .infinity)
+                    Label("Ohne Konto starten", systemImage: "bolt.fill").frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.secondary)
-                Text("Deine Daten bleiben nur auf diesem Gerät. Ein Konto kannst du später anlegen.")
+                .buttonStyle(.primary)
+                Text("Deine Daten bleiben auf diesem Gerät.")
                     .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                Button("Demo mit Beispieldaten ansehen") {
-                    model.finishOnboarding(draft)
-                    model.startDemo()
-                }
-                .font(.subheadline)
-                .padding(.top, 8)
             }
             .frame(maxWidth: .infinity)
+            if model.isCloudAvailable {
+                DisclosureGroup(isExpanded: $isShowingAccount) {
+                    VStack(spacing: 12) {
+                        TextField("E-Mail", text: $email)
+                            .textContentType(.emailAddress).keyboardType(.emailAddress)
+                            .textInputAutocapitalization(.never).autocorrectionDisabled()
+                            .padding(14).background(Theme.cardBackground, in: RoundedRectangle(cornerRadius: 12))
+                        SecureField("Passwort (mind. 8 Zeichen)", text: $password)
+                            .textContentType(.newPassword)
+                            .padding(14).background(Theme.cardBackground, in: RoundedRectangle(cornerRadius: 12))
+                        Button {
+                            createAccount()
+                        } label: {
+                            if isBusy { ProgressView() } else { Text("Konto erstellen") }
+                        }
+                        .buttonStyle(.secondary)
+                        .disabled(isBusy || email.isEmpty || password.count < 8)
+                        if let message { Text(message).font(.footnote).foregroundStyle(.secondary) }
+                    }
+                    .padding(.top, 8)
+                } label: {
+                    Label("Lieber gleich mit Konto", systemImage: "icloud").font(.subheadline.weight(.semibold))
+                }
+            }
+            Button("Demo mit Beispieldaten ansehen") {
+                model.finishOnboarding(draft)
+                model.startDemo()
+            }
+            .font(.subheadline)
+            .frame(maxWidth: .infinity)
+            .padding(.top, 8)
         }
     }
 
@@ -590,19 +603,16 @@ struct SelectableCard: View {
         Button(action: action) {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.body.weight(.semibold))
+                    Text(title).font(.body.weight(.heavy)).foregroundStyle(isSelected ? Theme.accent : .primary)
                     Text(detail).font(.subheadline).foregroundStyle(.secondary)
                 }
                 Spacer()
                 Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                    .font(.title3).foregroundStyle(isSelected ? Theme.accent : Color.secondary.opacity(0.4))
+                    .font(.title3.weight(.bold)).foregroundStyle(isSelected ? Theme.accent : Theme.border)
             }
             .padding(16)
-            .background(Theme.cardBackground, in: RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: Theme.corner, style: .continuous).stroke(isSelected ? Theme.accent : .clear, lineWidth: 2))
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.tile(selected: isSelected))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .sensoryFeedback(.selection, trigger: isSelected)
     }
