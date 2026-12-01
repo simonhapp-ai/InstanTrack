@@ -15,10 +15,7 @@ struct LoginView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 VStack(alignment: .leading, spacing: 8) {
-                    Image(systemName: "chart.bar.fill")
-                        .font(.system(size: 44))
-                        .foregroundStyle(Theme.accent)
-                        .accessibilityHidden(true)
+                    LogoMark().frame(height: 56)
                     Text(model.configuration.appName).font(.largeTitle.bold())
                     Text("Du trainierst. Wir merken uns alles.")
                         .font(.title3)

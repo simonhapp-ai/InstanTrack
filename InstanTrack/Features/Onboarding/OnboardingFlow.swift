@@ -173,7 +173,7 @@ private struct WelcomeStep: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 28) {
             Spacer(minLength: 12)
-            Image(systemName: "chart.bar.fill").font(.system(size: 52)).foregroundStyle(Theme.accent).accessibilityHidden(true)
+            LogoMark().frame(height: 72)
             VStack(alignment: .leading, spacing: 10) {
                 Text("Du trainierst.\nWir merken uns alles.").font(.largeTitle.bold()).tracking(-0.5)
                 Text("In ein paar Minuten kennt die App deine Kraft, deine Ausdauer und deinen Alltag – und baut daraus deinen ersten Plan.")

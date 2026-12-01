@@ -160,6 +160,19 @@ npx supabase functions deploy gemini-parser --use-api
 
 With your own team, Xcode registers these automatically (automatic signing).
 
+### App icon & logo
+
+The icon is a layered Icon Composer document (`InstanTrack/Resources/AppIcon.icon`, Liquid Glass on
+iOS 26+; Xcode derives the flat icons for iOS 17/18). It is generated from one geometry together with
+the flat logo (`design/app-icon/InstanTrack-logo.svg`) and the SwiftUI `LogoMark`:
+
+```bash
+npm run gen:icon
+```
+
+Previews of all variants (light, dark, tinted, clear) are in `design/app-icon/`; render them with
+Xcode's `ictool` (`Icon Composer.app/Contents/Executables/ictool … --export-image`).
+
 ### Open Food Facts
 
 Barcode lookup and search use the public API directly via `URLSession`
