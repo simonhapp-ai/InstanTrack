@@ -24,6 +24,12 @@ struct LoginView: View {
                 .padding(.top, 48)
 
                 if model.isCloudAvailable {
+                    SocialSignInButtons()
+                    HStack(spacing: 10) {
+                        Rectangle().fill(Theme.border).frame(height: 2)
+                        Text("oder mit E-Mail").font(.caption.weight(.heavy)).foregroundStyle(.secondary).fixedSize()
+                        Rectangle().fill(Theme.border).frame(height: 2)
+                    }
                     VStack(spacing: 12) {
                         TextField("E-Mail", text: $email)
                             .textContentType(.emailAddress)
@@ -34,14 +40,14 @@ struct LoginView: View {
                             .submitLabel(.next)
                             .onSubmit { focusedField = .password }
                             .padding()
-                            .background(Theme.cardBackground, in: RoundedRectangle(cornerRadius: 12))
+                            .cardSurface(corner: 14)
                         SecureField("Passwort", text: $password)
                             .textContentType(.password)
                             .focused($focusedField, equals: .password)
                             .submitLabel(.go)
                             .onSubmit(submit)
                             .padding()
-                            .background(Theme.cardBackground, in: RoundedRectangle(cornerRadius: 12))
+                            .cardSurface(corner: 14)
                         if let message {
                             Text(message).font(.footnote).foregroundStyle(.secondary)
                                 .frame(maxWidth: .infinity, alignment: .leading)

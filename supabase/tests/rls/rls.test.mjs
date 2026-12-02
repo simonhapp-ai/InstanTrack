@@ -226,6 +226,41 @@ test('split and adapted weeks belong to the plan owner and are validated', async
   await as(USER_A, `update public.training_plans set split = null, week_overrides = null, updated_at = now() where id = $1`, [plan])
 })
 
+test('sports on the profile and plan are owner-only and validated', async () => {
+  const plan = 'aa000000-0000-4000-8000-0000000000c1'
+  await as(USER_A, `update public.profiles set disciplines = array['hyrox', 'running'], updated_at = now() where id = $1`, [USER_A])
+  assert.deepEqual((await as(USER_A, 'select disciplines from public.profiles')).rows[0].disciplines, ['hyrox', 'running'])
+  assert.equal((await as(USER_B, `update public.profiles set disciplines = array['running'] where id = $1`, [USER_A])).affectedRows, 0)
+  await rejects(as(USER_A, `update public.profiles set disciplines = array['darts'] where id = $1`, [USER_A]), /check constraint/)
+  await as(USER_A, `update public.training_plans set disciplines = array['running', 'strength'], updated_at = now() where id = $1`, [plan])
+  assert.deepEqual((await as(USER_A, 'select disciplines from public.training_plans where id = $1', [plan])).rows[0].disciplines,
+    ['running', 'strength'])
+  await rejects(as(USER_A, `update public.training_plans set disciplines = array['chess'] where id = $1`, [plan]), /check constraint/)
+  await as(USER_A, `update public.training_plans set disciplines = null, updated_at = now() where id = $1`, [plan])
+})
+
+test('sport activities (runs, rides, Hyrox) are private, validated and synced', async () => {
+  const run = 'aa000000-0000-4000-8000-0000000000d1'
+  await as(USER_A, `insert into public.sport_activities (id, user_id, discipline, title, started_at, duration_seconds,
+    distance_meters, effort, blocks_completed, blocks_planned) values ($1, $2, 'running', 'Lockerer Lauf', now(), 1800, 5200, 4, 1, 1)`,
+  [run, USER_A])
+  const row = (await as(USER_A, 'select distance_meters, synced_at from public.sport_activities where id = $1', [run])).rows[0]
+  assert.equal(row.distance_meters, 5200)
+  assert.ok(row.synced_at)
+  assert.equal((await as(USER_B, 'select id from public.sport_activities')).rows.length, 0)
+  assert.equal((await as(USER_B, `update public.sport_activities set title = 'x' where id = $1`, [run])).affectedRows, 0)
+  assert.equal((await as(USER_B, `delete from public.sport_activities where id = $1`, [run])).affectedRows, 0)
+  await rejects(as(USER_B, `insert into public.sport_activities (id, user_id, discipline, title, started_at, duration_seconds)
+    values (gen_random_uuid(), $1, 'running', 'x', now(), 60)`, [USER_A]), /row-level security/)
+  await rejects(as(null, 'select * from public.sport_activities'), /permission denied/)
+  await rejects(as(USER_A, `insert into public.sport_activities (id, user_id, discipline, title, started_at, duration_seconds)
+    values (gen_random_uuid(), $1, 'darts', 'x', now(), 60)`, [USER_A]), /check constraint/)
+  await rejects(as(USER_A, `insert into public.sport_activities (id, user_id, discipline, title, started_at, duration_seconds, effort)
+    values (gen_random_uuid(), $1, 'running', 'x', now(), 60, 11)`, [USER_A]), /check constraint/)
+  // Soft delete like every synced table.
+  await as(USER_A, `update public.sport_activities set deleted_at = now(), updated_at = now() where id = $1`, [run])
+})
+
 test('articles and the exercise library (German names) are public, read-only content', async () => {
   const articles = await as(null, 'select slug, title from public.articles')
   assert.ok(articles.rows.length >= 8)

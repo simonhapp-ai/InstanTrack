@@ -44,7 +44,9 @@ struct PlanView: View {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
                             ForEach(plans) { item in
-                                ChoiceChip(title: item.location.displayName, symbol: item.location.symbol,
+                                let sport = item.sports.first ?? .strength
+                                ChoiceChip(title: item.sports == [.strength] ? item.location.displayName : sport.displayName,
+                                           symbol: item.sports == [.strength] ? item.location.symbol : sport.symbol,
                                            isSelected: item.id == plan?.id) { selectedPlanId = item.id }
                             }
                             Button { setup = .new } label: {
@@ -75,6 +77,12 @@ struct PlanView: View {
                             .accessibilityHint("Urlaub, Reise oder wenig Zeit – die Woche passt sich an, deine Ziele bleiben.")
                             Button { setup = .edit(base) } label: { Label("Plan ändern", systemImage: "slider.horizontal.3") }
                                 .buttonStyle(.chunky(.neutral, size: .compact, fullWidth: true))
+                        }
+                        if !workout.isActive {
+                            Button { model.isEntryPresented = true } label: {
+                                Label("Eigenes Training eintragen oder diktieren", systemImage: "mic.fill")
+                            }
+                            .buttonStyle(.chunky(.neutral, size: .compact, fullWidth: true))
                         }
                         if let nextWeek {
                             AdaptedWeekBanner(week: nextWeek, goals: session.weekGoals(for: base), title: "Nächste Woche angepasst") {
@@ -123,6 +131,10 @@ struct PlanView: View {
 
     private func openPreviewIfNeeded() {
         #if DEBUG
+        if model.opensPlanSetup {
+            model.opensPlanSetup = false
+            setup = .new
+        }
         guard let preview = model.weekAdjustPreview, let plan = session.plans.currentPlan() else { return }
         model.weekAdjustPreview = nil
         adjusting = WeekTarget(plan: plan, nextWeek: false, text: preview.text, scrollsToPreview: preview.scrolls)
@@ -154,8 +166,7 @@ struct WeekPathView: View {
                         if done {
                             Image(systemName: "checkmark").font(.subheadline.weight(.bold)).foregroundStyle(.white)
                         } else if let planned {
-                            let calisthenics = planned.workout.title.hasPrefix("Calisthenics")
-                            Image(systemName: calisthenics ? DaySetting.bodyweight.symbol : "dumbbell.fill")
+                            Image(systemName: planned.workout.daySymbol)
                                 .font(.caption.weight(.bold)).foregroundStyle(isAdapted ? Theme.training : Theme.accent)
                         } else {
                             Text("P").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
@@ -183,6 +194,7 @@ struct LosButton: View {
     let plan: TrainingPlan
     let completed: Set<Int>
     @Environment(AppModel.self) private var model
+    @Environment(SessionServices.self) private var session
     @Environment(WorkoutService.self) private var workout
 
     var body: some View {
@@ -198,6 +210,7 @@ struct LosButton: View {
                 }
             }
             .buttonStyle(.chunkyCircle(diameter: 104))
+            .firstStepBadge(!session.isDone(.workout, photos: model.photos))
             .sensoryFeedback(.impact(weight: .medium), trigger: workout.isActive)
             .accessibilityLabel(workout.isActive ? "Training fortsetzen" : "Training starten")
             VStack(alignment: .leading, spacing: 4) {
@@ -207,7 +220,7 @@ struct LosButton: View {
                     Text(day.weekday == today ? "Heute" : (completed.contains(today) ? "Nächstes" : "Heute Pause · nächstes"))
                         .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                     Text(day.workout.title).font(.title3.weight(.semibold))
-                    Text("\(day.workout.exercises.count) Übungen · ca. \(day.workout.estimatedMinutes(exercise: workout.catalog.exercise(id:))) min")
+                    Text(day.workout.subtitle(minutes: day.workout.estimatedMinutes(exercise: workout.catalog.exercise(id:))))
                         .font(.subheadline).foregroundStyle(.secondary)
                 }
             }
@@ -228,6 +241,7 @@ struct PlanDayCard: View {
         VStack(alignment: .leading, spacing: 10) {
             Button(action: onToggle) {
                 HStack {
+                    Image(systemName: day.workout.daySymbol).font(.headline).foregroundStyle(Theme.accent).frame(width: 28)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(PlanDay.longName(day.weekday)).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                         Text(day.workout.title).font(.headline)
@@ -240,14 +254,20 @@ struct PlanDayCard: View {
             }
             .buttonStyle(.plain)
             if isExpanded {
+                if let blocks = day.workout.blocks {
+                    SessionBlocksList(blocks: blocks)
+                    if let last = workout.lastSportActivity(for: day.workout) { LastSessionLine(activity: last) }
+                }
                 ForEach(day.workout.exercises) { planned in
                     if let exercise = workout.catalog.exercise(id: planned.exerciseId) {
                         PlannedExerciseRow(planned: planned, exercise: exercise)
                     }
                 }
-                Button { model.start(day.workout) } label: { Label("Dieses Training starten", systemImage: "play.fill") }
-                    .buttonStyle(.secondary)
-                    .disabled(workout.isActive)
+                Button { model.start(day.workout) } label: {
+                    Label(day.workout.isSession ? "Diese Einheit starten" : "Dieses Training starten", systemImage: "play.fill")
+                }
+                .buttonStyle(.secondary)
+                .disabled(workout.isActive && !day.workout.isSession)
             }
         }
         .padding(14)
@@ -255,32 +275,43 @@ struct PlanDayCard: View {
     }
 }
 
-/// Create or adjust a plan in five short steps.
+/// Create or adjust a plan: sport first, then place and equipment, rhythm, favourites, goals.
 struct PlanSetupFlow: View {
     let existing: TrainingPlan?
     @Environment(SessionServices.self) private var session
     @Environment(WorkoutService.self) private var workout
     @Environment(\.dismiss) private var dismiss
     @State private var draft = OnboardingDraft()
-    @State private var step = 0
+    @State private var step: Step = .sport
     @State private var preview: TrainingPlan?
-    private let steps = 5
+
+    enum Step: Hashable { case sport, place, schedule, favorites, goals, summary }
+
+    /// Favourite lifts only matter when the plan has weight-training days.
+    private var steps: [Step] {
+        [.sport, .place, .schedule] + (draft.hasLiftingDays ? [.favorites] : []) + [.goals, .summary]
+    }
+
+    private var index: Int { steps.firstIndex(of: step) ?? 0 }
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                ChunkyProgressBar(value: Double(step + 1) / Double(steps), height: 14).padding(.horizontal)
+                ChunkyProgressBar(value: Double(index + 1) / Double(steps.count), height: 14).padding(.horizontal)
                 ScrollView {
                     Group {
                         switch step {
-                        case 0: PlanLocationStep(draft: $draft)
-                        case 1: PlanScheduleStep(draft: $draft)
-                        case 2: PlanPreferencesStep(draft: $draft)
-                        case 3: PlanGoalsStep(draft: $draft)
-                        default:
+                        case .sport: PlanSportStep(draft: $draft)
+                        case .place: PlanLocationStep(draft: $draft)
+                        case .schedule: PlanScheduleStep(draft: $draft)
+                        case .favorites: PlanPreferencesStep(draft: $draft)
+                        case .goals: PlanGoalsStep(draft: $draft)
+                        case .summary:
                             VStack(alignment: .leading, spacing: 20) {
                                 StepHeader(eyebrow: "Zusammenfassung", title: "Dein Plan",
-                                           message: "Startgewichte kommen aus deinem Training und deinem Kraftprofil – du kannst jeden Wert im Training ändern.")
+                                           message: draft.hasLiftingDays
+                                               ? "Startgewichte kommen aus deinem Training und deinem Kraftprofil – du kannst jeden Wert im Training ändern."
+                                               : "Jede Einheit ist in Blöcke aufgeteilt – Tempo und Umfang passen sich deinem Niveau an.")
                                 if let preview { PlanPreview(plan: preview) }
                             }
                         }
@@ -289,13 +320,13 @@ struct PlanSetupFlow: View {
                     .transition(.asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity), removal: .opacity))
                 }
                 HStack {
-                    if step > 0 {
-                        Button("Zurück") { withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) { step -= 1 } }
+                    if index > 0 {
+                        Button("Zurück") { withAnimation(Theme.Motion.step) { step = steps[index - 1] } }
                             .buttonStyle(.secondary)
                     }
-                    Button(step == steps - 1 ? "Plan speichern" : "Weiter") { next() }
+                    Button(step == .summary ? "Plan speichern" : "Weiter") { next() }
                         .buttonStyle(.primary)
-                        .disabled(step == 1 && draft.weekdays.isEmpty)
+                        .disabled((step == .schedule && draft.weekdays.isEmpty) || (step == .sport && (draft.disciplines ?? []).isEmpty))
                 }
                 .padding()
             }
@@ -308,14 +339,14 @@ struct PlanSetupFlow: View {
     }
 
     private func next() {
-        if step == steps - 1 {
+        if step == .summary {
             session.createPlan(from: draft.planRequest, replacing: existing)
             dismiss()
             return
         }
-        withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) {
-            step += 1
-            if step == steps - 1 {
+        withAnimation(Theme.Motion.step) {
+            step = steps[min(index + 1, steps.count - 1)]
+            if step == .summary {
                 preview = PlanGenerator.generate(draft.planRequest, userId: session.user.id, library: workout.catalog.all, usage: workout.usage)
             }
         }
@@ -327,7 +358,10 @@ struct PlanSetupFlow: View {
         draft.goal = profile.goalPhase
         draft.injuries = profile.injuries ?? []
         draft.subGoals = profile.subGoals ?? [.muscle]
+        draft.endurance = profile.endurance ?? EnduranceBenchmarks()
+        draft.disciplines = profile.disciplines ?? [.strength]
         if let existing {
+            draft.disciplines = existing.sports
             draft.location = existing.location
             draft.equipment = Set(existing.equipment)
             draft.weekdays = existing.weekdays
@@ -335,6 +369,9 @@ struct PlanSetupFlow: View {
             draft.subGoals = existing.subGoals
             draft.preferredExerciseIds = existing.preferredExerciseIds
             draft.split = existing.split
+            // A fixed rest is the same on every exercise of the plan.
+            let rests = Set(existing.days.flatMap { $0.workout.exercises.map(\.restSeconds) })
+            if rests.count == 1, let only = rests.first, let fixed = only, [60, 120, 180].contains(fixed) { draft.restSeconds = fixed }
         } else if let current = session.plans.currentPlan() {
             // A second plan: probably another location.
             draft.location = current.location == .gym ? .home : .gym

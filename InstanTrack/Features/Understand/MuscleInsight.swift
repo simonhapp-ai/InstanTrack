@@ -6,7 +6,10 @@ import InstanTrackKit
 struct MuscleInsight: Equatable {
     struct Line: Hashable {
         var title: String
+        /// "8–12 Wdh. ≈ 60 kg", or the own best set "80 kg × 8".
         var value: String
+        /// "1RM ≈ 95 kg" (weighted exercises).
+        var oneRepMax: String? = nil
         var source: String
     }
 
@@ -25,10 +28,9 @@ struct MuscleInsight: Equatable {
         let display = WeightDisplay(unit: unit)
         let lines = StrengthMap.mainExercises(for: muscle, library: library, usage: usage).map { exercise -> Line in
             if let (text, source) = start?(exercise) { return Line(title: exercise.title, value: text, source: source.displayName) }
+            let metrics = ExerciseStrength(exercise: exercise, profile: profile, best: nil)
+            if let line = metrics.line(exercise: exercise, display: display) { return line }
             let source = (profile.strength(for: exercise)?.source ?? .estimated).displayName
-            if let weight = profile.workingWeight(for: exercise, reps: exercise.targetReps) {
-                return Line(title: exercise.title, value: "≈ \(display.load(weight, exercise: exercise)) × \(exercise.targetReps)", source: source)
-            }
             if let reps = profile.targetReps(for: exercise) {
                 return Line(title: exercise.title, value: exercise.unitType == .duration ? "≈ \(reps) s" : "≈ \(reps) Wdh.", source: source)
             }
@@ -39,62 +41,6 @@ struct MuscleInsight: Equatable {
         }
         return MuscleInsight(muscle: muscle, percent: StrengthMap.percent(for: muscle, profile: profile),
                              level: StrengthMap.level(for: muscle, profile: profile), lines: lines, limitText: limit, weekText: weekText)
-    }
-}
-
-/// The bubble inside the body map.
-struct MuscleInsightBubble: View {
-    let insight: MuscleInsight
-    var onEdit: (() -> Void)?
-    let onClose: () -> Void
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .top, spacing: 6) {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(insight.muscle.displayName).font(.headline.weight(.heavy))
-                    if let weekText = insight.weekText {
-                        Text(weekText).font(.caption2.weight(.semibold)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                Spacer(minLength: 0)
-                if let onEdit {
-                    Button(action: onEdit) {
-                        Image(systemName: "pencil").font(.caption.weight(.heavy)).foregroundStyle(Theme.accent).frame(width: 30, height: 30)
-                    }
-                    .buttonStyle(.tile(corner: 10))
-                    .accessibilityLabel("Genauere Daten für \(insight.muscle.displayName) eingeben")
-                }
-            }
-            HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Text("\(insight.percent) %").font(.title2.weight(.heavy)).monospacedDigit().foregroundStyle(Theme.accent)
-                    .contentTransition(.numericText())
-                Text(StrengthTier(level: insight.level).label).font(.caption.weight(.heavy)).foregroundStyle(.secondary)
-            }
-            LimitBar(percent: Double(insight.percent))
-            Text("Hauptübungen").font(.caption2.weight(.heavy)).foregroundStyle(.secondary).textCase(.uppercase)
-            ForEach(insight.lines, id: \.self) { line in
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(line.title).font(.caption.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.75)
-                    Text(line.value).font(.caption.weight(.heavy)).monospacedDigit().foregroundStyle(Theme.accent)
-                        .lineLimit(1).minimumScaleFactor(0.7)
-                        .contentTransition(.numericText())
-                    Text(line.source).font(.system(size: 10, weight: .medium)).foregroundStyle(.tertiary).lineLimit(1)
-                }
-                .accessibilityElement(children: .combine)
-            }
-            if let limitText = insight.limitText {
-                Text(limitText).font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .padding(12)
-        .cardSurface(corner: 16, highlighted: true)
-        .shadow(color: .black.opacity(0.08), radius: 10, y: 4)
-        // Edited or newly trained values count up in place.
-        .animation(reduceMotion ? nil : Theme.Motion.standard, value: insight)
-        .accessibilityElement(children: .contain)
-        .accessibilityAction(named: "Schließen", onClose)
     }
 }
 
@@ -236,16 +182,69 @@ extension MuscleInsight {
     static func make(_ muscle: MuscleGroup, workout: WorkoutService, session: SessionServices, stats: WeekStats?) -> MuscleInsight {
         let display = session.weightDisplay
         let week = stats.map { "\($0.sets(for: muscle)) Sätze diese Woche · \(RecoveryStatus(lastTrained: $0.lastTrained[muscle]).label)" }
-        return make(muscle, profile: workout.strengthProfile, unit: session.profile.units, library: workout.catalog.all,
-                    usage: workout.usage, start: { exercise in
-                        let suggestion = workout.suggestedStart(for: exercise)
-                        guard suggestion.weight != nil || suggestion.reps != nil else { return nil }
-                        let source: StrengthSource = switch suggestion.basis {
-                        case .ownHistory: .history
-                        case .strengthProfile(_, let source): source
-                        case .conversion, .none: .estimated
-                        }
-                        return (StartText.text(suggestion, exercise: exercise, display: display), source)
-                    }, weekText: week)
+        var insight = make(muscle, profile: workout.strengthProfile, unit: session.profile.units, library: workout.catalog.all,
+                           usage: workout.usage, weekText: week)
+        // Own best sets are shown as they are (+ their 1RM); everything else is derived from the profile.
+        insight.lines = StrengthMap.mainExercises(for: muscle, library: workout.catalog.all, usage: workout.usage).compactMap { exercise in
+            let metrics = ExerciseStrength(exercise: exercise, profile: workout.strengthProfile, best: workout.bestRecentSet(for: exercise.id))
+            return metrics.line(exercise: exercise, display: display)
+                ?? insight.lines.first { $0.title == exercise.title }
+        }
+        return insight
+    }
+}
+
+/// The two numbers every weighted exercise shows: the 1RM (one number) and the weight you manage for
+/// 8–12 reps for sure (a valid working set; at 12 the weight goes up). A known best set (own
+/// training) is shown as it is – its 1RM and 8–12 weight are added.
+struct ExerciseStrength {
+    var rangeWeight: Double?
+    var oneRepMax: Double?
+    var best: LoggedSet?
+    var source: StrengthSource
+    /// The lightest real load is already above the estimate (empty bar, smallest dumbbell).
+    var startsAtMinimum = false
+
+    init(exercise: ExerciseDefinition, profile: StrengthProfile, best: LoggedSet?) {
+        if let best, best.weight > 0, exercise.usesWeight, exercise.loadType != .bodyweight {
+            let oneRepMax = WorkoutMath.estimatedOneRepMax(weight: best.weight, reps: min(15, best.reps + (best.rir ?? 0)))
+            self.init(rangeWeight: StrengthProfile.rangeWeight(oneRepMax: oneRepMax, exercise: exercise), oneRepMax: oneRepMax,
+                      best: best, source: .history)
+        } else if exercise.unitType == .weightReps, let oneRepMax = profile.estimatedOneRepMax(for: exercise), oneRepMax > 0 {
+            self.init(rangeWeight: profile.rangeWeight(for: exercise), oneRepMax: oneRepMax, best: nil,
+                      source: profile.strength(for: exercise)?.source ?? .estimated)
+            startsAtMinimum = profile.startsAtMinimum(exercise)
+        } else {
+            self.init(rangeWeight: nil, oneRepMax: nil, best: nil, source: profile.strength(for: exercise)?.source ?? .estimated)
+        }
+    }
+
+    init(rangeWeight: Double?, oneRepMax: Double?, best: LoggedSet?, source: StrengthSource) {
+        self.rangeWeight = rangeWeight
+        self.oneRepMax = oneRepMax
+        self.best = best
+        self.source = source
+    }
+
+    /// "8–12 Wdh. ≈ 60 kg" (or "Start mit 20 kg"), "1RM ≈ 86 kg".
+    func rangeText(exercise: ExerciseDefinition, display: WeightDisplay) -> String? {
+        guard let rangeWeight else { return nil }
+        let load = display.load(rangeWeight, exercise: exercise)
+        return startsAtMinimum ? "Start mit \(load)" : "8–12 Wdh. ≈ \(load)"
+    }
+
+    func oneRepMaxText(exercise: ExerciseDefinition, display: WeightDisplay) -> String? {
+        guard let oneRepMax, oneRepMax > 0 else { return nil }
+        return "1RM ≈ \(display.load(WorkoutMath.roundNearest(oneRepMax, step: exercise.weightStep), exercise: exercise))"
+    }
+
+    /// nil for exercises without a weight (body weight, duration) – they show reps instead.
+    func line(exercise: ExerciseDefinition, display: WeightDisplay) -> MuscleInsight.Line? {
+        guard let max = oneRepMaxText(exercise: exercise, display: display), let range = rangeText(exercise: exercise, display: display) else { return nil }
+        if let best {
+            return MuscleInsight.Line(title: exercise.title, value: "\(display.load(best.weight, exercise: exercise)) × \(best.reps)",
+                                      oneRepMax: "\(max) · \(range)", source: source.displayName)
+        }
+        return MuscleInsight.Line(title: exercise.title, value: range, oneRepMax: max, source: source.displayName)
     }
 }

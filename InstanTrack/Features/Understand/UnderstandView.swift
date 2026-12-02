@@ -5,17 +5,18 @@ import InstanTrackKit
 struct UnderstandView: View {
     @Environment(SessionServices.self) private var session
     @Environment(WorkoutService.self) private var workout
-    @State private var selected: MuscleGroup?
+    @State private var selected: DetailMuscle?
+    @State private var openZone: BodyZone?
     @State private var question = ""
     @State private var askedQuestion: AskedQuestion?
     @State private var editing: MuscleGroup?
     @Environment(AppModel.self) private var model
 
-    private var previewViewpoint: BodyMapViewpoint {
+    private var previewZone: BodyZone? {
         #if DEBUG
-        if let preview = model.bodyMapPreview { return BodyMapViewpoint(rawValue: preview.viewpoint) ?? .front }
+        if let zone = model.bodyMapPreview?.zone { return BodyZone(rawValue: zone) }
         #endif
-        return .front
+        return nil
     }
 
     struct AskedQuestion: Identifiable {
@@ -31,26 +32,36 @@ struct UnderstandView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     Card {
-                        BodyMapView(mode: .weeklyVolume, values: stats.setsByMuscle, selected: $selected, height: 420,
-                                    initialViewpoint: previewViewpoint,
-                                    insight: { MuscleInsight.make($0, workout: workout, session: session, stats: stats) },
-                                    onEdit: { editing = $0 })
+                        mapHeader
+                        MuscleMapView(profile: workout.strengthProfile, height: 440,
+                                      unit: session.profile.units,
+                                      lines: { MuscleInsight.lines(for: $0, workout: workout, display: session.weightDisplay) },
+                                      weekText: { muscle in
+                                          muscle.group.map { "\(stats.sets(for: $0)) Sätze diese Woche · \(RecoveryStatus(lastTrained: stats.lastTrained[$0]).label)" }
+                                      },
+                                      onEdit: { editing = $0 }, selected: $selected, initialZone: previewZone,
+                                      openZone: $openZone)
                     }
                     .sensoryFeedback(.selection, trigger: selected)
+                    .firstStepBadge(!session.isDone(.bodyMap, photos: model.photos))
+                    .onChange(of: selected) { _, group in if group != nil { session.markFirstStep(.bodyMap) } }
 
                     // List alternative to tapping the figure.
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
-                            ForEach(MuscleGroup.allCases) { group in
-                                ChoiceChip(title: group.displayName, isSelected: selected == group) {
-                                    withAnimation(Theme.Motion.standard) { selected = selected == group ? nil : group }
+                            ForEach(BodyZone.allCases) { zone in
+                                ChoiceChip(title: zone.displayName, isSelected: openZone == zone) {
+                                    withAnimation(Theme.Motion.standard) {
+                                        selected = nil
+                                        openZone = openZone == zone ? nil : zone
+                                    }
                                 }
                             }
                         }
                     }
 
-                    if let selected {
-                        MuscleFocusCard(muscle: selected, stats: stats)
+                    if let group = selected?.group {
+                        MuscleFocusCard(muscle: group, stats: stats)
                             .transition(.move(edge: .bottom).combined(with: .opacity))
                     } else {
                         Text("Tippe auf einen Muskel, um wichtige Übungen und deine Werte zu sehen.")
@@ -70,6 +81,8 @@ struct UnderstandView: View {
                     .cardSurface(corner: 14)
 
                     Text("Beiträge").font(.title3.weight(.semibold))
+                        .padding(.trailing, 10)
+                        .firstStepBadge(!session.isDone(.article, photos: model.photos))
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 12) {
                             ForEach(articles) { article in
@@ -82,23 +95,44 @@ struct UnderstandView: View {
             }
             .background(Theme.background)
             .navigationTitle("Verstehen")
-            .navigationDestination(for: Article.self) { ArticleView(article: $0) }
+            .navigationDestination(for: Article.self) { article in
+                ArticleView(article: article).onAppear { session.markFirstStep(.article) }
+            }
             .navigationDestination(for: ExerciseDefinition.self) { ExerciseHistoryView(exercise: $0) }
             .sheet(item: $askedQuestion) { asked in AskView(question: asked.text).environment(session) }
             .sheet(item: $editing) { SessionMuscleEditor(muscle: $0).environment(session).environment(workout) }
             .task { await session.articles.refreshIfNeeded() }
             #if DEBUG
             .onAppear {
-                if let muscle = model.bodyMapPreview?.muscle { selected = MuscleGroup(rawValue: muscle) }
-                if model.bodyMapPreview?.edit == true { editing = selected }
+                if let muscle = model.bodyMapPreview?.muscle { selected = DetailMuscle(rawValue: muscle) }
+                if model.bodyMapPreview?.edit == true { editing = selected?.group }
             }
             #endif
         }
     }
 
+    /// Personal header: who this map belongs to and how strong they are overall.
+    private var mapHeader: some View {
+        let profile = workout.strengthProfile
+        return HStack(spacing: 10) {
+            ProfileAvatar(image: model.photos.image(for: session.user.id), name: session.profile.displayName, size: 40)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(session.profile.displayName.map { name in
+                    // German genitive: "Alex’ Kraftkarte", "Simons Kraftkarte".
+                    let apostrophe = ["s", "x", "z", "ß"].contains { name.lowercased().hasSuffix($0) }
+                    return apostrophe ? "\(name)’ Kraftkarte" : "\(name)s Kraftkarte"
+                } ?? "Deine Kraftkarte").font(.headline)
+                Text("\(profile.level.displayName) · \(StrengthMap.percentOfLimit(index: profile.strengthIndex).rounded().formatted()) % der Grenze")
+                    .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
     private var articles: [Article] {
-        guard let selected else { return session.articles.articles }
-        let matching = session.articles.articles(for: selected)
+        guard let group = selected?.group else { return session.articles.articles }
+        let matching = session.articles.articles(for: group)
         return matching + session.articles.articles.filter { !matching.contains($0) }
     }
 
@@ -302,6 +336,7 @@ struct AskView: View {
                     }
                 }
             }
+            .themedList()
             .navigationTitle("Vorschläge")
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: Article.self) { ArticleView(article: $0) }

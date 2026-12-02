@@ -10,6 +10,9 @@ struct RootView: View {
                 ProgressView()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(Theme.background)
+            case _ where !model.hasAcceptedPrivacy:
+                WelcomeView()
+                    .transition(.opacity)
             case .signedOut:
                 if model.hasCompletedOnboarding || model.wantsSignIn {
                     LoginView()
@@ -25,6 +28,7 @@ struct RootView: View {
         }
         .fontDesign(.rounded)
         .animation(.spring(response: 0.5, dampingFraction: 0.85), value: model.hasCompletedOnboarding)
+        .animation(Theme.Motion.step, value: model.hasAcceptedPrivacy)
     }
 }
 
@@ -43,9 +47,11 @@ struct MainTabView: View {
             PlanView()
                 .tabItem { Label("Plan", systemImage: "calendar") }
                 .tag(AppTab.plan)
+                .badge(session.isDone(.workout, photos: model.photos) ? nil : Text("!"))
             UnderstandView()
                 .tabItem { Label("Verstehen", systemImage: "figure.arms.open") }
                 .tag(AppTab.understand)
+                .badge(session.isDone(.bodyMap, photos: model.photos) && session.isDone(.article, photos: model.photos) ? nil : Text("!"))
             ProgressTabView()
                 .tabItem { Label("Fortschritt", systemImage: "chart.line.uptrend.xyaxis") }
                 .tag(AppTab.progress)
@@ -61,7 +67,7 @@ struct MainTabView: View {
             ProfileView().environment(session).environment(workout)
         }
         .sheet(isPresented: $model.isNutritionPresented) {
-            NavigationStack { NutritionView(opensHistory: model.opensFoodHistory) }.environment(session)
+            NavigationStack { NutritionView(opensHistory: model.opensFoodHistory).doneButton() }.environment(session)
         }
         .sheet(isPresented: $model.isActivityCalendarPresented) {
             ActivityCalendarView().environment(session)
@@ -71,6 +77,16 @@ struct MainTabView: View {
         }
         .fullScreenCover(isPresented: $model.isWorkoutPresented) {
             ActiveWorkoutView().environment(session).environment(workout)
+        }
+        .sheet(isPresented: $model.isEntryPresented) {
+            TrainingEntryView().environment(session).environment(workout)
+        }
+        .fullScreenCover(item: $model.sportSession) { planned in
+            SportSessionView(planned: planned).environment(session).environment(workout)
+        }
+        .onChange(of: model.selectedTab) { _, tab in model.showIntroIfNeeded(for: tab) }
+        .sheet(item: $model.tabIntro) { intro in
+            TabIntroView(intro: intro) { model.finishIntro() }
         }
         .fullScreenCover(isPresented: $model.isOnboardingReplayPresented) {
             OnboardingFlow(mode: .update(session.profile, session.plans.currentPlan()))

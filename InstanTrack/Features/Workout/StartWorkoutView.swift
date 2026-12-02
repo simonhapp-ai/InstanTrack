@@ -41,9 +41,7 @@ struct StartWorkoutView: View {
             .background(Theme.background)
             .navigationTitle("Was trainierst du?")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } }
-            }
+            .doneButton()
         }
     }
 

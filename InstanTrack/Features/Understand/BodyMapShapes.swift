@@ -192,3 +192,156 @@ struct AthleteFigure: View {
         }
     }
 }
+
+// MARK: - Fine muscles and the overview grid
+
+extension AthleteGeometry {
+    private static func band(_ y0: CGFloat, _ y1: CGFloat) -> Path { Path(CGRect(x: 0, y: y0, width: size.width, height: y1 - y0)) }
+    /// The half of each delt next to the neck (front delt in front, rear delt behind).
+    private static let medialDelts = Path(CGRect(x: 56, y: 0, width: 88, height: size.height))
+
+    /// The fine muscles per side, cut out of the drawn regions (chest in three bands, delts in
+    /// front/side/rear heads, the trapezius into upper traps and mid back).
+    static let detailPaths: [BodyMapSide: [DetailMuscle: Path]] = {
+        let chest = region(.chest)
+        let delts = region(.frontDelts)
+        let traps = region(.traps)
+        var front: [DetailMuscle: Path] = [
+            .upperChest: chest.intersection(band(0, 91)),
+            .midChest: chest.intersection(band(91, 104)),
+            .lowerChest: chest.intersection(band(104, 140)),
+            .frontDelts: delts.intersection(medialDelts),
+            .sideDelts: delts.subtracting(medialDelts),
+            .biceps: region(.biceps),
+            .forearms: region(.forearmsFront),
+            .abs: region(.abs),
+            .obliques: region(.obliques),
+            .quads: region(.quads),
+            .adductors: region(.adductors),
+            .shins: region(.shins),
+        ]
+        front[.sideDelts] = delts.subtracting(medialDelts)
+        let back: [DetailMuscle: Path] = [
+            .upperTraps: traps.intersection(band(0, 87)),
+            .midBack: traps.intersection(band(87, 140)),
+            .rearDelts: delts.intersection(medialDelts),
+            .sideDelts: delts.subtracting(medialDelts),
+            .lats: region(.lats),
+            .lowerBack: region(.lowerBack),
+            .triceps: region(.triceps),
+            .forearms: region(.forearmsBack),
+            .glutes: region(.glutes),
+            .hamstrings: region(.hamstrings),
+            .calves: region(.calves),
+        ]
+        return [.front: front, .back: back]
+    }()
+
+    static func path(_ muscle: DetailMuscle, side: BodyMapSide) -> Path { detailPaths[side]?[muscle] ?? Path() }
+
+    /// The grid areas in design space (arms are one area on both sides of the body).
+    static func zoneRects(_ zone: BodyZone) -> [CGRect] {
+        func mirrored(_ rect: CGRect) -> [CGRect] {
+            [rect, CGRect(x: size.width - rect.maxX, y: rect.minY, width: rect.width, height: rect.height)]
+        }
+        switch zone {
+        case .shoulders: return mirrored(CGRect(x: 40, y: 66, width: 28, height: 42))
+        case .chest: return [CGRect(x: 68, y: 72, width: 64, height: 50)]
+        case .arms: return mirrored(CGRect(x: 26, y: 108, width: 34, height: 94))
+        case .core: return [CGRect(x: 70, y: 122, width: 60, height: 90)]
+        case .thighs: return [CGRect(x: 64, y: 216, width: 72, height: 88)]
+        case .upperBack: return [CGRect(x: 62, y: 54, width: 76, height: 86)]
+        case .lowerBack: return [CGRect(x: 80, y: 140, width: 40, height: 56)]
+        case .glutes: return [CGRect(x: 66, y: 196, width: 68, height: 46)]
+        case .calves: return [CGRect(x: 68, y: 300, width: 64, height: 72)]
+        }
+    }
+
+    /// Everything a zone shows when zoomed (its grid area plus its muscles on both sides).
+    static func zoneBounds(_ zone: BodyZone) -> CGRect {
+        var rect = zoneRects(zone).reduce(CGRect.null) { $0.union($1) }
+        for muscle in zone.muscles {
+            for side in muscle.sides { rect = rect.union(path(muscle, side: side).boundingRect) }
+        }
+        return rect.insetBy(dx: -6, dy: -6)
+    }
+
+    /// Whether a point lies on the athlete (any body part, `tolerance` around the outline).
+    static func isOnBody(_ point: CGPoint, tolerance: CGFloat = 0) -> Bool {
+        silhouetteParts.contains { part in
+            part.contains(point) || (tolerance > 0 && part.boundingRect.insetBy(dx: -tolerance, dy: -tolerance).contains(point)
+                && [CGPoint(x: tolerance, y: 0), CGPoint(x: -tolerance, y: 0), CGPoint(x: 0, y: tolerance), CGPoint(x: 0, y: -tolerance)]
+                    .contains { part.contains(CGPoint(x: point.x + $0.x, y: point.y + $0.y)) })
+        }
+    }
+
+    static func zone(at point: CGPoint, side: BodyMapSide) -> BodyZone? {
+        BodyZone.zones(on: side).first { zone in zoneRects(zone).contains { $0.contains(point) } }
+    }
+
+    /// The fine muscle at a point: exact hit first, then the nearest within `tolerance`.
+    static func muscle(at point: CGPoint, side: BodyMapSide, tolerance: CGFloat, among candidates: [DetailMuscle]? = nil) -> DetailMuscle? {
+        let muscles = (candidates ?? DetailMuscle.muscles(on: side)).filter { $0.sides.contains(side) }
+        if let exact = muscles.first(where: { path($0, side: side).contains(point) }) { return exact }
+        return muscles.map { muscle -> (DetailMuscle, CGFloat) in
+            let box = path(muscle, side: side).boundingRect
+            guard box.insetBy(dx: -tolerance, dy: -tolerance).contains(point) else { return (muscle, .infinity) }
+            let dx = max(box.minX - point.x, 0, point.x - box.maxX)
+            let dy = max(box.minY - point.y, 0, point.y - box.maxY)
+            return (muscle, hypot(dx, dy))
+        }
+        .filter { $0.1.isFinite }
+        .min { $0.1 < $1.1 }?.0
+    }
+
+    /// Anatomical separation lines that make the figure read as an athlete.
+    static func muscleLines(_ side: BodyMapSide) -> Path {
+        var path = detailLines(side)
+        func line(_ a: CGPoint, _ b: CGPoint) { path.move(to: a); path.addLine(to: b) }
+        func mirroredLine(_ a: CGPoint, _ b: CGPoint) {
+            line(a, b)
+            line(CGPoint(x: size.width - a.x, y: a.y), CGPoint(x: size.width - b.x, y: b.y))
+        }
+        switch side {
+        case .front:
+            mirroredLine(p(68, 91), p(98, 91))   // upper | mid chest
+            mirroredLine(p(70, 104), p(98, 104)) // mid | lower chest
+            mirroredLine(p(56, 79), p(56, 101))  // front | side delt
+        case .back:
+            mirroredLine(p(72, 87), p(96, 87))   // upper traps | mid back
+            mirroredLine(p(56, 79), p(56, 101))  // rear | side delt
+        }
+        return path
+    }
+}
+
+/// One side of the athlete with its fine muscles.
+struct DetailFigure: View {
+    let side: BodyMapSide
+    let color: (DetailMuscle) -> Color
+    let selected: DetailMuscle?
+    /// Muscles outside the zone in focus are dimmed.
+    var focus: Set<DetailMuscle>?
+
+    var body: some View {
+        ZStack {
+            ForEach(Array(AthleteGeometry.silhouetteParts.enumerated()), id: \.offset) { _, part in
+                DesignShape(path: part).stroke(Theme.bodyOutline, lineWidth: 3)
+            }
+            ForEach(Array(AthleteGeometry.silhouetteParts.enumerated()), id: \.offset) { _, part in
+                DesignShape(path: part).fill(Theme.bodyBase)
+            }
+            ForEach(DetailMuscle.muscles(on: side)) { muscle in
+                let isSelected = muscle == selected
+                let isDimmed = focus.map { !$0.contains(muscle) } ?? false
+                DesignShape(path: AthleteGeometry.path(muscle, side: side))
+                    .fill(isSelected ? Theme.accent : color(muscle))
+                    .opacity(isDimmed ? 0.35 : 1)
+                    .overlay(DesignShape(path: AthleteGeometry.path(muscle, side: side))
+                        .stroke(isSelected ? Theme.accentEdge : Theme.bodyOutline.opacity(0.55), lineWidth: isSelected ? 2.2 : 0.8))
+            }
+            DesignShape(path: AthleteGeometry.muscleLines(side))
+                .stroke(Theme.bodyOutline.opacity(0.7), style: StrokeStyle(lineWidth: 0.9, lineCap: .round))
+        }
+    }
+}

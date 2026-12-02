@@ -42,6 +42,14 @@ public enum WorkoutMath {
     }
 
     /// Rounds to the nearest multiple of `step`.
+    /// Rounds down to a real step, but a value less than a quarter step below the next step counts
+    /// as that step (3,9 kg → 4 kg dumbbell; 61 kg → 60 kg; 59,9 kg → 60 kg).
+    public static func roundDownToStep(_ value: Double, step: Double) -> Double {
+        guard step > 0, value > 0 else { return max(0, value) }
+        let up = (value / step).rounded(.up) * step
+        return up - value <= step * 0.25 ? (up * 1000).rounded() / 1000 : roundDown(value, step: step)
+    }
+
     public static func roundNearest(_ value: Double, step: Double) -> Double {
         guard step > 0 else { return value }
         let rounded = (value / step).rounded() * step

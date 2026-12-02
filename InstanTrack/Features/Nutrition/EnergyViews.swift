@@ -203,6 +203,7 @@ struct ActivityEntrySheet: View {
                     Text("Zum Beispiel Radfahren, Laufen oder Fußball. Workouts aus der App zählen automatisch.")
                 }
             }
+            .themedList()
             .navigationTitle("Bewegung heute")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -312,6 +313,7 @@ struct FoodHistoryView: View {
                 }
             }
         }
+        .themedList()
         .navigationTitle("Verlauf")
         .navigationBarTitleDisplayMode(.inline)
     }

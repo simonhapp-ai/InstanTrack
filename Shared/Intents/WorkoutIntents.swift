@@ -90,6 +90,30 @@ nonisolated struct NextExerciseIntent: LiveActivityIntent {
     }
 }
 
+nonisolated struct StartRestIntent: LiveActivityIntent {
+    static let title: LocalizedStringResource = "Start Rest"
+    static let description = IntentDescription("Starts the planned rest timer.")
+
+    init() {}
+
+    func perform() async throws -> some IntentResult {
+        await WorkoutIntentBridge.perform(.startRest)
+        return .result()
+    }
+}
+
+nonisolated struct SkipSetIntent: LiveActivityIntent {
+    static let title: LocalizedStringResource = "Skip Set"
+    static let description = IntentDescription("Skips the current set without logging it.")
+
+    init() {}
+
+    func perform() async throws -> some IntentResult {
+        await WorkoutIntentBridge.perform(.skipSet)
+        return .result()
+    }
+}
+
 nonisolated struct OpenWorkoutIntent: AppIntent {
     static let title: LocalizedStringResource = "Open Workout"
     static let description = IntentDescription("Opens the current workout, or starts a new one.")

@@ -27,7 +27,7 @@ struct AIFoodInputView: View {
             } footer: {
                 Text(session.gemini.isAvailable
                      ? "Die KI liest nur Namen und Mengen. Nährwerte kommen aus echten Lebensmitteldaten."
-                     : "KI ist hier nicht verfügbar – einfache Eingaben wie „250 g Skyr, 1 Banane“ funktionieren trotzdem.")
+                     : "Die KI gibt es mit Konto. Einfache Eingaben wie „250 g Skyr, 1 Banane“ funktionieren auch so.")
             }
 
             if let notice {
@@ -49,6 +49,7 @@ struct AIFoodInputView: View {
                 }
             }
         }
+        .themedList()
         .navigationTitle("Essen beschreiben")
         .navigationBarTitleDisplayMode(.inline)
         .task {

@@ -3,103 +3,170 @@ import Foundation
 import Observation
 import Speech
 
-/// On-device speech → text for the voice onboarding (de-DE).
+/// On-device speech → text for the guided voice onboarding (de-DE).
 ///
-/// Privacy: audio never leaves the device. Recognition runs on the device whenever the
-/// recognizer supports it (`requiresOnDeviceRecognition`); only the final text (≤ 500
-/// characters) is used afterwards. Audio/recognition callbacks arrive on background threads,
-/// so they are built in `nonisolated` helpers and hop to the main actor with plain values.
+/// The microphone runs for the whole conversation; every question gets its own segment
+/// (`nextSegment()` closes the answer and starts a fresh recognition request on the same audio
+/// stream). Long answers or pauses that end a recognition request are continued seamlessly.
+///
+/// Privacy: audio never leaves the device and is never stored. Recognition runs on the device
+/// whenever the recognizer supports it (`requiresOnDeviceRecognition`); only text is used.
+/// Audio/recognition callbacks arrive on background threads, so they are built in `nonisolated`
+/// helpers and hop to the main actor with plain values.
 @MainActor
 @Observable
 final class SpeechOnboardingService {
     enum State: Equatable {
-        case idle, requesting, listening, finished
+        case idle, requesting, listening, paused, finished
         /// Microphone or speech permission was declined → offer typing instead.
         case denied
         case unavailable(String)
     }
 
+    /// Per answer; the onboarding never sends more than this as one text.
     static let maxCharacters = 500
 
+    /// Microphone + speech recognition together – asked once on a screen that explains why.
+    enum Permission: Equatable { case notDetermined, granted, denied }
+
     private(set) var state: State = .idle
+    private(set) var permission: Permission = SpeechOnboardingService.currentPermission()
+    /// The answer to the current question so far.
     private(set) var transcript = ""
+    /// When the last words arrived (or the question changed) – drives the "nudge" after silence.
+    private(set) var lastActivity = Date()
     /// Recent input levels 0…1 for the waveform (newest last).
     private(set) var levels: [Double] = Array(repeating: 0, count: 28)
     private(set) var isOnDevice = false
 
     @ObservationIgnored private let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "de-DE"))
     @ObservationIgnored private var engine: AVAudioEngine?
-    @ObservationIgnored private var request: SFSpeechAudioBufferRecognitionRequest?
+    @ObservationIgnored private let requests = RequestBox()
     @ObservationIgnored private var task: SFSpeechRecognitionTask?
+    /// Text of earlier requests within the current answer (after a recognition restart).
+    @ObservationIgnored private var committed = ""
+    /// Results of an older request are ignored.
+    @ObservationIgnored private var generation = 0
+    @ObservationIgnored private var recentRestarts: [Date] = []
 
     var isListening: Bool { state == .listening }
 
-    func start() async {
-        guard state != .listening else { return }
-        state = .requesting
+    static func currentPermission() -> Permission {
+        let speech = SFSpeechRecognizer.authorizationStatus()
+        let microphone = AVAudioApplication.shared.recordPermission
+        if speech == .denied || speech == .restricted || microphone == .denied { return .denied }
+        if speech == .authorized && microphone == .granted { return .granted }
+        return .notDetermined
+    }
+
+    /// Asks for speech recognition, then the microphone (system dialogs). Nothing is recorded yet.
+    @discardableResult
+    func requestPermissions() async -> Bool {
         let speech = await Self.requestSpeechAuthorization()
-        guard speech == .authorized else { state = .denied; return }
-        guard await AVAudioApplication.requestRecordPermission() else { state = .denied; return }
+        let microphone = speech == .authorized ? await AVAudioApplication.requestRecordPermission() : false
+        permission = speech == .authorized && microphone ? .granted : .denied
+        if permission == .denied { state = .denied }
+        return permission == .granted
+    }
+
+    /// Starts (or resumes) listening; the current answer continues.
+    func start() async {
+        guard state != .listening, state != .requesting else { return }
+        state = .requesting
+        guard await requestPermissions() else { state = .denied; return }
         guard let recognizer, recognizer.isAvailable else {
             state = .unavailable("Die Spracherkennung ist gerade nicht verfügbar.")
             return
         }
         do {
-            try begin(with: recognizer)
+            committed = transcript
+            try startAudio()
+            startRecognition(with: recognizer)
             state = .listening
+            lastActivity = .now
         } catch {
             stopAudio()
             state = .unavailable("Das Mikrofon konnte nicht gestartet werden.")
         }
     }
 
+    /// Pauses the microphone; the answer so far is kept.
+    func pause() {
+        guard state == .listening else { return }
+        stopAudio()
+        state = .paused
+    }
+
+    /// Closes the current answer and starts the next one (the microphone keeps running).
+    @discardableResult
+    func nextSegment() -> String {
+        let answer = String(transcript.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.maxCharacters))
+        committed = ""
+        transcript = ""
+        lastActivity = .now
+        if state == .listening, let recognizer {
+            requests.end()
+            task?.cancel()
+            startRecognition(with: recognizer)
+        }
+        return answer
+    }
+
     /// Stops listening and keeps the text recognised so far.
     func stop() {
-        request?.endAudio()
+        requests.end()
         stopAudio()
-        if state == .listening || state == .requesting { state = .finished }
+        if state == .listening || state == .requesting || state == .paused { state = .finished }
     }
 
     func reset() {
         stop()
         transcript = ""
+        committed = ""
         levels = Array(repeating: 0, count: levels.count)
         state = .idle
     }
 
-    /// The text that may leave the app: trimmed and capped at 500 characters.
-    var finalText: String {
-        String(transcript.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.maxCharacters))
+    #if DEBUG
+    /// Screenshots: a recognised answer without speaking.
+    func preview(transcript: String) {
+        permission = .granted
+        state = .paused
+        self.transcript = transcript
+        levels = (0..<levels.count).map { 0.25 + 0.5 * abs(sin(Double($0) / 2.5)) }
     }
+    #endif
 
     // MARK: Audio + recognition
 
-    private func begin(with recognizer: SFSpeechRecognizer) throws {
+    private func startAudio() throws {
         let session = AVAudioSession.sharedInstance()
         try session.setCategory(.record, mode: .measurement, options: .duckOthers)
         try session.setActive(true, options: .notifyOthersOnDeactivation)
+        let engine = AVAudioEngine()
+        let input = engine.inputNode
+        let format = input.outputFormat(forBus: 0)
+        input.installTap(onBus: 0, bufferSize: 1024, format: format,
+                         block: Self.makeTap(requests: requests) { [weak self] level in
+                             Task { @MainActor in self?.push(level: level) }
+                         })
+        engine.prepare()
+        try engine.start()
+        self.engine = engine
+    }
 
+    private func startRecognition(with recognizer: SFSpeechRecognizer) {
+        generation += 1
+        let current = generation
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.shouldReportPartialResults = true
         request.addsPunctuation = true
         isOnDevice = recognizer.supportsOnDeviceRecognition
         if isOnDevice { request.requiresOnDeviceRecognition = true }
-
-        let engine = AVAudioEngine()
-        let input = engine.inputNode
-        let format = input.outputFormat(forBus: 0)
-        input.installTap(onBus: 0, bufferSize: 1024, format: format,
-                         block: Self.makeTap(request: request) { [weak self] level in
-                             Task { @MainActor in self?.push(level: level) }
-                         })
-        engine.prepare()
-        try engine.start()
-
+        requests.set(request)
         task = recognizer.recognitionTask(with: request, resultHandler: Self.makeResultHandler { [weak self] text, isFinal in
-            Task { @MainActor in self?.receive(text: text, isFinal: isFinal) }
+            Task { @MainActor in self?.receive(text: text, isFinal: isFinal, generation: current) }
         })
-        self.engine = engine
-        self.request = request
     }
 
     private func push(level: Double) {
@@ -107,18 +174,35 @@ final class SpeechOnboardingService {
         levels.append(level)
     }
 
-    private func receive(text: String?, isFinal: Bool) {
-        if let text { transcript = String(text.prefix(Self.maxCharacters)) }
-        if isFinal { stop() }
+    private func receive(text: String?, isFinal: Bool, generation: Int) {
+        guard generation == self.generation else { return }
+        if let text, !text.isEmpty {
+            let joined = committed.isEmpty ? text : committed + " " + text
+            if joined != transcript {
+                transcript = String(joined.prefix(Self.maxCharacters))
+                lastActivity = .now
+            }
+        }
+        // A request ended (time limit, long pause, error): keep listening with a new one.
+        guard isFinal, state == .listening, let recognizer else { return }
+        committed = transcript
+        recentRestarts = recentRestarts.filter { $0.timeIntervalSinceNow > -3 } + [.now]
+        if recentRestarts.count > 5 {
+            stop()
+            state = .unavailable("Die Spracherkennung hat gerade Probleme. Schreib deine Antworten einfach.")
+            return
+        }
+        startRecognition(with: recognizer)
     }
 
     private func stopAudio() {
         engine?.stop()
         engine?.inputNode.removeTap(onBus: 0)
         engine = nil
+        generation += 1
         task?.cancel()
         task = nil
-        request = nil
+        requests.set(nil)
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 
@@ -130,14 +214,13 @@ final class SpeechOnboardingService {
         }
     }
 
-    /// Audio tap: feeds the recogniser and reports a smoothed RMS level (0…1).
+    /// Audio tap: feeds the current recognition request and reports a smoothed RMS level (0…1).
     nonisolated private static func makeTap(
-        request: SFSpeechAudioBufferRecognitionRequest,
+        requests: RequestBox,
         onLevel: @escaping @Sendable (Double) -> Void
     ) -> AVAudioNodeTapBlock {
-        nonisolated(unsafe) let request = request
-        return { buffer, _ in
-            request.append(buffer)
+        { buffer, _ in
+            requests.append(buffer)
             guard let samples = buffer.floatChannelData?[0], buffer.frameLength > 0 else { return }
             let count = Int(buffer.frameLength)
             var sum: Float = 0
@@ -155,5 +238,23 @@ final class SpeechOnboardingService {
         { result, error in
             onText(result?.bestTranscription.formattedString, (result?.isFinal ?? false) || error != nil)
         }
+    }
+}
+
+/// The recognition request the audio tap feeds – swapped per answer while the audio keeps running.
+nonisolated final class RequestBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var request: SFSpeechAudioBufferRecognitionRequest?
+
+    func set(_ request: SFSpeechAudioBufferRecognitionRequest?) {
+        lock.withLock { self.request = request }
+    }
+
+    func append(_ buffer: AVAudioPCMBuffer) {
+        lock.withLock { request }?.append(buffer)
+    }
+
+    func end() {
+        lock.withLock { request }?.endAudio()
     }
 }

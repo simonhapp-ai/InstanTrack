@@ -20,11 +20,17 @@ final class AppModel {
 
     private(set) var phase: Phase = .launching
     private(set) var hasCompletedOnboarding: Bool
+    /// The privacy policy (current version) was accepted on this device – the first action ever.
+    private(set) var hasAcceptedPrivacy: Bool
     /// Shows the sign-in screen instead of the onboarding (returning users).
     var wantsSignIn = false
     var selectedTab: AppTab = .home
     var isWorkoutPresented = false
+    /// A run / ride / Hyrox session from the plan (blocks instead of sets).
+    var sportSession: PlannedWorkout?
     var isStartWorkoutPresented = false
+    /// "Eintragen": build a training yourself – dictated or picked – and save or start it.
+    var isEntryPresented = false
     var isProfilePresented = false
     var isNutritionPresented = false
     var isWeekProgressPresented = false
@@ -34,13 +40,24 @@ final class AppModel {
     var opensFoodHistory = false
     /// Re-running the onboarding for an existing account (from the profile).
     var isOnboardingReplayPresented = false
+    /// One-time explanation of a tab (Plan, Verstehen, Fortschritt) on its first visit.
+    var tabIntro: TabIntro?
+    /// Screenshots don't show the one-time tab intros (except `-uiPreview intro-<tab>`).
+    @ObservationIgnored private var suppressesIntros = false
     #if DEBUG
     /// `-uiPreview onboarding-<stage>` opens the quick onboarding at that stage (screenshots only).
     var onboardingPreviewStage: String?
     /// `-uiPreview understand-<front|back|upper|lower>[-<muscle>]` for body map screenshots.
-    var bodyMapPreview: (viewpoint: String, muscle: String?, edit: Bool)?
+    /// `-uiPreview understand[-<zone>[-<muscle>]][-edit]`, e.g. `understand-chest-upperChest`.
+    var bodyMapPreview: (zone: String?, muscle: String?, edit: Bool)?
     /// `-uiPreview week-adjust|plan-adapted`: the holiday scenario (Arnold split, 2× gym + calisthenics).
     var weekAdjustPreview: (text: String, scrolls: Bool)?
+    /// `-uiPreview plan-setup`: the plan setup opens on "Was willst du trainieren?".
+    var opensPlanSetup = false
+    /// `-uiPreview entry`: the "Eintragen" sheet with a dictated training (screenshots only).
+    var entryPreviewText: String?
+    /// `-uiPreview profile-goal|personal|settings`: the profile with that page open.
+    var profilePreviewPage: String?
     #endif
 
     let configuration: AppConfiguration
@@ -55,18 +72,26 @@ final class AppModel {
     @ObservationIgnored private let foodLookup: FoodLookupService
     @ObservationIgnored private var launchTask: Task<Void, Never>?
     @ObservationIgnored private let defaults: UserDefaults
+    /// Profile photos on this device (onboarding photo waits until an account starts).
+    let photos: ProfilePhotoStore
 
     static let onboardingCompletedKey = "onboarding.completed.v2"
+    static let introAnimationKey = "intro.animation.seen"
+    static let privacyVersionKey = "privacy.accepted.version"
+    static let privacyDateKey = "privacy.accepted.at"
 
     init(
         configuration: AppConfiguration = .load(),
         container: ModelContainer? = nil,
         defaults: UserDefaults = .standard,
+        photoDirectory: URL? = nil,
         autoLaunch: Bool = true
     ) {
         self.configuration = configuration
         self.defaults = defaults
+        self.photos = ProfilePhotoStore(directory: photoDirectory)
         self.hasCompletedOnboarding = defaults.bool(forKey: Self.onboardingCompletedKey)
+        self.hasAcceptedPrivacy = defaults.string(forKey: Self.privacyVersionKey) == PrivacyPolicy.version
         if let container {
             self.container = container
         } else {
@@ -115,6 +140,11 @@ final class AppModel {
         #if DEBUG
         // Screenshot/QA helper: `-uiPreview home|plan|understand|progress|profile|week|nutrition|workout|onboarding`.
         if let screen = defaults.string(forKey: "uiPreview") {
+            // Screenshots skip the consent screen (not stored), except the welcome screen itself.
+            hasAcceptedPrivacy = screen != "welcome"
+            suppressesIntros = !screen.hasPrefix("intro-")
+            if screen == "welcome" { replaysIntroAnimation = true; phase = .signedOut; return }
+            if screen == "login" { hasCompletedOnboarding = true; wantsSignIn = true; phase = .signedOut; return }
             applyPreview(screen)
             return
         }
@@ -144,6 +174,29 @@ final class AppModel {
             activate(user)
         }
         return outcome
+    }
+
+    func signInWithApple(idToken: String, nonce: String, fullName: String?) async throws {
+        guard let cloudAuth else { throw AuthError.notConfigured }
+        let user = try await cloudAuth.signInWithApple(idToken: idToken, nonce: nonce, fullName: fullName)
+        await localAuth.signOut()
+        activate(user)
+        adoptName(fullName)
+    }
+
+    func signInWithGoogle() async throws {
+        guard let cloudAuth else { throw AuthError.notConfigured }
+        let result = try await cloudAuth.signInWithGoogle()
+        await localAuth.signOut()
+        activate(result.user)
+        adoptName(result.name)
+    }
+
+    /// A name from Apple/Google fills an empty profile name (never overwrites one).
+    private func adoptName(_ name: String?) {
+        guard let session, let name = name?.trimmingCharacters(in: .whitespaces), !name.isEmpty,
+              (session.profile.displayName ?? "").isEmpty else { return }
+        session.updateProfile { $0.displayName = name.split(separator: " ").first.map(String.init) ?? name }
     }
 
     /// Demo account with sample history.
@@ -182,6 +235,7 @@ final class AppModel {
             try await cloudAuth?.deleteAccount()
             session.store.eraseAllLocalData()
         }
+        photos.remove(for: session.user.id)
         widgetPublisher.publish(.inactive)
         liveActivity.end(finalState: nil)
         resetPresentation()
@@ -197,6 +251,39 @@ final class AppModel {
         selectedTab = .home
     }
 
+    // MARK: Tab intros
+
+    func showIntroIfNeeded(for tab: AppTab) {
+        guard !suppressesIntros, tabIntro == nil, !defaults.bool(forKey: TabIntro.seenKey(tab)),
+              let intro = TabIntro.intro(for: tab) else { return }
+        tabIntro = intro
+    }
+
+    func finishIntro() {
+        if let tab = tabIntro?.tab { defaults.set(true, forKey: TabIntro.seenKey(tab)) }
+        tabIntro = nil
+    }
+
+    // MARK: Privacy
+
+    /// Records the consent (version + time) on this device.
+    func acceptPrivacy(now: Date = .now) {
+        defaults.set(PrivacyPolicy.version, forKey: Self.privacyVersionKey)
+        defaults.set(now, forKey: Self.privacyDateKey)
+        hasAcceptedPrivacy = true
+    }
+
+    var privacyAcceptedAt: Date? { defaults.object(forKey: Self.privacyDateKey) as? Date }
+
+    /// The logo animation plays only on the very first launch (screenshots always replay it).
+    var hasSeenIntroAnimation: Bool { !replaysIntroAnimation && defaults.bool(forKey: Self.introAnimationKey) }
+    @ObservationIgnored private var replaysIntroAnimation = false
+
+    func markIntroAnimationSeen() {
+        guard !replaysIntroAnimation else { return }
+        defaults.set(true, forKey: Self.introAnimationKey)
+    }
+
     // MARK: Onboarding
 
     /// Stores the answers; they're applied as soon as an account is active.
@@ -205,6 +292,12 @@ final class AppModel {
         defaults.set(true, forKey: Self.onboardingCompletedKey)
         hasCompletedOnboarding = true
         applyPendingOnboarding()
+    }
+
+    /// Keeps the answers without leaving the onboarding: an account that starts next
+    /// (Apple, Google, e-mail) applies them; failing sign-ins don't jump to the login screen.
+    func stashOnboarding(_ draft: OnboardingDraft) {
+        draft.save(to: defaults)
     }
 
     /// Back from the sign-in screen to the onboarding.
@@ -239,6 +332,7 @@ final class AppModel {
             foodLookup: foodLookup
         )
         phase = .signedIn(session)
+        photos.adoptPending(for: user.id)
         if !hasCompletedOnboarding {
             // Signed in without onboarding (returning user): don't force it again.
             defaults.set(true, forKey: Self.onboardingCompletedKey)
@@ -272,22 +366,53 @@ final class AppModel {
         case "understand": selectedTab = .understand
         case let name where name.hasPrefix("understand-"):
             let parts = name.split(separator: "-").dropFirst().map(String.init)
-            bodyMapPreview = (parts.first ?? "front", parts.dropFirst().first, parts.contains("edit"))
+            let names = parts.filter { $0 != "edit" }
+            bodyMapPreview = (names.first, names.dropFirst().first, parts.contains("edit"))
             selectedTab = .understand
         case "progress": selectedTab = .progress
         case "profile": isProfilePresented = true
+        case let name where name.hasPrefix("profile-"):
+            profilePreviewPage = String(name.dropFirst("profile-".count))
+            isProfilePresented = true
         case "week": isWeekProgressPresented = true
         case "nutrition": isNutritionPresented = true
         case "nutrition-history":
             opensFoodHistory = true
             isNutritionPresented = true
         case "calendar": isActivityCalendarPresented = true
+        case "intro-plan": selectedTab = .plan; tabIntro = TabIntro.intro(for: .plan)
+        case "intro-understand": selectedTab = .understand; tabIntro = TabIntro.intro(for: .understand)
+        case "intro-progress": selectedTab = .progress; tabIntro = TabIntro.intro(for: .progress)
         case "week-adjust", "week-adjust-preview", "plan-adapted":
             selectedTab = .plan
             preparePlanScenario(applyHoliday: screen == "plan-adapted", scrolls: screen == "week-adjust-preview")
         case "workout": startTodaysWorkout()
+        case "entry":
+            entryPreviewText = "Bankdrücken 3 mal 10 mit 80, dann Latzug 3 mal 12 mit 55 und Seitheben 3 Sätze 12 Wiederholungen 10 kg"
+            isEntryPresented = true
+        case "plan-sports", "plan-setup", "sport-session":
+            selectedTab = .plan
+            let plan = prepareSportPlan()
+            if screen == "plan-setup" { opensPlanSetup = true }
+            if screen == "sport-session" {
+                sportSession = plan?.days.first { $0.workout.title == "Intervall-Lauf" }?.workout
+                    ?? plan?.days.first { $0.workout.isSession }?.workout
+            }
         default: selectedTab = .home
         }
+    }
+
+    /// Hyrox first, strength second: 4 days with SkiErg, sled and wall balls in the gym.
+    @discardableResult
+    private func prepareSportPlan() -> TrainingPlan? {
+        guard let session else { return nil }
+        session.updateProfile { $0.endurance = EnduranceBenchmarks(fiveKSeconds: 1_470, maxPushUps: 30) }
+        return session.createPlan(from: PlanRequest(
+            location: .gym, equipment: AvailableEquipment.typicalGym.union([.skiErg, .sled, .medicineBall]),
+            weekdays: [1, 2, 4, 6], sessionMinutes: 60, experience: session.profile.experience ?? .oneToThreeYears,
+            goal: session.profile.goalPhase, subGoals: [.endurance], disciplines: [.hyrox, .running, .strength],
+            easyPaceSecondsPerKm: EnduranceBenchmarks(fiveKSeconds: 1_470).easyPaceSecondsPerKm
+        ), replacing: session.plans.currentPlan())
     }
 
     /// Arnold split 3× gym with upper-body focus + strength – then "Urlaub: 2× Gym, sonst Calisthenics".
@@ -342,8 +467,7 @@ final class AppModel {
         let today = TrainingPlan.weekday(of: .now)
         if let plan = session.plans.currentPlan()?.forWeek(of: .now),
            let day = plan.day(for: today) ?? plan.days.first(where: { $0.weekday > today }) ?? plan.days.first {
-            session.workout.startWorkout(planned: day.workout)
-            isWorkoutPresented = true
+            start(day.workout)
         } else {
             isStartWorkoutPresented = true
         }
@@ -351,6 +475,10 @@ final class AppModel {
 
     func start(_ workout: PlannedWorkout) {
         guard let session else { return }
+        if workout.isSession && !session.workout.isActive {
+            sportSession = workout
+            return
+        }
         if !session.workout.isActive { session.workout.startWorkout(planned: workout) }
         isWorkoutPresented = true
     }

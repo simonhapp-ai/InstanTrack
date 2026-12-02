@@ -33,7 +33,15 @@ extension OnboardingDraft {
         if let age = profile.age { birthYear = Calendar.current.component(.year, from: .now) - age }
         if let weight = profile.bodyWeightKg { weightKg = weight }
         if !profile.injuries.isEmpty { injuries = profile.injuries }
+        if let sex = profile.sex { self.sex = sex }
+        if let height = profile.heightCm { heightCm = height }
+        if let target = profile.targetWeightKg { targetWeightKg = target }
+        if let value = profile.endurance.fiveKSeconds { endurance.fiveKSeconds = value }
+        if let value = profile.endurance.maxPushUps { endurance.maxPushUps = value }
+        if let value = profile.endurance.maxPullUps { endurance.maxPullUps = value }
+        if let value = profile.endurance.plankSeconds { endurance.plankSeconds = value }
         if let split = profile.split { self.split = split }
+        if !profile.disciplines.isEmpty { disciplines = profile.disciplines }
         for goal in profile.focus where !subGoals.contains(goal) { subGoals.append(goal) }
         if !profile.equipment.isEmpty, location != .gym { equipment = Set(profile.equipment) }
         if let minutes = profile.sessionMinutes {
@@ -47,7 +55,7 @@ extension OnboardingDraft {
 }
 
 struct QuickOnboardingFlow: View {
-    enum Stage: Hashable { case entry, goal, place, anchors, voice, confirm, final }
+    enum Stage: Hashable { case entry, sport, goal, place, anchors, voice, confirm, final, photo, account }
 
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -58,8 +66,8 @@ struct QuickOnboardingFlow: View {
     @State private var recognized: OnboardingProfile?
     @State private var isInterpreting = false
 
-    private static let tapPath: [Stage] = [.goal, .place, .anchors, .final]
-    private static let voicePath: [Stage] = [.voice, .confirm, .final]
+    private static let tapPath: [Stage] = [.sport, .goal, .place, .anchors, .final, .photo, .account]
+    private static let voicePath: [Stage] = [.voice, .confirm, .final, .photo, .account]
 
     private var path: [Stage] { history.contains(.voice) || stage == .voice || stage == .confirm ? Self.voicePath : Self.tapPath }
 
@@ -69,24 +77,27 @@ struct QuickOnboardingFlow: View {
             Group {
                 switch stage {
                 case .entry:
-                    OnboardingEntryView(onVoice: { go(.voice) }, onTap: { go(.goal) },
+                    OnboardingEntryView(onVoice: { go(.voice) }, onTap: { go(.sport) },
                                         onDemo: { model.finishOnboarding(draft); model.startDemo() },
                                         onSignIn: { model.wantsSignIn = true })
+                case .sport: scroll { PlanSportStep(draft: $draft, eyebrow: "Schritt 1 von 5") }
                 case .goal: scroll { GoalExperienceFields(draft: $draft, header: true) }
                 case .place: scroll { PlaceRhythmFields(draft: $draft, header: true) }
                 case .anchors: scroll { StrengthAnchorsStep(draft: $draft) }
                 case .voice:
                     VoiceOnboardingView(speech: speech, isInterpreting: isInterpreting,
-                                        onSubmit: interpret, onTypeInstead: { go(.goal) })
+                                        onSubmit: { interpret($0, overrides: $1) }, onTypeInstead: { speech.stop(); go(.sport) })
                 case .confirm: scroll { ConfirmProfileView(draft: $draft, recognized: recognized ?? OnboardingProfile()) }
-                case .final: scroll { FinalStrengthStep(draft: $draft) { start() } }
+                case .final: scroll { FinalStrengthStep(draft: $draft) { go(.photo) } }
+                case .photo: scroll { ProfilePhotoStep(name: draft.name) { go(.account) } }
+                case .account: scroll { SaveProgressStep(onLocal: start, beforeAccount: { model.stashOnboarding(draft) }) }
                 }
             }
             .frame(maxHeight: .infinity)
             .id(stage)
             .transition(reduceMotion ? .opacity : .asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity),
                                                               removal: .move(edge: .leading).combined(with: .opacity)))
-            if [.goal, .place, .anchors, .confirm].contains(stage) { bottomBar }
+            if [.sport, .goal, .place, .anchors, .confirm].contains(stage) { bottomBar }
         }
         .background(Theme.background.ignoresSafeArea())
         .onAppear {
@@ -122,6 +133,7 @@ struct QuickOnboardingFlow: View {
     private var bottomBar: some View {
         Button(stage == .confirm ? "Passt so" : "Weiter") { next() }
             .buttonStyle(.primary)
+            .disabled(stage == .sport && (draft.disciplines ?? []).isEmpty)
             .padding(.horizontal, 20)
             .padding(.bottom, 8)
             .sensoryFeedback(.selection, trigger: stage)
@@ -155,18 +167,17 @@ struct QuickOnboardingFlow: View {
         go(path[index + 1])
     }
 
-    /// Text → profile: the AI when an account is signed in (text only, ≤ 500 characters),
-    /// otherwise – and as fallback – the deterministic on-device parser.
-    private func interpret(_ text: String) {
-        let input = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(SpeechOnboardingService.maxCharacters))
-        guard !input.isEmpty else { return }
+    /// Answers → profile: each answer is read with its question as context (on the device).
+    /// With an account the AI may fill gaps (text only, ≤ 500 characters); the parser wins.
+    private func interpret(_ answers: [OnboardingQuestion: String], overrides: OnboardingProfile) {
         isInterpreting = true
         Task {
-            var profile = OnboardingTextParser.parse(input)
-            if let gemini = model.session?.gemini, gemini.isAvailable,
-               let ai = try? await gemini.parseOnboarding(input, exerciseKeys: ExerciseLibrary.exercises.filter(\.isSelectable).map(\.name)) {
-                // The AI answers the basics; split, focus, equipment and time come from the parser.
-                profile = ai.filling(from: profile)
+            var profile = overrides.filling(from: GuidedOnboarding.profile(from: answers))
+            let combined = OnboardingQuestion.allCases.compactMap { answers[$0] }.joined(separator: ". ")
+            if !combined.isEmpty, let gemini = model.session?.gemini, gemini.isAvailable,
+               let ai = try? await gemini.parseOnboarding(String(combined.prefix(SpeechOnboardingService.maxCharacters)),
+                                                          exerciseKeys: ExerciseLibrary.exercises.filter(\.isSelectable).map(\.name)) {
+                profile = profile.filling(from: ai)
             }
             draft.apply(profile)
             recognized = profile
@@ -186,10 +197,15 @@ struct QuickOnboardingFlow: View {
         model.onboardingPreviewStage = nil
         let sample = "Ich bin 31 Jahre alt, wiege 82 Kilo und will Muskeln aufbauen. Ich trainiere seit zwei Jahren viermal pro Woche im Gym. Bankdrücken schaffe ich 80 kg mal 5, Kniebeuge 100 Kilo für 3. Meine Schulter zwickt manchmal."
         switch name {
-        case "tap": history = [.entry]; stage = .goal
-        case "anchors": history = [.entry, .goal, .place]; stage = .anchors
+        case "tap": history = [.entry]; stage = .sport
+        case "anchors": history = [.entry, .sport, .goal, .place]; stage = .anchors
             draft.benchmarks = [StrengthBenchmark(exerciseId: ExerciseLibrary.exercise(named: "Bench Press")!.id, weight: 75, reps: 6)]
         case "voice": history = [.entry]; stage = .voice
+        case "voicedemo":
+            history = [.entry]; stage = .voice
+            speech.preview(transcript: "Ich bin 31, männlich, 1,82 Meter groß und wiege 82 Kilo.")
+        case "photo": history = [.entry, .sport, .goal, .place, .anchors, .final]; stage = .photo
+        case "account": history = [.entry, .sport, .goal, .place, .anchors, .final, .photo]; stage = .account
         case "confirm", "final":
             let profile = OnboardingTextParser.parse(sample)
             draft.apply(profile)
@@ -214,12 +230,8 @@ struct OnboardingEntryView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
             Spacer(minLength: 8)
-            LogoMark().frame(height: 64)
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Du trainierst.\nWir merken uns alles.").font(.largeTitle.weight(.heavy)).tracking(-0.5)
-                Text("In unter einer Minute steht dein Plan – mit Startgewichten für jede Übung.")
-                    .foregroundStyle(.secondary)
-            }
+            StepHeader(eyebrow: "Los geht's", title: "Wie möchtest du starten?",
+                       message: "In unter einer Minute steht dein Plan – mit Startgewichten für jede Übung.")
             Spacer(minLength: 8)
             VStack(spacing: 12) {
                 Button(action: onVoice) {
@@ -255,7 +267,7 @@ struct GoalExperienceFields: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            if header { StepHeader(eyebrow: "Schritt 1 von 4", title: "Ziel & Erfahrung") }
+            if header { StepHeader(eyebrow: "Schritt 2 von 5", title: "Ziel & Erfahrung") }
             Text("Dein Ziel").font(.headline)
             ForEach(OnboardingGoal.allCases) { goal in
                 Button { draft.quickGoal = goal } label: {
@@ -275,6 +287,7 @@ struct GoalExperienceFields: View {
                 .accessibilityAddTraits(draft.quickGoal == goal ? .isSelected : [])
             }
             BodyWeightGoalFields(draft: $draft)
+            BasicsFields(draft: $draft)
             Text("Deine Erfahrung").font(.headline).padding(.top, 4)
             HStack(spacing: 8) {
                 ForEach(ExperienceLevel.quickChoices, id: \.self) { level in
@@ -361,7 +374,7 @@ struct PlaceRhythmFields: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            if header { StepHeader(eyebrow: "Schritt 2 von 4", title: "Ort & Rhythmus") }
+            if header { StepHeader(eyebrow: "Schritt 3 von 5", title: "Ort & Ausstattung") }
             Text("Wo trainierst du?").font(.headline)
             HStack(spacing: 10) {
                 ForEach(TrainingLocation.allCases) { location in
@@ -376,8 +389,10 @@ struct PlaceRhythmFields: View {
                     .accessibilityAddTraits(draft.location == location ? .isSelected : [])
                 }
             }
-            if draft.location != .gym {
-                EquipmentPicker(equipment: $draft.equipment, title: draft.location == .home ? "Was hast du zuhause?" : "Was gibt es dort?")
+            if draft.location != .gym || draft.sports != [.strength] {
+                EquipmentPicker(equipment: $draft.equipment,
+                                title: draft.location == .home ? "Was hast du zuhause?" : (draft.location == .gym ? "Was hat dein Gym?" : "Was gibt es dort?"),
+                                sports: draft.sports)
             }
             Text("Trainingstage pro Woche").font(.headline)
             HStack(spacing: 8) {
@@ -413,7 +428,7 @@ struct StrengthAnchorsStep: View {
     var body: some View {
         let profile = draft.strengthProfile()
         VStack(alignment: .leading, spacing: 16) {
-            StepHeader(eyebrow: "Schritt 3 von 4 · optional", title: "Deine Kraft-Anker",
+            StepHeader(eyebrow: "Schritt 4 von 5 · optional", title: "Deine Kraft-Anker",
                        message: "Kennst du einen Satz, den du sauber schaffst? Schon ein Wert überträgt sich auf alle verwandten Übungen.")
             ForEach(Self.anchors.compactMap(ExerciseLibrary.exercise(named:))) { exercise in
                 AnchorRow(exercise: exercise, unit: draft.units, benchmark: binding(for: exercise))
@@ -508,104 +523,272 @@ struct AnchorRow: View {
 struct VoiceOnboardingView: View {
     let speech: SpeechOnboardingService
     let isInterpreting: Bool
-    let onSubmit: (String) -> Void
+    let onSubmit: ([OnboardingQuestion: String], OnboardingProfile) -> Void
     let onTypeInstead: () -> Void
-    @State private var typed = ""
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var index = 0
+    @State private var answers: [OnboardingQuestion: String] = [:]
+    /// Values fixed by hand on a chip – they always win over what was heard.
+    @State private var overrides = OnboardingProfile()
+    @State private var editing: OnboardingField?
+    @State private var typed = ""
+    @State private var typedAt = Date()
+    @State private var shownAt = Date()
+    @State private var isNudging = false
+    @State private var nudges = 0
+    @State private var isAdvancing = false
 
-    private let hints = ["Ziel", "Trainingstage", "Gym/Home", "Bekannte Gewichte", "Verletzungen"]
+    private let questions = OnboardingQuestion.allCases
+    private var question: OnboardingQuestion { questions[index] }
+
+    /// No microphone (declined or unavailable): the same questions, answered by typing.
+    private var isTyping: Bool {
+        switch speech.state {
+        case .denied, .unavailable: true
+        default: speech.permission == .denied
+        }
+    }
+
+    private var currentAnswer: String { isTyping ? typed : speech.transcript }
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: 18) {
                 StepHeader(eyebrow: "Sprach-Onboarding", title: "Erzähl kurz von dir",
-                           message: "Etwa 20 Sekunden reichen. Zum Beispiel: „Ich bin 31, will Muskeln aufbauen, trainiere 4× im Gym, Bankdrücken 80 kg × 5.“")
-                FlowLayout(spacing: 6) {
-                    ForEach(hints, id: \.self) { hint in
-                        Text(hint).font(.caption.weight(.heavy)).padding(.horizontal, 10).padding(.vertical, 6)
-                            .background(Theme.accentSoft, in: Capsule()).foregroundStyle(Theme.accent)
+                           message: "Beantworte die Fragen einfach laut – ich höre die ganze Zeit zu.")
+                if speech.permission == .notDetermined && speech.state == .idle {
+                    MicrophonePermissionCard {
+                        Task { if await speech.requestPermissions() { await speech.start() } }
                     }
-                }
-                switch speech.state {
-                case .denied, .unavailable:
-                    typingFallback
-                default:
-                    recorder
+                    .transition(.opacity)
+                } else {
+                    progress
+                    ZStack {
+                        questionCard
+                            .id(question)
+                            .transition(cardTransition)
+                    }
+                    if !isTyping { RecorderBar(speech: speech) }
+                    Button("Lieber Schritt für Schritt tippen", action: onTypeInstead)
+                        .font(.footnote.weight(.semibold)).frame(maxWidth: .infinity)
                 }
             }
             .padding(.horizontal, 20).padding(.vertical, 12)
         }
+        .scrollDismissesKeyboard(.interactively)
+        .task {
+            // The conversation records the whole time once the microphone is allowed.
+            if speech.permission == .granted, speech.state == .idle { await speech.start() }
+        }
+        .task(id: index) { await watchForSilence() }
         .onDisappear { speech.stop() }
+        .sheet(item: $editing) { field in
+            OnboardingFieldEditor(field: field, overrides: $overrides, current: known)
+                .presentationDetents([.medium, .large])
+        }
     }
 
-    private var recorder: some View {
-        VStack(spacing: 18) {
-            ZStack {
-                if speech.isListening && !reduceMotion {
-                    Circle().fill(Theme.accent.opacity(0.15))
-                        .frame(width: 150 + CGFloat(speech.levels.last ?? 0) * 70, height: 150 + CGFloat(speech.levels.last ?? 0) * 70)
-                        .animation(.easeOut(duration: 0.12), value: speech.levels.last)
-                }
-                Button {
-                    if speech.isListening { speech.stop() } else { Task { await speech.start() } }
-                } label: {
-                    Image(systemName: speech.isListening ? "stop.fill" : "mic.fill").font(.system(size: 38, weight: .heavy))
-                }
-                .buttonStyle(.chunkyCircle(diameter: 120))
-                .accessibilityLabel(speech.isListening ? "Aufnahme beenden" : "Aufnahme starten")
+    /// What is known for the current question: hand-fixed values over what was heard.
+    private var known: OnboardingProfile {
+        overrides.filling(from: GuidedOnboarding.parse(currentAnswer, for: question))
+    }
+
+    // MARK: Pieces
+
+    private var progress: some View {
+        HStack(spacing: 6) {
+            Text("Frage \(index + 1) von \(questions.count)").font(.caption.weight(.heavy)).foregroundStyle(.secondary)
+            Spacer()
+            ForEach(questions.indices, id: \.self) { position in
+                Capsule()
+                    .fill(position < index ? Theme.positive : (position == index ? Theme.accent : Theme.track))
+                    .frame(width: position == index ? 18 : 8, height: 8)
             }
-            .frame(maxWidth: .infinity, minHeight: 200)
-            Waveform(levels: speech.levels, active: speech.isListening)
-                .frame(height: 40)
-            Card {
-                HStack {
-                    SectionLabel(speech.isListening ? "Ich höre zu …" : "Dein Text")
-                    Spacer()
-                    Text("\(speech.finalText.count)/\(SpeechOnboardingService.maxCharacters)")
-                        .font(.caption.monospacedDigit()).foregroundStyle(.tertiary)
+        }
+        .animation(reduceMotion ? nil : Theme.Motion.standard, value: index)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Frage \(index + 1) von \(questions.count)")
+    }
+
+    private var questionCard: some View {
+        let profile = known
+        let answered = Set(question.fields.filter { $0.valueText(in: profile) != nil })
+        let isLast = index == questions.count - 1
+        return VStack(alignment: .leading, spacing: 14) {
+            Text(question.title.uppercased()).font(.caption.weight(.heavy)).tracking(0.8).foregroundStyle(Theme.accent)
+            Text(question.prompt).font(.title3.weight(.heavy)).fixedSize(horizontal: false, vertical: true)
+            FlowLayout(spacing: 6) {
+                ForEach(question.fields) { field in
+                    FieldChip(field: field, profile: profile) { editing = field }
                 }
-                Text(speech.transcript.isEmpty ? "Tippe auf das Mikrofon und leg los." : speech.transcript)
-                    .font(.body).foregroundStyle(speech.transcript.isEmpty ? .secondary : .primary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .animation(reduceMotion ? nil : Theme.Motion.standard, value: answered)
+            .sensoryFeedback(.selection, trigger: answered.count)
+
+            if isTyping {
+                TextField("Deine Antwort", text: $typed, axis: .vertical)
+                    .lineLimit(2...5)
+                    .padding(12)
+                    .background(Theme.background, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .onChange(of: typed) { _, value in
+                        typedAt = .now
+                        if value.count > SpeechOnboardingService.maxCharacters { typed = String(value.prefix(SpeechOnboardingService.maxCharacters)) }
+                    }
+            } else {
+                Text(speech.transcript.isEmpty ? "Ich höre zu …" : speech.transcript)
+                    .font(.body)
+                    .foregroundStyle(speech.transcript.isEmpty ? .secondary : .primary)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .topLeading)
                     .animation(.default, value: speech.transcript)
-                Label(speech.isOnDevice ? "Auf dem Gerät erkannt – Audio wird nie hochgeladen."
-                      : "Audio wird nie hochgeladen.", systemImage: "lock.fill")
-                    .font(.caption).foregroundStyle(.secondary)
             }
-            Button {
+            if currentAnswer.isEmpty {
+                Text("Zum Beispiel: \(question.example)").font(.caption).foregroundStyle(.secondary)
+            }
+            HStack(alignment: .center) {
+                if isNudging {
+                    Label(currentAnswer.isEmpty ? "Weiß nicht? Tippen – weiter geht's" : "Fertig? Tippen für die nächste Frage",
+                          systemImage: "hand.tap.fill")
+                        .font(.caption.weight(.bold)).foregroundStyle(Theme.accent)
+                        .transition(.opacity)
+                }
+                Spacer()
+                Button { advance() } label: {
+                    if isInterpreting && isLast {
+                        ProgressView().tint(.white)
+                    } else {
+                        Image(systemName: isLast ? "checkmark" : "arrow.right").font(.title3.weight(.heavy))
+                    }
+                }
+                .buttonStyle(.chunkyCircle(diameter: 58))
+                .disabled(isAdvancing || isInterpreting)
+                .accessibilityLabel(isLast ? "Fertig – auswerten" : "Nächste Frage")
+            }
+        }
+        .padding(18)
+        .cardSurface(highlighted: isNudging)
+        .contentShape(Rectangle())
+        // When stuck: after 5 s of silence the card hops; a tap anywhere moves on.
+        .onTapGesture { if isNudging { advance() } }
+        .keyframeAnimator(initialValue: 0.0, trigger: nudges) { card, lift in
+            card.offset(y: lift)
+        } keyframes: { _ in
+            CubicKeyframe(-9, duration: 0.14)
+            CubicKeyframe(0, duration: 0.16)
+            CubicKeyframe(-4, duration: 0.12)
+            CubicKeyframe(0, duration: 0.14)
+        }
+        .accessibilityAction(named: "Nächste Frage") { advance() }
+    }
+
+    private var cardTransition: AnyTransition {
+        reduceMotion ? .opacity : .asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity),
+                                              removal: .move(edge: .leading).combined(with: .opacity))
+    }
+
+    // MARK: Flow
+
+    private func advance() {
+        guard !isAdvancing else { return }
+        isAdvancing = true
+        Task {
+            // A short grace period so the last spoken word still lands in this answer.
+            if !isTyping { try? await Task.sleep(for: .milliseconds(250)) }
+            let answer = isTyping ? typed.trimmingCharacters(in: .whitespacesAndNewlines) : speech.nextSegment()
+            if !answer.isEmpty { answers[question] = answer }
+            typed = ""
+            isNudging = false
+            isAdvancing = false
+            if index + 1 < questions.count {
+                withAnimation(reduceMotion ? .easeInOut(duration: 0.2) : Theme.Motion.step) { index += 1 }
+            } else {
                 speech.stop()
-                onSubmit(speech.finalText)
-            } label: {
-                if isInterpreting { ProgressView().tint(.white) } else { Text("Fertig – auswerten") }
+                onSubmit(answers, overrides)
             }
-            .buttonStyle(.primary)
-            .disabled(speech.finalText.count < 3 || isInterpreting)
-            Button("Lieber Schritt für Schritt tippen", action: onTypeInstead)
-                .font(.footnote.weight(.semibold)).frame(maxWidth: .infinity)
         }
     }
 
-    private var typingFallback: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Card {
-                Label(speech.state == .denied ? "Kein Zugriff aufs Mikrofon oder die Spracherkennung."
-                      : "Die Spracherkennung ist gerade nicht verfügbar.", systemImage: "mic.slash.fill")
-                    .font(.subheadline.weight(.semibold))
-                Text("Schreib es einfach – die App versteht denselben Text.").font(.footnote).foregroundStyle(.secondary)
+    /// Five seconds without new words (or typing) → the card starts to hop, about every 1.8 s.
+    private func watchForSilence() async {
+        shownAt = .now
+        isNudging = false
+        while !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(500))
+            let last = max(shownAt, typedAt, isTyping ? shownAt : speech.lastActivity)
+            let silent = Date().timeIntervalSince(last) >= 5
+            if silent != isNudging {
+                withAnimation(Theme.Motion.standard) { isNudging = silent }
             }
-            TextField("Ich bin 31, will Muskeln aufbauen, trainiere 4× im Gym …", text: $typed, axis: .vertical)
-                .lineLimit(4...8)
-                .padding(12)
-                .cardSurface(corner: 14)
-                .onChange(of: typed) { _, value in
-                    if value.count > SpeechOnboardingService.maxCharacters { typed = String(value.prefix(SpeechOnboardingService.maxCharacters)) }
-                }
-            Button("Auswerten") { onSubmit(typed) }
-                .buttonStyle(.primary)
-                .disabled(typed.trimmingCharacters(in: .whitespaces).count < 3 || isInterpreting)
-            Button("Lieber Schritt für Schritt tippen", action: onTypeInstead)
-                .font(.footnote.weight(.semibold)).frame(maxWidth: .infinity)
+            if isNudging, !reduceMotion, Int(Date().timeIntervalSince(last) * 2) % 4 == 0 {
+                nudges += 1
+            }
         }
+    }
+}
+
+/// The running recording: live waveform, status and pause/resume.
+struct RecorderBar: View {
+    let speech: SpeechOnboardingService
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Circle()
+                .fill(speech.isListening ? Theme.negative : Theme.border)
+                .frame(width: 10, height: 10)
+                .opacity(speech.isListening && !reduceMotion ? 0.5 + 0.5 * (speech.levels.last ?? 0) : 1)
+            Waveform(levels: speech.levels, active: speech.isListening)
+                .frame(height: 32)
+            Button {
+                if speech.isListening { speech.pause() } else { Task { await speech.start() } }
+            } label: {
+                Image(systemName: speech.isListening ? "pause.fill" : "mic.fill").font(.subheadline.weight(.heavy))
+                    .frame(width: 40, height: 36)
+            }
+            .buttonStyle(.tile(corner: 12))
+            .accessibilityLabel(speech.isListening ? "Aufnahme pausieren" : "Aufnahme fortsetzen")
+        }
+        .padding(.horizontal, 14).padding(.vertical, 10)
+        .cardSurface(corner: 16)
+        .overlay(alignment: .bottomLeading) {
+            Label(speech.isListening ? (speech.isOnDevice ? "Ich höre zu – auf dem Gerät" : "Ich höre zu") : "Pausiert",
+                  systemImage: "lock.fill")
+                .font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                .offset(x: 6, y: 18)
+        }
+        .padding(.bottom, 14)
+    }
+}
+
+/// Asked before the voice onboarding starts: why the microphone and speech recognition are
+/// needed, and that audio never leaves the device. The system dialogs follow on "Erlauben".
+struct MicrophonePermissionCard: View {
+    let onAllow: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 12) {
+                Image(systemName: "mic.fill").font(.title2.weight(.bold)).foregroundStyle(.white)
+                    .frame(width: 52, height: 52)
+                    .background(Theme.accent, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Darf die App zuhören?").font(.title3.weight(.heavy))
+                    Text("Mikrofon & Spracherkennung").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                }
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                Label("Nur während du die Aufnahme startest.", systemImage: "hand.tap.fill")
+                Label("Die Sprache wird auf dem Gerät zu Text – Audio wird nie hochgeladen.", systemImage: "lock.fill")
+                Label("Verwendet wird nur der Text (höchstens 500 Zeichen).", systemImage: "text.alignleft")
+            }
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+            Button(action: onAllow) { Label("Mikrofon erlauben", systemImage: "mic.fill") }
+                .buttonStyle(.primary)
+            Text("Danach fragt iOS zweimal nach – einmal für die Spracherkennung, einmal fürs Mikrofon.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        .padding(16)
+        .cardSurface()
     }
 }
 
@@ -638,8 +821,10 @@ struct ConfirmProfileView: View {
         VStack(alignment: .leading, spacing: 22) {
             StepHeader(eyebrow: "\(recognized.recognizedCount) Angaben erkannt", title: "Habe ich dich richtig verstanden?",
                        message: "Tippe auf alles, was nicht stimmt. Nicht Erkanntes ist vorausgewählt und änderbar.")
-            if let age = draft.age {
-                facts(age: age)
+            facts
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Was du trainierst").font(.headline)
+                SportPicker(sports: Binding(get: { draft.disciplines ?? [] }, set: { draft.disciplines = $0 }))
             }
             GoalExperienceFields(draft: $draft)
             PlaceRhythmFields(draft: $draft)
@@ -662,10 +847,16 @@ struct ConfirmProfileView: View {
         }
     }
 
-    private func facts(age: Int) -> some View {
-        HStack(spacing: 8) {
-            fact("\(age) Jahre", "person.fill")
-            if let weight = draft.weightKg { fact("\(SetFormatter.weight(weight, unit: draft.units)) \(draft.units.symbol)", "scalemass.fill") }
+    /// Basics and endurance as chips (only what was recognised).
+    private var facts: some View {
+        let endurance = draft.endurance
+        var items: [(String, String)] = []
+        if let seconds = endurance.fiveKSeconds { items.append(("5 km in \(seconds / 60):\(String(format: "%02d", seconds % 60))", "figure.run")) }
+        if let pushUps = endurance.maxPushUps { items.append(("\(pushUps) Liegestütze", "figure.strengthtraining.traditional")) }
+        if let pullUps = endurance.maxPullUps { items.append(("\(pullUps) Klimmzüge", "figure.climbing")) }
+        if let plank = endurance.plankSeconds { items.append(("Plank \(plank) s", "timer")) }
+        return FlowLayout(spacing: 8) {
+            ForEach(items, id: \.0) { item in fact(item.0, item.1) }
         }
     }
 
@@ -695,6 +886,7 @@ struct FinalStrengthStep: View {
             StrengthExplanationCard(profile: profile, benchmarks: draft.benchmarks, experience: draft.experience,
                                     bodyWeightKnown: draft.weightKg != nil, hasAge: draft.age != nil, unit: draft.units)
             WeekPlanSummary(plan: PlanGenerator.generate(draft.planRequest, userId: UUID()), goals: draft.subGoals)
+            LockScreenExplainer()
             if model.health.isAvailable {
                 Card {
                     HStack(spacing: 12) {
@@ -722,11 +914,9 @@ struct FinalStrengthStep: View {
                 }
             }
             Button(action: onStart) {
-                Label("Meinen Plan starten", systemImage: "bolt.fill")
+                Label("Weiter", systemImage: "arrow.right")
             }
             .buttonStyle(.primary)
-            Text("Alles wird zuerst auf deinem Gerät gespeichert. Ein Konto kannst du später im Profil anlegen.")
-                .font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity).multilineTextAlignment(.center)
         }
         .sheet(item: $editing) { muscle in
             MuscleStrengthEditor(muscle: muscle, unit: draft.units, benchmarks: draft.benchmarks, bodyWeight: draft.weightKg,
@@ -744,31 +934,130 @@ struct FinalStrengthStep: View {
     }
 }
 
+/// An optional profile photo (camera or Photos) before the account step.
+struct ProfilePhotoStep: View {
+    var name: String
+    let onContinue: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            StepHeader(eyebrow: "Fast geschafft", title: "Dein Profilfoto",
+                       message: "Optional – es erscheint in deinem Profil. Du kannst es jederzeit ändern.")
+            ProfilePhotoPicker(userId: nil, name: name.isEmpty ? nil : name)
+            Button(action: onContinue) { Label("Weiter", systemImage: "arrow.right") }
+                .buttonStyle(.primary)
+        }
+    }
+}
+
+/// The very last step: save the progress with an account (Apple, Google, e-mail) – or go on
+/// without one. The answers are stashed first and applied to whichever account starts.
+struct SaveProgressStep: View {
+    let onLocal: () -> Void
+    let beforeAccount: () -> Void
+    @Environment(AppModel.self) private var model
+    @State private var showsEmail = false
+    @State private var email = ""
+    @State private var password = ""
+    @State private var isBusy = false
+    @State private var message: String?
+    @FocusState private var field: Field?
+
+    private enum Field { case email, password }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            StepHeader(eyebrow: "Letzter Schritt", title: "Sichere deinen Fortschritt",
+                       message: "Mit einem Konto sind dein Plan und deine Werte auf jedem Gerät da – und nichts geht verloren.")
+            if model.isCloudAvailable {
+                SocialSignInButtons(beforeSignIn: beforeAccount)
+                if showsEmail {
+                    emailForm.transition(.opacity.combined(with: .move(edge: .top)))
+                } else {
+                    Button {
+                        withAnimation(Theme.Motion.standard) { showsEmail = true }
+                        field = .email
+                    } label: {
+                        Label("Mit E-Mail registrieren", systemImage: "envelope.fill")
+                    }
+                    .buttonStyle(.chunky(.neutral, size: .large))
+                }
+                if let message {
+                    Text(message).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+                HStack(spacing: 10) {
+                    Rectangle().fill(Theme.border).frame(height: 2)
+                    Text("oder").font(.caption.weight(.heavy)).foregroundStyle(.secondary)
+                    Rectangle().fill(Theme.border).frame(height: 2)
+                }
+                .padding(.vertical, 4)
+            }
+            Button(action: onLocal) { Text("Ohne Konto weiter") }
+                .buttonStyle(.secondary)
+                .frame(maxWidth: .infinity)
+            Text("Dann bleibt alles nur auf diesem Gerät.")
+                .font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity)
+        }
+    }
+
+    private var emailForm: some View {
+        VStack(spacing: 10) {
+            TextField("E-Mail", text: $email)
+                .textContentType(.emailAddress).keyboardType(.emailAddress)
+                .textInputAutocapitalization(.never).autocorrectionDisabled()
+                .focused($field, equals: .email).submitLabel(.next).onSubmit { field = .password }
+                .padding().cardSurface(corner: 14)
+            SecureField("Passwort (mind. 8 Zeichen)", text: $password)
+                .textContentType(.newPassword)
+                .focused($field, equals: .password).submitLabel(.go).onSubmit(signUp)
+                .padding().cardSurface(corner: 14)
+            Button(action: signUp) {
+                if isBusy { ProgressView().tint(.white) } else { Text("Konto erstellen") }
+            }
+            .buttonStyle(.primary)
+            .disabled(isBusy || email.isEmpty || password.count < 8)
+        }
+    }
+
+    private func signUp() {
+        guard !isBusy else { return }
+        beforeAccount()
+        isBusy = true
+        message = nil
+        Task {
+            defer { isBusy = false }
+            do {
+                if try await model.signUp(email: email, password: password) == .confirmationRequired {
+                    message = "Fast fertig: Bestätige die E-Mail in deinem Postfach und melde dich dann an. Bis dahin kannst du ohne Konto weitermachen."
+                }
+                password = ""
+            } catch {
+                message = error.localizedDescription
+            }
+        }
+    }
+}
+
 /// The 2D body map in strength mode; tapping a muscle opens the in-map bubble (share of the
 /// biological limit, main exercises with start weights, edit button).
 struct StrengthBodyMap: View {
     let profile: StrengthProfile
     let unit: WeightUnit
-    var insight: ((MuscleGroup) -> MuscleInsight?)? = nil
+    /// Exercise lines per muscle (signed in: own history first); default: from the profile.
+    var lines: ((DetailMuscle) -> [MuscleInsight.Line])? = nil
     var onEdit: ((MuscleGroup) -> Void)? = nil
-    @State private var selected: MuscleGroup?
+    @State private var selected: DetailMuscle?
 
     var body: some View {
-        let tiers = Dictionary(uniqueKeysWithValues: MuscleGroup.allCases.map {
-            ($0, StrengthTier(level: StrengthMap.level(for: $0, profile: profile)).intensity)
-        })
         VStack(spacing: 12) {
             Card {
-                BodyMapView(mode: .strengthProfile, values: tiers, selected: $selected, height: 400,
-                            insight: insight ?? { MuscleInsight.make($0, profile: profile, unit: unit) },
-                            onEdit: onEdit)
+                MuscleMapView(profile: profile, height: 420, unit: unit, lines: lines, onEdit: onEdit, selected: $selected)
             }
-            .sensoryFeedback(.selection, trigger: selected)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
-                    ForEach(MuscleGroup.allCases) { muscle in
-                        ChoiceChip(title: muscle.displayName, isSelected: selected == muscle) {
-                            withAnimation(Theme.Motion.focus) { selected = selected == muscle ? nil : muscle }
+                    ForEach(BodyZone.allCases) { zone in
+                        ChoiceChip(title: zone.displayName, isSelected: selected.map { zone.muscles.contains($0) } ?? false) {
+                            withAnimation(Theme.Motion.focus) { selected = zone.muscles.first }
                         }
                     }
                 }
@@ -785,21 +1074,42 @@ struct StrengthExamples: View {
     var body: some View {
         let display = WeightDisplay(unit: unit)
         Card {
-            SectionLabel("Deine Startgewichte – auch für Neues")
+            HStack {
+                SectionLabel("Deine Startgewichte – auch für Neues")
+                Spacer()
+            }
+            HStack {
+                Spacer()
+                Text("8–12 Wdh.").frame(width: 82, alignment: .trailing)
+                Text("1RM").frame(width: 64, alignment: .trailing)
+            }
+            .font(.caption2.weight(.heavy)).foregroundStyle(.secondary)
             ForEach([MuscleGroup.chest, .back, .quads, .shoulders], id: \.self) { muscle in
                 if let example = StrengthMap.example(for: muscle, profile: profile) {
+                    let metrics = ExerciseStrength(exercise: example.exercise, profile: profile, best: nil)
                     HStack {
                         VStack(alignment: .leading, spacing: 1) {
                             Text(example.exercise.title).font(.subheadline.weight(.semibold))
                             Text(example.source.displayName).font(.caption2).foregroundStyle(.secondary)
                         }
                         Spacer()
-                        Text("≈ \(display.load(example.weight, exercise: example.exercise)) × \(example.reps)")
-                            .font(.subheadline.weight(.heavy)).monospacedDigit().foregroundStyle(Theme.accent)
+                        if let range = metrics.rangeWeight, let oneRepMax = metrics.oneRepMax {
+                            Text(display.load(range, exercise: example.exercise))
+                                .font(.subheadline.weight(.heavy)).monospacedDigit().foregroundStyle(Theme.accent)
+                                .frame(width: 82, alignment: .trailing)
+                            Text(display.load(WorkoutMath.roundNearest(oneRepMax, step: example.exercise.weightStep), exercise: example.exercise))
+                                .font(.subheadline.weight(.semibold)).monospacedDigit().foregroundStyle(.secondary)
+                                .frame(width: 64, alignment: .trailing)
+                        } else {
+                            Text("≈ \(display.load(example.weight, exercise: example.exercise)) × \(example.reps)")
+                                .font(.subheadline.weight(.heavy)).monospacedDigit().foregroundStyle(Theme.accent)
+                        }
                     }
                     .accessibilityElement(children: .combine)
                 }
             }
+            Text("8–12 Wiederholungen schaffst du mit diesem Gewicht auf jeden Fall – ab 12 geht es hoch.")
+                .font(.caption).foregroundStyle(.secondary)
         }
     }
 }
@@ -867,7 +1177,7 @@ struct StrengthOriginView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 StrengthBodyMap(profile: profile, unit: session.profile.units,
-                                insight: { MuscleInsight.make($0, workout: workout, session: session, stats: nil) },
+                                lines: { MuscleInsight.lines(for: $0, workout: workout, display: session.weightDisplay) },
                                 onEdit: { editing = $0 })
                 StrengthExamples(profile: profile, unit: session.profile.units)
                 StrengthExplanationCard(profile: profile, benchmarks: session.profile.strengthBenchmarks ?? [],
@@ -880,5 +1190,52 @@ struct StrengthOriginView: View {
         .navigationTitle("Woher kommen deine Werte?")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(item: $editing) { SessionMuscleEditor(muscle: $0).environment(session).environment(workout) }
+    }
+}
+
+/// One look at the lock screen during a workout: left what you did last time in this set,
+/// right today's target. Shown once at the end of the onboarding.
+struct LockScreenExplainer: View {
+    var body: some View {
+        Card {
+            SectionLabel("Training auf dem Sperrbildschirm")
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text("Bankdrücken").font(.subheadline.weight(.heavy))
+                    Spacer()
+                    Text("Satz 2 / 3").font(.caption.weight(.heavy)).foregroundStyle(Theme.accent)
+                }
+                HStack(alignment: .bottom, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("LETZTES MAL").font(.caption2.weight(.heavy)).foregroundStyle(.white.opacity(0.6))
+                        Text("80 × 8").font(.system(size: 18, weight: .heavy, design: .rounded)).foregroundStyle(.white.opacity(0.75))
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    Image(systemName: "arrow.right").font(.caption.weight(.heavy)).foregroundStyle(.white.opacity(0.6))
+                    VStack(alignment: .leading, spacing: 1) {
+                        HStack(spacing: 4) {
+                            Text("HEUTE").font(.caption2.weight(.heavy)).foregroundStyle(Theme.accent)
+                            Label("+1 Wdh.", systemImage: "arrow.up.right").font(.caption2.weight(.heavy)).foregroundStyle(Theme.positive)
+                        }
+                        Text("80 × 9").font(.system(size: 22, weight: .heavy, design: .rounded))
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                HStack(spacing: 8) {
+                    Label("Satz geschafft", systemImage: "checkmark").font(.caption.weight(.heavy))
+                        .frame(maxWidth: .infinity, minHeight: 32).background(Theme.positive, in: RoundedRectangle(cornerRadius: 10))
+                    Image(systemName: "forward.end.fill").font(.caption.weight(.heavy))
+                        .frame(width: 44, height: 32).background(.white.opacity(0.14), in: RoundedRectangle(cornerRadius: 10))
+                }
+            }
+            .foregroundStyle(.white)
+            .padding(12)
+            .background(Color.black.opacity(0.85), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .environment(\.colorScheme, .dark)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Beispiel: letztes Mal 80 Kilo mal 8, heute 80 Kilo mal 9, eine Wiederholung mehr")
+            Text("Links siehst du, was du letztes Mal in diesem Satz geschafft hast, rechts dein Ziel für heute. ✓ speichert den Satz, ⏭ lässt ihn aus.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
     }
 }

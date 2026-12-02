@@ -18,10 +18,13 @@ final class StrengthProfileTests: XCTestCase {
 
         // Applied to an exercise never done: dumbbell bench (75 % total, per hand), 10 reps @ 2 RIR.
         XCTAssertEqual(profile.workingWeight(for: lib("Dumbbell Bench Press"), reps: 10), 26)
-        // Other movement families are estimated from the same overall level – and say so.
+        // Other movement families: between the experience prior and the bench – closer for related ones.
         let squat = try XCTUnwrap(profile.domains["squat"])
+        let incline = try XCTUnwrap(profile.domains["incline_press"])
         XCTAssertEqual(squat.source, .estimated)
-        XCTAssertEqual(squat.relativeToStandard, profile.strengthIndex, accuracy: 0.0001)
+        XCTAssertGreaterThan(squat.relativeToStandard, ExperienceLevel.oneToThreeYears.strengthPrior)
+        XCTAssertLessThan(squat.relativeToStandard, incline.relativeToStandard)
+        XCTAssertLessThan(incline.relativeToStandard, profile.strengthIndex)
         XCTAssertNotNil(profile.workingWeight(for: lib("Leg Press"), reps: 10))
     }
 

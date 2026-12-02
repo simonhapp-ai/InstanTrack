@@ -1,4 +1,5 @@
 import Foundation
+import InstanTrackKit
 import Supabase
 
 struct AuthUser: Equatable, Sendable {
@@ -86,6 +87,47 @@ final class SupabaseAuthService: AuthService {
         }
     }
 
+    // MARK: Apple + Google
+
+    /// Where Supabase sends the browser back after Google (must be in the project's redirect URLs).
+    static var redirectURL: URL { URL(string: "\(SharedConfiguration.urlScheme)://auth-callback")! }
+
+    /// Native "Sign in with Apple": Apple's ID token + the raw nonce go to Supabase.
+    /// Apple shares the name only on the very first sign-in, so it is kept in the user metadata.
+    func signInWithApple(idToken: String, nonce: String, fullName: String?) async throws -> AuthUser {
+        do {
+            let session = try await client.auth.signInWithIdToken(
+                credentials: OpenIDConnectCredentials(provider: .apple, idToken: idToken, nonce: nonce))
+            if let fullName, !fullName.isEmpty {
+                _ = try? await client.auth.update(user: UserAttributes(data: ["full_name": .string(fullName)]))
+            }
+            return AuthUser(id: session.user.id, email: session.user.email, isLocalOnly: false)
+        } catch {
+            AppLog.auth.notice("Apple sign in failed")
+            throw AuthError.failed(Self.friendlyMessage(for: error))
+        }
+    }
+
+    /// Google through the system browser sheet (ASWebAuthenticationSession, PKCE) – no Google SDK.
+    func signInWithGoogle() async throws -> (user: AuthUser, name: String?) {
+        do {
+            let session = try await client.auth.signInWithOAuth(provider: .google, redirectTo: Self.redirectURL)
+            let metadata = session.user.userMetadata
+            let name = (metadata["full_name"] ?? metadata["name"]).flatMap { $0.stringValue }
+            return (AuthUser(id: session.user.id, email: session.user.email, isLocalOnly: false), name)
+        } catch {
+            if Self.isCancellation(error) { throw CancellationError() }
+            AppLog.auth.notice("Google sign in failed")
+            throw AuthError.failed(Self.friendlyMessage(for: error))
+        }
+    }
+
+    static func isCancellation(_ error: Error) -> Bool {
+        if error is CancellationError { return true }
+        let text = String(describing: error).lowercased()
+        return text.contains("canceledlogin") || text.contains("cancelled") || text.contains("canceled")
+    }
+
     func signOut() async {
         do {
             try await client.auth.signOut(scope: .local)
@@ -124,6 +166,9 @@ final class SupabaseAuthService: AuthService {
         }
         if text.contains("email not confirmed") || text.contains("email_not_confirmed") {
             return "Bitte bestätige zuerst deine E-Mail – schau in dein Postfach."
+        }
+        if text.contains("provider is not enabled") || text.contains("provider_disabled") || text.contains("unsupported provider") {
+            return "Diese Anmeldung ist auf dem Server noch nicht eingerichtet."
         }
         if error is URLError || text.contains("offline") || text.contains("network") {
             return "Du bist offline. Verbinde dich mit dem Internet oder starte lokal."

@@ -33,15 +33,14 @@ struct ProgressTabView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    Picker("Bereich", selection: $segment) {
-                        ForEach(Segment.allCases) { Text($0.rawValue).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
+                    SegmentTiles(options: Segment.allCases, title: \.rawValue, selection: $segment)
 
                     switch segment {
                     case .exercises: exercisesSection(trained: trained)
                     case .body: bodyWeightSection
-                    case .history: WorkoutHistoryList()
+                    case .history:
+                        SportHistoryCard()
+                        WorkoutHistoryList()
                     }
                 }
                 .padding()
@@ -50,7 +49,7 @@ struct ProgressTabView: View {
             .navigationTitle("Fortschritt")
             .navigationDestination(for: WorkoutSession.self) { WorkoutDetailView(workoutSession: $0) }
             .navigationDestination(for: ExerciseDefinition.self) { ExerciseHistoryView(exercise: $0) }
-            .sheet(isPresented: $isAddingHistory) { ManualHistoryEntryView().environment(session).environment(workout) }
+            .sheet(isPresented: $isAddingHistory) { TrainingEntryView().environment(session).environment(workout) }
             .sheet(isPresented: $isLoggingWeight) { LogBodyWeightView().presentationDetents([.height(280)]) }
             .onAppear {
                 if selected.isEmpty { selected = Set(trained.prefix(3).map(\.id)) }
@@ -67,10 +66,7 @@ struct ProgressTabView: View {
                 EmptyHint(symbol: "chart.line.uptrend.xyaxis", title: "Noch keine Kurven",
                           message: "Nach deinem ersten Training – oder wenn du alte Werte einträgst – siehst du hier deinen Verlauf.")
             } else {
-                Picker("Wert", selection: $metric) {
-                    ForEach(Metric.allCases) { Text($0.rawValue).tag($0) }
-                }
-                .pickerStyle(.segmented)
+                SegmentTiles(options: Metric.allCases, title: \.rawValue, selection: $metric)
                 let series = trained.filter { selected.contains($0.id) }.flatMap { exercise in
                     points(for: exercise).map { (exercise.title, $0) }
                 }
@@ -105,11 +101,11 @@ struct ProgressTabView: View {
         }
 
         Button { isAddingHistory = true } label: {
-            Label("Eintragen (Historie)", systemImage: "plus.circle.fill").font(.headline)
+            Label("Training eintragen oder diktieren", systemImage: "mic.fill").font(.headline)
                 .frame(maxWidth: .infinity, minHeight: 52)
         }
         .buttonStyle(.secondary)
-        .accessibilityHint("Trage frühere Trainings nach, z. B. aus deinen Notizen")
+        .accessibilityHint("Trage Trainings nach – getippt oder diktiert")
 
         if !trained.isEmpty {
             Text("Übungen").font(.title3.weight(.semibold))
@@ -292,105 +288,6 @@ struct WeekProgressView: View {
 }
 
 /// Add past training (e.g. from notes) so the app knows your history from day one.
-struct ManualHistoryEntryView: View {
-    struct EntryRow: Identifiable {
-        let id = UUID()
-        var weight = ""
-        var reps = ""
-    }
-
-    struct ExerciseBlock: Identifiable {
-        let id = UUID()
-        var exercise: ExerciseDefinition
-        var rows: [EntryRow] = [EntryRow(), EntryRow(), EntryRow()]
-    }
-
-    @Environment(SessionServices.self) private var session
-    @Environment(WorkoutService.self) private var workout
-    @Environment(\.dismiss) private var dismiss
-    @State private var date = Calendar.current.date(byAdding: .day, value: -1, to: .now) ?? .now
-    @State private var blocks: [ExerciseBlock] = []
-    @State private var isPicking = false
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    DatePicker("Datum", selection: $date, in: ...Date.now, displayedComponents: .date)
-                        .environment(\.locale, DateText.locale)
-                }
-                ForEach($blocks) { $block in
-                    Section(block.exercise.title) {
-                        ForEach($block.rows) { $row in
-                            HStack {
-                                Text("Satz \((block.rows.firstIndex { $0.id == row.id } ?? 0) + 1)").foregroundStyle(.secondary)
-                                Spacer()
-                                if block.exercise.usesWeight {
-                                    TextField(session.profile.units.symbol, text: $row.weight)
-                                        .keyboardType(.decimalPad).multilineTextAlignment(.trailing).frame(width: 70)
-                                    Text("×").foregroundStyle(.secondary)
-                                }
-                                TextField(block.exercise.unitType == .duration ? "s" : "Wdh.", text: $row.reps)
-                                    .keyboardType(.numberPad).multilineTextAlignment(.trailing).frame(width: 50)
-                            }
-                        }
-                        Button("Satz hinzufügen", systemImage: "plus") { block.rows.append(EntryRow()) }
-                    }
-                }
-                Section {
-                    Button("Übung hinzufügen", systemImage: "plus.circle") { isPicking = true }
-                } footer: {
-                    Text("Nachgetragene Trainings zählen für \"Letztes Mal\", Kurven und dein Kraftprofil.")
-                }
-            }
-            .navigationTitle("Training nachtragen")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button("Sichern") { save() }.disabled(validSets.isEmpty) }
-            }
-            .sheet(isPresented: $isPicking) {
-                ExercisePickerView { exercise in
-                    blocks.append(ExerciseBlock(exercise: exercise))
-                    isPicking = false
-                }
-                .environment(session).environment(workout)
-            }
-        }
-    }
-
-    private var validSets: [(ExerciseDefinition, [(Double, Int)])] {
-        let unit = session.profile.units
-        return blocks.compactMap { block in
-            let sets = block.rows.compactMap { row -> (Double, Int)? in
-                guard let reps = Int(row.reps), reps > 0 else { return nil }
-                let weight = Double(row.weight.replacingOccurrences(of: ",", with: ".")).map(unit.toKilograms) ?? 0
-                if block.exercise.unitType == .weightReps && [.total, .perHand].contains(block.exercise.loadType) && weight <= 0 { return nil }
-                return (weight, reps)
-            }
-            return sets.isEmpty ? nil : (block.exercise, sets)
-        }
-    }
-
-    private func save() {
-        let repository = session.workoutRepository
-        let start = Calendar.current.date(bySettingHour: 18, minute: 0, second: 0, of: date) ?? date
-        let end = start.addingTimeInterval(45 * 60)
-        let workoutSession = repository.save(WorkoutSession(userId: session.user.id, startedAt: start, endedAt: end,
-                                                            durationSeconds: 45 * 60, focus: .free, notes: "Nachgetragen"))
-        for (position, item) in validSets.enumerated() {
-            let entry = repository.save(WorkoutExerciseEntry(userId: session.user.id, workoutId: workoutSession.id, exercise: item.0,
-                                                             position: position, plannedSets: item.1.count, createdAt: start))
-            for (index, set) in item.1.enumerated() {
-                repository.save(SetLog(userId: session.user.id, workoutExerciseId: entry.id, setNumber: index + 1,
-                                       weight: set.0, reps: set.1, performedAt: start.addingTimeInterval(TimeInterval(index * 120))))
-            }
-        }
-        workout.reloadHistory()
-        dismiss()
-    }
-}
-
 /// Sets of one muscle against the personal weekly target band.
 struct MuscleVolumeRow: View {
     let muscle: MuscleGroup

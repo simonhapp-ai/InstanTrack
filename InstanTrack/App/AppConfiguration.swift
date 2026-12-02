@@ -53,7 +53,8 @@ nonisolated struct OpenFoodFactsConfiguration: Sendable {
 
     static let `default` = OpenFoodFactsConfiguration(
         baseURL: URL(string: "https://world.openfoodfacts.org/api/v2")!,
-        searchURL: URL(string: "https://world.openfoodfacts.org/cgi/search.pl")!,
+        // The new Open Food Facts search ("search-a-licious"); the old cgi/search.pl answers 503.
+        searchURL: URL(string: "https://search.openfoodfacts.org/search")!,
         userAgent: "InstanTrack-iOS/0.1",
         timeout: 10,
         maxRetries: 1

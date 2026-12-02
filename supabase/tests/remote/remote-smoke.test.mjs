@@ -23,6 +23,8 @@ const SECRET = env.SUPABASE_SECRET_KEY
 assert.ok(URL_ && PUBLISHABLE && SECRET, '.env must contain SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY and SUPABASE_SECRET_KEY')
 
 const BENCH = 'E1000000-0000-4000-8000-000000000001' // uppercase, like Swift's UUID encoding
+// Calisthenics variant from content update 0011 (holiday weeks).
+const ARCHER = 'E1000000-0000-4000-8000-000000000055'
 const users = {}
 
 // ---- helpers ---------------------------------------------------------------
@@ -89,7 +91,8 @@ after(async () => {
 // ---- data written like the app ---------------------------------------------
 
 const now = new Date()
-const ids = { session: id(), entry: id(), sets: [id(), id(), id()], product: id(), food: id(), weight: id(), pref: id(), plan: id() }
+const ids = { session: id(), entry: id(), sets: [id(), id(), id()], product: id(), food: id(), weight: id(), pref: id(), plan: id(),
+  run: id() }
 
 test('sign-up trigger created a profile for each user', async () => {
   const { status, json } = await rest(users.a, 'profiles?select=id,email')
@@ -178,20 +181,59 @@ test('onboarding fields and training plans sync in app format', async () => {
     goal_phase_started_at: iso(now), calorie_target: 2600, protein_target: 150, goal_end_date: iso(later), sex: 'male',
     birth_year: 1994, height_cm: 182, experience: 'one_to_three_years', injuries: ['knee'], sub_goals: ['core_strength'],
     strength_benchmarks: [{ exercise_id: BENCH, weight: 80, reps: 8 }], endurance: { five_k_seconds: 1500, max_push_ups: 30 },
-    onboarding_completed_at: iso(later), created_at: iso(now), updated_at: iso(later) })
+    target_weight_kg: 83, disciplines: ['hyrox', 'strength'], onboarding_completed_at: iso(later), created_at: iso(now),
+    updated_at: iso(later) })
   assert.ok([200, 201, 204].includes(profile.status), `profile: ${profile.status} ${JSON.stringify(profile.json)}`)
   const plan = await upsert(users.a, 'training_plans', { id: ids.plan, user_id: a, name: 'Gym-Plan', location: 'gym',
     equipment: ['barbell', 'bench'], session_minutes: 60, sub_goals: ['muscle'], preferred_exercise_ids: [BENCH],
     days: [{ weekday: 1, workout: { id: id(), title: 'Push – Drücken', focus: 'push',
       exercises: [{ exercise_id: BENCH, sets: 3, rep_min: 6, rep_max: 10 }] } }],
+    split: 'arnold', disciplines: ['hyrox', 'strength'],
+    week_overrides: [{ id: id(), week_start: iso(now), reason: 'vacation', availability: [{ weekday: 3, setting: 'bodyweight' }],
+      bodyweight_equipment: ['pull_up_bar'], session_minutes: 60, created_at: iso(now),
+      days: [{ weekday: 3, workout: { id: id(), title: 'Calisthenics · Oberkörper', focus: 'upper',
+        exercises: [{ exercise_id: ARCHER, sets: 3, rep_min: 5, rep_max: 8 }] } }] }],
     is_active: true, starts_on: iso(now), deleted_at: null, created_at: iso(now), updated_at: iso(now) })
   assert.ok([200, 201, 204].includes(plan.status), `plan: ${plan.status} ${JSON.stringify(plan.json)}`)
-  const { json } = await rest(users.a, 'profiles?select=experience,strength_benchmarks,endurance')
+  const { json } = await rest(users.a, 'profiles?select=experience,strength_benchmarks,endurance,target_weight_kg,disciplines')
   assert.equal(json[0].experience, 'one_to_three_years')
+  assert.deepEqual(json[0].disciplines, ['hyrox', 'strength'])
+  assert.equal(Number(json[0].target_weight_kg), 83)
   assert.equal(json[0].strength_benchmarks[0].weight, 80)
-  const plans = await rest(users.a, 'training_plans?select=id,days')
+  const plans = await rest(users.a, 'training_plans?select=id,days,split,week_overrides,disciplines')
   assert.equal(plans.json.length, 1)
+  assert.deepEqual(plans.json[0].disciplines, ['hyrox', 'strength'])
   assert.equal(plans.json[0].days[0].workout.exercises[0].rep_max, 10)
+  assert.equal(plans.json[0].split, 'arnold')
+  assert.equal(plans.json[0].week_overrides[0].reason, 'vacation')
+  assert.equal(plans.json[0].week_overrides[0].days[0].workout.exercises[0].exercise_id.toLowerCase(), ARCHER.toLowerCase())
+})
+
+test('sport sessions (runs, Hyrox) sync in app format and keep sessions in plan days', async () => {
+  const a = users.a.upperId
+  const run = await upsert(users.a, 'sport_activities', { id: ids.run, user_id: a, discipline: 'running',
+    title: 'Intervall-Lauf', started_at: iso(now), duration_seconds: 2400, distance_meters: 7200, effort: 7,
+    planned_workout_id: id(), blocks_completed: 3, blocks_planned: 3, notes: null, deleted_at: null,
+    created_at: iso(now), updated_at: iso(now) })
+  assert.ok([200, 201, 204].includes(run.status), `run: ${run.status} ${JSON.stringify(run.json)}`)
+  const { json } = await rest(users.a, `sport_activities?select=distance_meters,synced_at&id=eq.${ids.run}`)
+  assert.equal(json[0].distance_meters, 7200)
+  assert.ok(json[0].synced_at)
+  const bad = await upsert(users.a, 'sport_activities', { id: id(), user_id: a, discipline: 'darts', title: 'x',
+    started_at: iso(now), duration_seconds: 60, created_at: iso(now), updated_at: iso(now) })
+  assert.equal(bad.status, 400, 'unknown sports are rejected')
+  // A plan day with blocks instead of exercises (running session) round-trips.
+  const later = new Date(now.getTime() + 5000)
+  const plan = await upsert(users.a, 'training_plans', { id: ids.plan, user_id: a, name: 'Mein Laufplan', location: 'gym',
+    equipment: [], session_minutes: 45, sub_goals: [], preferred_exercise_ids: [], split: null, week_overrides: null,
+    disciplines: ['running'], days: [{ weekday: 2, workout: { id: id(), title: 'Intervall-Lauf', focus: 'sport:running',
+      discipline: 'running', exercises: [], blocks: [{ id: id(), title: 'Intervalle', minutes: 3, repeats: 6,
+        recovery_minutes: 2, intensity: 'hard', note: '≈ 5:00 min/km' }] } }],
+    is_active: true, starts_on: iso(now), deleted_at: null, created_at: iso(now), updated_at: iso(later) })
+  assert.ok([200, 201, 204].includes(plan.status), `plan: ${plan.status} ${JSON.stringify(plan.json)}`)
+  const plans = await rest(users.a, `training_plans?select=days,disciplines&id=eq.${ids.plan}`)
+  assert.equal(plans.json[0].days[0].workout.blocks[0].recovery_minutes, 2)
+  assert.deepEqual(plans.json[0].disciplines, ['running'])
 })
 
 test('articles and German exercise names are public content', async () => {
@@ -200,13 +242,15 @@ test('articles and German exercise names are public content', async () => {
   assert.ok((await response.json()).length >= 8)
   const bench = await fetch(`${URL_}/rest/v1/exercises?select=display_name,needs&id=eq.${BENCH.toLowerCase()}`, { headers: { apikey: PUBLISHABLE } })
   assert.deepEqual((await bench.json())[0], { display_name: 'Bankdrücken', needs: ['barbell', 'bench'] })
+  const archer = await fetch(`${URL_}/rest/v1/exercises?select=display_name,needs&id=eq.${ARCHER.toLowerCase()}`, { headers: { apikey: PUBLISHABLE } })
+  assert.deepEqual((await archer.json())[0], { display_name: 'Archer-Liegestütz', needs: [] })
 })
 
 // ---- RLS between two real users ----------------------------------------------
 
 test('user B sees none of user A\'s rows', async () => {
   for (const table of ['workout_sessions', 'workout_exercises', 'set_logs', 'food_products', 'food_entries',
-    'body_weight_entries', 'user_conversion_preferences', 'sync_metadata', 'training_plans']) {
+    'body_weight_entries', 'user_conversion_preferences', 'sync_metadata', 'training_plans', 'sport_activities']) {
     const { status, json } = await rest(users.b, `${table}?select=id`)
     assert.equal(status, 200, table)
     assert.equal(json.length, 0, `${table} leaked to user B`)
@@ -222,6 +266,13 @@ test('user B cannot change or delete user A\'s rows', async () => {
   assert.deepEqual(del.json, [])
   const { json } = await rest(users.a, 'set_logs?select=weight&order=set_number.asc')
   assert.deepEqual(json.map((r) => Number(r.weight)), [82.5, 82.5, 80])
+})
+
+test('user B cannot change user A\'s sport sessions', async () => {
+  const patch = await rest(users.b, `sport_activities?id=eq.${ids.run}`, { method: 'PATCH', body: { distance_meters: 1 }, prefer: 'return=representation' })
+  assert.deepEqual(patch.json, [])
+  const { json } = await rest(users.a, `sport_activities?select=distance_meters&id=eq.${ids.run}`)
+  assert.equal(json[0].distance_meters, 7200)
 })
 
 test('user B cannot write into user A\'s workout or as user A', async () => {
@@ -273,7 +324,8 @@ test('delete_my_account removes the user and all of their data', async () => {
     assert.ok(status === 204 || status === 200, `delete ${key}: ${status}`)
     assert.equal((await admin(`users/${users[key].id}`)).status, 404)
   }
-  for (const table of ['workout_sessions', 'set_logs', 'food_entries', 'profiles', 'sync_conflicts', 'training_plans']) {
+  for (const table of ['workout_sessions', 'set_logs', 'food_entries', 'profiles', 'sync_conflicts', 'training_plans',
+    'sport_activities']) {
     const column = table === 'profiles' ? 'id' : 'user_id'
     const rows = await serviceSelect(`${table}?select=${column}&${column}=in.(${users.a.id},${users.b.id})`)
     assert.deepEqual(rows, [], `${table} still has rows of deleted users`)

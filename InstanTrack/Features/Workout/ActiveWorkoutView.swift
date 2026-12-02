@@ -193,6 +193,7 @@ struct SuggestedExercisesList: View {
                 Button("Alle Übungen", systemImage: "list.bullet", action: onMore)
             }
         }
+        .themedList()
         .navigationTitle(workout.session?.focus.displayName ?? "Training")
     }
 

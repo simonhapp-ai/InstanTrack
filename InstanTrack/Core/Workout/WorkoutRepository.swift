@@ -12,6 +12,8 @@ protocol WorkoutRepository: AnyObject {
     func allSets() -> [SetLog]
     func customExercises() -> [CustomExercise]
     func conversionPreferences() -> [ConversionPreference]
+    /// Finished runs, rides, Hyrox and mobility sessions (not soft-deleted).
+    func sportActivities() -> [SportActivity]
     @discardableResult func save<T: SyncableValue>(_ value: T) -> T
     func delete<T: SyncableValue>(_ value: T)
 }
@@ -74,6 +76,7 @@ final class LocalWorkoutRepository: WorkoutRepository {
     func allSets() -> [SetLog] { store.all(SetLog.self) }
     func customExercises() -> [CustomExercise] { store.all(CustomExercise.self) }
     func conversionPreferences() -> [ConversionPreference] { store.all(ConversionPreference.self) }
+    func sportActivities() -> [SportActivity] { store.all(SportActivity.self) }
 
     @discardableResult
     func save<T: SyncableValue>(_ value: T) -> T { store.save(value) }

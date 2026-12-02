@@ -25,6 +25,8 @@ enum Theme {
     static let border = dynamic(light: (0.898, 0.898, 0.898), dark: (0.24, 0.24, 0.26))
     static let borderEdge = dynamic(light: (0.80, 0.80, 0.80), dark: (0.17, 0.17, 0.18))
     /// Track behind progress bars and rings.
+    /// The soft floor the logo lands on in the welcome animation (lighter than black in dark mode).
+    static let floor = dynamic(light: (0.84, 0.84, 0.86), dark: (0.25, 0.25, 0.28))
     static let track = dynamic(light: (0.93, 0.93, 0.93), dark: (0.20, 0.20, 0.22))
 
     static let cardBackground = dynamic(light: (1, 1, 1), dark: (0.11, 0.11, 0.12))
@@ -419,5 +421,86 @@ extension MacroTag {
         case .carbs: Theme.gold
         case .fat: Theme.accent
         }
+    }
+}
+
+// MARK: - Sections, segments, themed system lists
+
+/// A titled group of content on a card – the design-system replacement for `List` sections.
+struct CardSection<Content: View, Trailing: View>: View {
+    let title: String?
+    @ViewBuilder var trailing: Trailing
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let title {
+                HStack {
+                    SectionLabel(title)
+                    Spacer()
+                    trailing
+                }
+                .padding(.horizontal, 4)
+            }
+            Card { content }
+        }
+    }
+}
+
+extension CardSection where Trailing == EmptyView {
+    init(_ title: String?, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.trailing = EmptyView()
+        self.content = content()
+    }
+}
+
+/// A row inside a card: label left, value/control right, thin divider below (except the last).
+struct CardRow<Value: View>: View {
+    let title: String
+    var showsDivider = true
+    @ViewBuilder var value: Value
+
+    var body: some View {
+        VStack(spacing: 10) {
+            HStack(spacing: 12) {
+                Text(title).font(.body.weight(.semibold))
+                Spacer(minLength: 8)
+                value
+            }
+            .frame(minHeight: 32)
+            if showsDivider { Rectangle().fill(Theme.border).frame(height: 1.5) }
+        }
+    }
+}
+
+/// Segmented choice as 3D tiles (replaces the grey system segmented control).
+struct SegmentTiles<Option: Hashable>: View {
+    let options: [Option]
+    let title: (Option) -> String
+    @Binding var selection: Option
+
+    var body: some View {
+        HStack(spacing: 6) {
+            ForEach(options, id: \.self) { option in
+                Button { withAnimation(Theme.Motion.standard) { selection = option } } label: {
+                    Text(title(option)).font(.subheadline.weight(.heavy)).lineLimit(1).minimumScaleFactor(0.75)
+                        .frame(maxWidth: .infinity, minHeight: 38)
+                }
+                .buttonStyle(.tile(selected: selection == option, corner: 12))
+                .accessibilityAddTraits(selection == option ? .isSelected : [])
+            }
+        }
+    }
+}
+
+extension View {
+    /// System lists/forms in the app's colours: app background, accent tint, rounded type.
+    /// For screens that still use `List`/`Form` (search results, long editors).
+    func themedList() -> some View {
+        scrollContentBackground(.hidden)
+            .background(Theme.background)
+            .tint(Theme.accent)
+            .listRowSeparatorTint(Theme.border)
     }
 }

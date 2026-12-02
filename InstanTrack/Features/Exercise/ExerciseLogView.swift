@@ -52,7 +52,7 @@ struct ExerciseLogView: View {
             SwitchExerciseView(current: exercise)
         }
         .sheet(isPresented: $isShowingHistory) {
-            NavigationStack { ExerciseHistoryView(exercise: exercise) }
+            NavigationStack { ExerciseHistoryView(exercise: exercise).doneButton() }
         }
         .toolbar {
             ToolbarItemGroup(placement: .keyboard) {
@@ -153,6 +153,13 @@ struct ExerciseLogView: View {
 
             if !workout.canComplete(entryId: entry.id), exercise.usesWeight, draft.weight == 0 {
                 Text("Trag ein Gewicht ein, um den Satz zu speichern.").font(.caption).foregroundStyle(.secondary)
+            }
+
+            if workout.needsCalibration(entryId: entry.id) {
+                CalibrationKeys { reserve in
+                    withAnimation(reduceMotion ? nil : Theme.Motion.standard) { workout.calibrate(entryId: entry.id, reserve: reserve) }
+                }
+                .transition(.opacity.combined(with: .move(edge: .top)))
             }
 
             if let lastSet = done.last {
@@ -552,5 +559,32 @@ struct FlowSets: View {
                     .accessibilityLabel("Satz \(set.setNumber): \(display.set(set, exercise: exercise))")
             }
         }
+    }
+}
+
+/// "Wie viele hättest du noch geschafft?" – three keys under the first set of a new exercise.
+/// Optional: ignoring it keeps the estimate, tapping turns it into a measurement.
+struct CalibrationKeys: View {
+    let onPick: (WorkoutService.Reserve) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Neue Übung: Wie viele hättest du noch geschafft?")
+                .font(.subheadline.weight(.semibold))
+            HStack(spacing: 8) {
+                ForEach(WorkoutService.Reserve.allCases, id: \.self) { reserve in
+                    Button { onPick(reserve) } label: {
+                        Text(reserve.title).font(.headline.weight(.heavy)).monospacedDigit()
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                    }
+                    .buttonStyle(.tile(corner: 12))
+                    .accessibilityLabel(reserve == .none ? "Keine mehr" : "\(reserve.title) mehr")
+                }
+            }
+            Text("Damit stimmt das Gewicht ab dem nächsten Satz – und für ähnliche Übungen.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        .padding(12)
+        .background(Theme.accentSoft, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 }

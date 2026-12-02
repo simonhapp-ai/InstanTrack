@@ -60,6 +60,8 @@ public struct UserProfile: Codable, Hashable, Sendable, Identifiable {
     public var subGoals: [SubGoal]?
     public var strengthBenchmarks: [StrengthBenchmark]?
     public var endurance: EnduranceBenchmarks?
+    /// The sports the user trains, most important first (nil = not asked yet → strength).
+    public var disciplines: [TrainingDiscipline]?
     public var onboardingCompletedAt: Date?
     public var createdAt: Date
     public var updatedAt: Date
@@ -87,7 +89,7 @@ public struct UserProfile: Codable, Hashable, Sendable, Identifiable {
     }
 
     enum CodingKeys: String, CodingKey, CaseIterable {
-        case id, email, units, sex, experience, injuries, endurance
+        case id, email, units, sex, experience, injuries, endurance, disciplines
         case displayName = "display_name"
         case goalPhase = "goal_phase"
         case goalPhaseStartedAt = "goal_phase_started_at"

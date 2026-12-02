@@ -82,8 +82,19 @@ training assistant, never like a database.
 
 ## Plans & adapted weeks
 
+* The plan setup (and the tap onboarding) asks **"Was willst du trainieren?" first** (`TrainingDiscipline`: Kraftsport,
+  Calisthenics, Laufen, Hyrox, Ausdauer, Mobility, Teamsport-Athletik; tap order = priority), then place + equipment
+  (`AvailableEquipment`, strength vs. cardio/Hyrox stations). The sports live on `profiles.disciplines` and
+  `training_plans.disciplines` – changing them in the profile offers `rebuildPlan`, so profile and plan never disagree.
 * `PlanGenerator` (InstanTrackKit) builds the plan from goals, days, minutes, equipment, injuries and an optional
-  `PlanSplit` (Arnold, PPL, upper/lower, full body; unsuitable splits fall back to the recommendation).
+  `PlanSplit` (Arnold, PPL, upper/lower, full body; unsuitable splits fall back to the recommendation). Weight training
+  only = the classic path; any other mix goes through `SportWeekBuilder` (days per sport by priority, no same family
+  twice in a row, long run last; Hyrox = simulation + strength + runs) and `SportSessionBuilder` (blocks with time/
+  distance, intensity and paces from the 5-km time). Session days have `PlannedWorkout.blocks` instead of exercises.
+* Sessions are run in `SportSessionView` (timed blocks count down, intervals switch to recovery on their own) and saved
+  as `SportActivity` (`sport_activities`, via `WorkoutService.logSportActivity`) – they count for calories, calendar
+  and the week. Strength and calisthenics stay in `workout_sessions`. A table that is not live yet is skipped by the
+  pull (PGRST205) and its rows wait in the outbox.
 * `WeekPlanner` re-plans one week (holiday, travel, little time) into `TrainingPlan.weekOverrides`; the goals are never
   changed – they only set priorities. Free text is parsed on device by `WeekWishParser`. Read the plan for a date via
   `plan.forWeek(of:)` / `plan.day(on:)` (display only – always save the base plan).
@@ -91,16 +102,64 @@ training assistant, never like a database.
   timer comes from `WorkoutActivityState.restStartedAt/restSeconds`, `staleDate` = end of rest shows "Bereit";
   "Ändern" deep-links to `instantrack://workout/edit`. Keep the lock-screen layout ≤ 160 pt.
 
+## First run & sheets
+
+* First run, in this order: `WelcomeView` (logo slams onto a blurred floor with shadow, dust ring, shake and a
+  heavy haptic – only on the very first launch, later the end state; Reduce Motion fades) → "Bereit zum Loslegen" →
+  privacy consent as a **system alert** (`PrivacyPolicy.version`; bump after a material change, fill in
+  `PrivacyPolicy.controller` before release) → onboarding → profile photo → **account last** ("Sichere deinen
+  Fortschritt": Apple, Google, e-mail or "Ohne Konto weiter"). The draft is stashed (`stashOnboarding`) before a
+  sign-in so a failed sign-in never jumps to the login screen. No icon bullet lists on these screens.
+* The voice onboarding is a guided conversation: `OnboardingQuestion` bundles (basics → goal → training → time &
+  equipment → strength → endurance → limitations), each answer parsed with its question as context
+  (`GuidedOnboarding`), live green field chips, the microphone runs the whole time (one recognition segment per
+  question), the card hops after 5 s of silence and a tap moves on. Typing fallback uses the same questions.
+* Permissions are explained before iOS asks (microphone + speech before the voice onboarding, camera on the photo
+  step). Photos always via `PhotosPicker` (no library permission). Profile photos stay on the device (`ProfilePhotoStore`).
+* One-time tab intros: `TabIntro`; first steps: `FirstStep` + `.firstStepBadge(_:)` (derive "done" from data where possible).
+* **Every sheet has a button on the right**: viewers get `.doneButton()` ("Fertig"), editors "Abbrechen" left + save right.
+
 ## Navigation (from the UI sketch)
 
 Tabs: Home · Plan · Verstehen · Fortschritt. Home toolbar: food + 7-day progress (left), profile
-(right). Settings live in the profile. The body map (`BodyMapView` + `BodyMapShapes.swift`) is a native
-2D vector athlete in SwiftUI (no SceneKit): Vorne ↔ Hinten flip (`rotation3DEffect`, swipe), Oben/Unten
-zoom with tilt; modes `.weeklyVolume` (Verstehen) and `.strengthProfile` (onboarding, profile). Regions
-are `BodyMapRegion` (InstanTrackKit) and map to `MuscleGroup` – every group must stay tappable.
+(right). Settings live in the profile. The body map (`MuscleMapView` + `BodyMapShapes.swift`) is a native
+2D vector athlete in SwiftUI (no SceneKit) with **21 fine muscles** (`DetailMuscle`: upper/mid/lower chest,
+front/side/rear delts, traps, mid back, lats, lower back, forearms …) in **9 grid areas** (`BodyZone`).
+Top bar "Gesamt | Oben | Unten"; swiping (or the button) turns the body; a tap on an area zooms in, the
+figure slides aside and the area's muscles appear next to it; tapping one shows only that muscle (the others fade),
+the chevron goes one level up, a tap beside the body goes back to the whole body. Colours = the strength profile
+(no legend, no week colouring – the week's sets show in the muscle detail). Each fine muscle takes its strength from its own movement families.
 
-Debug screenshots without tapping: launch with `-uiPreview home|plan|understand|progress|profile|week|nutrition|nutrition-history|calendar|workout|onboarding|week-adjust|week-adjust-preview|plan-adapted`
-(onboarding stages: `onboarding-tap|anchors|voice|confirm|final`; body map: `understand-<front|back|upper|lower>[-<muscle>]`).
+## One strength source
+
+* Input is always an exercise + a metric (benchmark, logged set) → `StrengthProfileBuilder` → every exercise.
+  Every weighted exercise shows **two metrics** (`ExerciseStrength`): the 1RM as one number and the column
+  **"8–12 Wdh. ≈ X kg"** (the 12-rep max on a real step – you manage 8–12 for sure); a known best set is shown
+  as it is, its 1RM and 8–12 weight are added. Never below `ExerciseDefinition.minimumLoad` (empty bar, 2 kg
+  dumbbell, one stack plate). A known lift moves related families strongly and distant ones a little
+  (`affinity`, weighted with the experience prior); reps in reserve count as reps. `StrengthRealismTests`
+  keep typical people in realistic gym numbers – extend them when touching standards.
+* New exercises calibrate themselves: after the first set the logger shows "0 · 1–2 · 3+ hätte ich noch
+  geschafft" (`WorkoutService.calibrate`), stored as `rir` – no pop-up, optional.
+* Building a training yourself: `TrainingEntryView` ("Eintragen", Home/Plan/Fortschritt) – dictated or picked,
+  parsed on the device by `WorkoutDictation` (no AI), saved via `WorkoutService.logManualWorkout` or started via
+  `startWorkout(dictated:)`.
+* Lock screen compares **the same set of the last workout** (`compareLabel/compareText`: "Letztes Mal",
+  "Satz 1 heute", "Start · geschätzt") → "Heute" with the step to beat it. Body map, bubbles, profile and start weights read the
+  same `workout.strengthProfile` – never compute strength anywhere else.
+* The voice/typed onboarding parses German number words (`GermanNumbers`) and every value is visible and
+  editable on the question card (manual values win). `OnboardingStrengthTransferTests` guards that the
+  onboarding preview equals the account.
+
+## UI building blocks
+
+* Screens are `ScrollView` + `CardSection`/`CardRow`, choices are `SegmentTiles`/`TileChoice`/`ChoiceChip`.
+  Remaining `List`/`Form` screens use `.themedList()` until they are rebuilt.
+* Food search uses the new Open Food Facts search (`search.openfoodfacts.org`); hits without nutrition values
+  load them by barcode on tap.
+
+Debug screenshots without tapping: launch with `-uiPreview home|plan|understand|progress|profile|week|nutrition|nutrition-history|calendar|workout|onboarding|week-adjust|week-adjust-preview|plan-adapted|plan-sports|plan-setup|sport-session|welcome|login|intro-<plan|understand|progress>|entry`
+(onboarding stages: `onboarding-tap|anchors|voice|voicedemo|confirm|final|photo|account`, `tap` starts on the sport step; body map: `understand[-<zone>[-<muscle>]]`, e.g. `understand-chest-upperChest`; profile pages: `profile-goal|personal|settings`).
 After every UI change render the affected previews in light **and** dark mode and look at them.
 
 ## Verify after every change

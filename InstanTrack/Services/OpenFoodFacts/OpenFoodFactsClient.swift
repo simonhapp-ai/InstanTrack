@@ -69,15 +69,16 @@ nonisolated struct OpenFoodFactsClient: FoodLookupService {
         guard trimmed.count >= 2 else { return [] }
         var components = URLComponents(url: configuration.searchURL, resolvingAgainstBaseURL: false)!
         components.queryItems = [
-            URLQueryItem(name: "search_terms", value: String(trimmed.prefix(80))),
-            URLQueryItem(name: "search_simple", value: "1"),
-            URLQueryItem(name: "json", value: "1"),
-            URLQueryItem(name: "page_size", value: "15"),
+            URLQueryItem(name: "q", value: String(trimmed.prefix(80))),
+            URLQueryItem(name: "page_size", value: "20"),
+            URLQueryItem(name: "langs", value: "de,en"),
             URLQueryItem(name: "fields", value: Self.fields),
         ]
         let data = try await get(components.url!)
         let response = try JSONDecoder().decode(SearchResponse.self, from: data)
-        return response.products.compactMap { $0.result(barcode: $0.code) }
+        // Named products first, products with nutrition values before those without.
+        return (response.hits ?? response.products ?? []).compactMap { $0.result(barcode: $0.code) }
+            .sorted { ($0.per100g.calories != nil ? 0 : 1) < ($1.per100g.calories != nil ? 0 : 1) }
     }
 
     private func get(_ url: URL) async throws -> Data {
@@ -125,8 +126,34 @@ nonisolated struct OpenFoodFactsClient: FoodLookupService {
         var product: OFFProduct?
     }
 
+    /// `hits` (search-a-licious) or `products` (classic API).
     struct SearchResponse: Decodable {
-        var products: [OFFProduct]
+        var hits: [OFFProduct]?
+        var products: [OFFProduct]?
+    }
+
+    /// Brands come as "A, B" (product API) or ["xx:a", "b"] (search API).
+    struct FlexibleBrands: Decodable {
+        var values: [String]
+        init(from decoder: Decoder) throws {
+            let container = try decoder.singleValueContainer()
+            if let list = try? container.decode([String].self) {
+                values = list
+            } else if let text = try? container.decode(String.self) {
+                values = text.split(separator: ",").map(String.init)
+            } else {
+                values = []
+            }
+        }
+
+        var first: String? {
+            values.lazy.map { value -> String in
+                let trimmed = value.trimmingCharacters(in: .whitespaces)
+                let name = trimmed.hasPrefix("xx:") ? String(trimmed.dropFirst(3)) : trimmed
+                return name.replacingOccurrences(of: "_", with: " ").replacingOccurrences(of: "-", with: " ")
+            }
+            .first { !$0.isEmpty }
+        }
     }
 
     struct OFFProduct: Decodable {
@@ -134,7 +161,7 @@ nonisolated struct OpenFoodFactsClient: FoodLookupService {
         var productName: String?
         var productNameDe: String?
         var productNameEn: String?
-        var brands: String?
+        var brands: FlexibleBrands?
         var nutriments: [String: FlexibleNumber]?
         var servingSize: String?
         var imageFrontSmallUrl: String?
@@ -160,7 +187,7 @@ nonisolated struct OpenFoodFactsClient: FoodLookupService {
             return FoodLookupResult(
                 barcode: barcode,
                 name: name,
-                brand: brands?.split(separator: ",").first.map { $0.trimmingCharacters(in: .whitespaces) },
+                brand: brands?.first,
                 per100g: NutritionValues(
                     calories: calories,
                     protein: n["proteins_100g"]?.value,

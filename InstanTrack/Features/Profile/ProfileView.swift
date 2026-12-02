@@ -1,68 +1,77 @@
 import SwiftUI
 import InstanTrackKit
 
-/// Profile (top-right on Home): program, personal data, strength, bio age, settings.
+/// Profile (top-right on Home): photo, numbers, program, personal data, strength, settings.
+/// Built from the design system: cards, 3D keys, coloured icon tiles.
 struct ProfileView: View {
     @Environment(AppModel.self) private var model
     @Environment(SessionServices.self) private var session
     @Environment(WorkoutService.self) private var workout
     @Environment(\.dismiss) private var dismiss
     @State private var isConfirmingDelete = false
+    @State private var isEditingPhoto = false
     @State private var deleteError: String?
+    @State private var previewPage: String?
 
     var body: some View {
+        let _ = session.store.revision
         NavigationStack {
-            List {
-                Section {
+            ScrollView {
+                VStack(spacing: 16) {
+                    header
+                    numbers
                     NavigationLink { GoalEditView() } label: { programCard }
+                        .buttonStyle(.plain)
+                    menu("Du") {
+                        ProfileMenuRow(symbol: "person.text.rectangle.fill", color: Theme.accent, title: "Persönliche Daten") { PersonalDataView() }
+                        ProfileMenuRow(symbol: "bolt.heart.fill", color: Theme.negative, title: "Kraft & Ausdauer",
+                                       value: workout.strengthProfile.level.displayName) { StrengthProfileView() }
+                        ProfileMenuRow(symbol: "questionmark.circle.fill", color: Theme.gold, title: "Woher kommen deine Werte?") { StrengthOriginView() }
+                        ProfileMenuRow(symbol: "hourglass", color: Theme.positive, title: "Bio-Age-Rechner") { BioAgeView() }
+                        Button {
+                            dismiss()
+                            model.isOnboardingReplayPresented = true
+                        } label: {
+                            ProfileMenuLabel(symbol: "arrow.counterclockwise", color: Theme.training, title: "Fragen neu beantworten")
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    menu("App") {
+                        ProfileMenuRow(symbol: "gearshape.fill", color: Color.gray, title: "Einstellungen") { SettingsListView() }
+                        ProfileMenuRow(symbol: "hand.raised.fill", color: Theme.training, title: "Datenschutz",
+                                       value: "Version \(PrivacyPolicy.version)") { PrivacyPolicyView() }
+                    }
+                    account
                 }
-
-                Section {
-                    NavigationLink { PersonalDataView() } label: {
-                        Label("Persönliche Daten", systemImage: "person.text.rectangle")
-                    }
-                    NavigationLink { StrengthOriginView() } label: {
-                        Label("Woher kommen deine Werte?", systemImage: "questionmark.circle")
-                    }
-                    NavigationLink { StrengthProfileView() } label: {
-                        Label {
-                            HStack {
-                                Text("Kraft & Ausdauer")
-                                Spacer()
-                                Text(workout.strengthProfile.level.displayName).foregroundStyle(.secondary)
-                            }
-                        } icon: { Image(systemName: "bolt.heart") }
-                    }
-                    NavigationLink { BioAgeView() } label: {
-                        Label("Bio-Age-Rechner", systemImage: "hourglass")
-                    }
-                    Button {
-                        dismiss()
-                        model.isOnboardingReplayPresented = true
-                    } label: {
-                        Label("Fragen neu beantworten", systemImage: "arrow.counterclockwise")
-                    }
-                }
-
-                Section {
-                    NavigationLink { SettingsListView() } label: { Label("Einstellungen", systemImage: "gearshape") }
-                    NavigationLink { PrivacyInfoView() } label: { Label("Datenschutz", systemImage: "hand.raised") }
-                }
-
-                Section {
-                    Button("Abmelden") { Task { await model.signOut() } }
-                    Button("Konto löschen", role: .destructive) { isConfirmingDelete = true }
-                    if let deleteError { Text(deleteError).font(.footnote).foregroundStyle(.secondary) }
-                } footer: {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(session.user.isLocalOnly ? "Lokales Profil – Daten bleiben auf diesem Gerät." : (session.user.email ?? ""))
-                        Text("\(model.configuration.appName) \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")")
-                    }
+                .padding()
+            }
+            .background(Theme.background)
+            .navigationTitle("Profil")
+            .navigationBarTitleDisplayMode(.inline)
+            .doneButton()
+            #if DEBUG
+            .navigationDestination(isPresented: Binding(get: { previewPage != nil }, set: { if !$0 { previewPage = nil } })) {
+                switch previewPage {
+                case "goal": GoalEditView()
+                case "personal": PersonalDataView()
+                default: SettingsListView()
                 }
             }
-            .navigationTitle(session.profile.displayName ?? "Profil")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } } }
+            .onAppear {
+                if let page = model.profilePreviewPage { model.profilePreviewPage = nil; previewPage = page }
+            }
+            #endif
+            .sheet(isPresented: $isEditingPhoto) {
+                NavigationStack {
+                    ScrollView {
+                        ProfilePhotoPicker(userId: session.user.id, name: session.profile.displayName).padding()
+                    }
+                    .background(Theme.background)
+                    .navigationTitle("Profilfoto")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .doneButton()
+                }
+            }
             .confirmationDialog("Konto löschen?", isPresented: $isConfirmingDelete, titleVisibility: .visible) {
                 Button("Konto und alle Daten löschen", role: .destructive) {
                     Task {
@@ -75,92 +84,238 @@ struct ProfileView: View {
         }
     }
 
-    private var programCard: some View {
+    // MARK: Header
+
+    private var header: some View {
         let profile = session.profile
-        return VStack(alignment: .leading, spacing: 6) {
-            SectionLabel("Aktuelles Programm")
-            Text("Ziel: \(profile.goalPhase.displayName)").font(.title3.weight(.semibold))
-            Text([profile.goalPhaseStartedAt.map { "Seit \(DateText.day($0))" },
-                  profile.goalEndDate.map { "bis \(DateText.day($0))" }].compactMap { $0 }.joined(separator: " · "))
+        return VStack(spacing: 10) {
+            Button { isEditingPhoto = true } label: {
+                ProfileAvatar(image: model.photos.image(for: session.user.id), name: profile.displayName, size: 104)
+                    .overlay(alignment: .bottomTrailing) {
+                        Image(systemName: "camera.fill").font(.caption.weight(.heavy)).foregroundStyle(.white)
+                            .frame(width: 32, height: 32)
+                            .background(Theme.accent, in: Circle())
+                            .overlay(Circle().strokeBorder(Theme.cardBackground, lineWidth: 3))
+                            .offset(x: 4, y: 4)
+                    }
+                    .firstStepBadge(!session.isDone(.photo, photos: model.photos))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Profilfoto ändern")
+            Text(profile.displayName ?? "Dein Profil").font(.title2.weight(.heavy))
+            Text(session.user.isLocalOnly ? "Lokales Profil – Daten bleiben auf diesem Gerät" : (session.user.email ?? "Mit Konto"))
                 .font(.subheadline).foregroundStyle(.secondary)
-            if let plan = session.plans.currentPlan() {
-                Text("\(plan.name) · \(plan.days.count)× pro Woche").font(.subheadline)
+            HStack(spacing: 6) {
+                pill(profile.goalPhase.displayName, symbol: "flag.fill")
+                if let experience = profile.experience { pill(experience.quickName, symbol: "chart.bar.fill") }
+                if !session.user.isLocalOnly { pill("Sync an", symbol: "icloud.fill") }
             }
         }
-        .padding(.vertical, 4)
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 18)
+        .cardSurface()
+    }
+
+    private func pill(_ title: String, symbol: String) -> some View {
+        Label(title, systemImage: symbol)
+            .font(.caption.weight(.heavy))
+            .foregroundStyle(Theme.accent)
+            .padding(.horizontal, 10).padding(.vertical, 6)
+            .background(Theme.accentSoft, in: Capsule())
+    }
+
+    private var numbers: some View {
+        let workouts = session.workoutRepository.completedWorkouts().count
+        let streak = session.foodStreak().count
+        return HStack(spacing: 10) {
+            number("\(workouts)", workouts == 1 ? "Training" : "Trainings", symbol: "dumbbell.fill", color: Theme.training)
+            number("\(streak)", "Tage Essen", symbol: "flame.fill", color: Theme.accent)
+            number(workout.strengthProfile.level.displayName, "Kraftlevel", symbol: "bolt.fill", color: Theme.gold)
+        }
+    }
+
+    private func number(_ value: String, _ label: String, symbol: String, color: Color) -> some View {
+        VStack(spacing: 4) {
+            Image(systemName: symbol).font(.subheadline.weight(.bold)).foregroundStyle(color)
+            Text(value).font(.headline.weight(.heavy)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
+            Text(label).font(.caption2.weight(.semibold)).foregroundStyle(.secondary).lineLimit(1)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 12)
+        .cardSurface(corner: 16)
+        .accessibilityElement(children: .combine)
+    }
+
+    // MARK: Program
+
+    private var programCard: some View {
+        let profile = session.profile
+        return HStack(spacing: 14) {
+            Image(systemName: "target").font(.title2.weight(.bold)).foregroundStyle(.white)
+                .frame(width: 52, height: 52)
+                .background(Theme.accent, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+            VStack(alignment: .leading, spacing: 3) {
+                SectionLabel("Aktuelles Programm")
+                Text("Ziel: \(profile.goalPhase.displayName)").font(.headline)
+                Text([profile.goalPhaseStartedAt.map { "Seit \(DateText.day($0))" },
+                      profile.goalEndDate.map { "bis \(DateText.day($0))" }].compactMap { $0 }.joined(separator: " · "))
+                    .font(.caption).foregroundStyle(.secondary)
+                if let plan = session.plans.currentPlan() {
+                    Text("\(plan.name) · \(plan.days.count)× pro Woche").font(.caption.weight(.semibold))
+                }
+            }
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right").font(.subheadline.weight(.heavy)).foregroundStyle(.tertiary)
+        }
+        .padding(14)
+        .cardSurface(highlighted: true)
+        .contentShape(Rectangle())
+    }
+
+    // MARK: Menu + account
+
+    private func menu<Rows: View>(_ title: String, @ViewBuilder rows: () -> Rows) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SectionLabel(title).padding(.leading, 4)
+            VStack(spacing: 0) { rows() }
+                .padding(.vertical, 4)
+                .cardSurface()
+        }
+    }
+
+    private var account: some View {
+        VStack(spacing: 12) {
+            Button {
+                Task { await model.signOut() }
+            } label: {
+                Label("Abmelden", systemImage: "rectangle.portrait.and.arrow.right")
+            }
+            .buttonStyle(.chunky(.neutral, size: .large))
+            Button("Konto löschen", role: .destructive) { isConfirmingDelete = true }
+                .font(.subheadline.weight(.semibold))
+            if let deleteError { Text(deleteError).font(.footnote).foregroundStyle(.secondary) }
+            Text("\(model.configuration.appName) \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")")
+                .font(.caption).foregroundStyle(.tertiary)
+        }
+        .padding(.top, 4)
     }
 }
 
-/// Goal phase, program end and nutrition targets.
+/// One menu row: coloured icon tile, title, optional value, chevron.
+struct ProfileMenuLabel: View {
+    let symbol: String
+    let color: Color
+    let title: String
+    var value: String?
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: symbol).font(.subheadline.weight(.bold)).foregroundStyle(.white)
+                .frame(width: 34, height: 34)
+                .background(color, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            Text(title).font(.body.weight(.semibold)).foregroundStyle(.primary)
+            Spacer(minLength: 4)
+            if let value { Text(value).font(.subheadline).foregroundStyle(.secondary).lineLimit(1) }
+            Image(systemName: "chevron.right").font(.caption.weight(.heavy)).foregroundStyle(.tertiary)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .contentShape(Rectangle())
+    }
+}
+
+struct ProfileMenuRow<Destination: View>: View {
+    let symbol: String
+    let color: Color
+    let title: String
+    var value: String?
+    @ViewBuilder let destination: () -> Destination
+
+    var body: some View {
+        NavigationLink { destination() } label: {
+            ProfileMenuLabel(symbol: symbol, color: color, title: title, value: value)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// Goal phase, program end, desired weight and nutrition targets.
 struct GoalEditView: View {
     @Environment(SessionServices.self) private var session
 
     var body: some View {
-        Form {
-            Section {
-                Picker("Ziel", selection: Binding(
-                    get: { session.profile.goalPhase },
-                    set: { phase in session.updateProfile { $0.goalPhase = phase; $0.goalPhaseStartedAt = .now } }
-                )) {
-                    ForEach(GoalPhase.allCases, id: \.self) { Text($0.displayName).tag($0) }
+        let goal = session.energyGoal()
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                CardSection("Programm") {
+                    SegmentTiles(options: GoalPhase.allCases, title: \.displayName, selection: Binding(
+                        get: { session.profile.goalPhase },
+                        set: { phase in session.updateProfile { $0.goalPhase = phase; $0.goalPhaseStartedAt = .now } }
+                    ))
+                    Text(session.profile.goalPhase.detail).font(.footnote).foregroundStyle(.secondary)
+                    CardRow(title: "Bis", showsDivider: false) {
+                        DatePicker("Bis", selection: Binding(
+                            get: { session.profile.goalEndDate ?? Calendar.current.date(byAdding: .weekOfYear, value: 12, to: .now)! },
+                            set: { date in session.updateProfile { $0.goalEndDate = date } }
+                        ), in: Date.now..., displayedComponents: .date)
+                        .labelsHidden()
+                        .environment(\.locale, DateText.locale)
+                    }
                 }
-                .pickerStyle(.segmented)
-                Text(session.profile.goalPhase.detail).font(.footnote).foregroundStyle(.secondary)
-                DatePicker("Bis", selection: Binding(
-                    get: { session.profile.goalEndDate ?? Calendar.current.date(byAdding: .weekOfYear, value: 12, to: .now)! },
-                    set: { date in session.updateProfile { $0.goalEndDate = date } }
-                ), in: Date.now..., displayedComponents: .date)
-                .environment(\.locale, DateText.locale)
-            } header: {
-                Text("Programm")
-            }
-            Section {
-                HStack {
-                    Text("Jetzt")
-                    Spacer()
-                    Text(session.latestBodyWeight.map(session.weightDisplay.bodyWeight) ?? "–").foregroundStyle(.secondary)
+
+                SportsSection()
+
+                CardSection("Körpergewicht") {
+                    CardRow(title: "Jetzt") {
+                        Text(session.latestBodyWeight.map(session.weightDisplay.bodyWeight) ?? "–").foregroundStyle(.secondary)
+                    }
+                    DecimalWeightField(label: "Wunschgewicht", kilograms: session.profile.targetWeightKg,
+                                       unit: session.profile.units) { kg in
+                        session.updateProfile { $0.targetWeightKg = kg }
+                    }
+                    Text("Aus deinem Wunschgewicht berechnet die App Kalorien und Makros – ein Kalorienziel musst du nicht kennen.")
+                        .font(.footnote).foregroundStyle(.secondary)
                 }
-                DecimalWeightField(label: "Wunschgewicht", kilograms: session.profile.targetWeightKg,
-                                   unit: session.profile.units) { kg in
-                    session.updateProfile { $0.targetWeightKg = kg }
-                }
-            } header: {
-                Text("Körpergewicht")
-            } footer: {
-                Text("Aus deinem Wunschgewicht berechnet die App Kalorien und Makros – ein Kalorienziel musst du nicht kennen.")
-            }
-            Section {
-                let goal = session.energyGoal()
-                Toggle("Automatisch berechnen", isOn: Binding(
-                    get: { session.profile.calorieTarget == nil },
-                    set: { automatic in
-                        session.updateProfile { profile in
-                            profile.calorieTarget = automatic ? nil : goal.calories
-                            profile.proteinTarget = automatic ? nil : goal.protein
+
+                CardSection("Ernährungsziele") {
+                    CardRow(title: "Automatisch berechnen") {
+                        Toggle("Automatisch berechnen", isOn: Binding(
+                            get: { session.profile.calorieTarget == nil },
+                            set: { automatic in
+                                session.updateProfile { profile in
+                                    profile.calorieTarget = automatic ? nil : goal.calories
+                                    profile.proteinTarget = automatic ? nil : goal.protein
+                                }
+                            }
+                        ))
+                        .labelsHidden()
+                        .tint(Theme.accent)
+                    }
+                    if session.profile.calorieTarget == nil {
+                        CardRow(title: "Heute") { Text("\(goal.calories.formatted()) kcal").foregroundStyle(.secondary).monospacedDigit() }
+                        CardRow(title: "Eiweiß · Kohlenhydrate · Fett", showsDivider: false) {
+                            Text("\(goal.protein) · \(goal.carbs) · \(goal.fat) g").foregroundStyle(.secondary).monospacedDigit()
+                        }
+                    } else {
+                        IntegerField(label: "Kalorien", unit: "kcal", value: session.profile.calorieTarget, range: 1000...6000) { value in
+                            session.updateProfile { $0.calorieTarget = value }
+                        }
+                        IntegerField(label: "Eiweiß", unit: "g", value: session.profile.proteinTarget, range: 30...400) { value in
+                            session.updateProfile { $0.proteinTarget = value }
                         }
                     }
-                ))
-                .tint(Theme.accent)
-                if session.profile.calorieTarget == nil {
-                    LabeledContent("Heute", value: "\(goal.calories.formatted()) kcal")
-                    LabeledContent("Eiweiß · Kohlenhydrate · Fett", value: "\(goal.protein) · \(goal.carbs) · \(goal.fat) g")
-                } else {
-                    IntegerField(label: "Kalorien", unit: "kcal", value: session.profile.calorieTarget, range: 1000...6000) { value in
-                        session.updateProfile { $0.calorieTarget = value }
-                    }
-                    IntegerField(label: "Eiweiß", unit: "g", value: session.profile.proteinTarget, range: 30...400) { value in
-                        session.updateProfile { $0.proteinTarget = value }
-                    }
+                    Text(session.profile.calorieTarget == nil
+                         ? "Passt sich täglich an deine Schritte und dein Training an."
+                         : "Feste Zahlen ändern sich nicht mit deiner Bewegung.")
+                        .font(.footnote).foregroundStyle(.secondary)
                 }
-            } header: {
-                Text("Ernährungsziele")
-            } footer: {
-                Text(session.profile.calorieTarget == nil
-                     ? "Passt sich täglich an deine Schritte und dein Training an."
-                     : "Feste Zahlen ändern sich nicht mit deiner Bewegung.")
             }
+            .padding()
         }
+        .background(Theme.background)
+        .scrollDismissesKeyboard(.interactively)
         .navigationTitle("Programm anpassen")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 
@@ -188,6 +343,10 @@ struct DecimalWeightField: View {
                 }
             Text(unit.symbol).foregroundStyle(.secondary)
         }
+        .font(.body.weight(.semibold))
+        .padding(.horizontal, 12)
+        .frame(minHeight: 48)
+        .background(Theme.background, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .onAppear {
             guard !didLoad else { return }
             didLoad = true
@@ -201,57 +360,59 @@ struct PersonalDataView: View {
     @State private var isLoggingWeight = false
 
     var body: some View {
-        Form {
-            Section {
-                TextField("Name", text: Binding(
-                    get: { session.profile.displayName ?? "" },
-                    set: { value in session.updateProfile { $0.displayName = value.isEmpty ? nil : value } }
-                ))
-                Picker("Geschlecht", selection: Binding(
-                    get: { session.profile.sex },
-                    set: { value in session.updateProfile { $0.sex = value } }
-                )) {
-                    Text("Keine Angabe").tag(Sex?.none)
-                    ForEach(Sex.allCases, id: \.self) { Text($0.displayName).tag(Sex?.some($0)) }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                CardSection("Über dich") {
+                    TextField("Name", text: Binding(
+                        get: { session.profile.displayName ?? "" },
+                        set: { value in session.updateProfile { $0.displayName = value.isEmpty ? nil : value } }
+                    ))
+                    .font(.title3.weight(.heavy))
+                    .padding(12)
+                    .background(Theme.background, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    TileChoice(options: Sex.allCases, title: \.displayName, selection: Binding(
+                        get: { session.profile.sex }, set: { value in session.updateProfile { $0.sex = value } }))
+                    IntegerField(label: "Geburtsjahr", unit: "", value: session.profile.birthYear, range: 1920...2015) { value in
+                        session.updateProfile { $0.birthYear = value }
+                    }
+                    IntegerField(label: "Größe", unit: "cm", value: session.profile.heightCm.map { Int($0) }, range: 120...230) { value in
+                        session.updateProfile { $0.heightCm = value.map(Double.init) }
+                    }
+                    Text("Geschlecht, Gewicht und Erfahrung helfen, Startgewichte realistisch zu schätzen.")
+                        .font(.footnote).foregroundStyle(.secondary)
                 }
-                IntegerField(label: "Geburtsjahr", unit: "", value: session.profile.birthYear, range: 1920...2015) { value in
-                    session.updateProfile { $0.birthYear = value }
+                CardSection("Erfahrung") {
+                    TileChoice(options: ExperienceLevel.allCases, title: \.displayName, selection: Binding(
+                        get: { session.profile.experience }, set: { value in session.updateProfile { $0.experience = value } }))
                 }
-                IntegerField(label: "Größe", unit: "cm", value: session.profile.heightCm.map { Int($0) }, range: 120...230) { value in
-                    session.updateProfile { $0.heightCm = value.map(Double.init) }
+                CardSection("Körpergewicht") {
+                    if let weight = session.latestBodyWeight {
+                        CardRow(title: "Aktuell") { Text(session.weightDisplay.bodyWeight(weight)).foregroundStyle(.secondary) }
+                    }
+                    Button { isLoggingWeight = true } label: { Label("Gewicht eintragen", systemImage: "scalemass.fill") }
+                        .buttonStyle(.chunky(.neutral, size: .compact, fullWidth: true))
                 }
-                Picker("Erfahrung", selection: Binding(
-                    get: { session.profile.experience ?? .underOneYear },
-                    set: { value in session.updateProfile { $0.experience = value } }
-                )) {
-                    ForEach(ExperienceLevel.allCases, id: \.self) { Text($0.displayName).tag($0) }
-                }
-            } footer: {
-                Text("Geschlecht, Gewicht und Erfahrung helfen, Startgewichte realistisch zu schätzen.")
-            }
-            Section("Körpergewicht") {
-                if let weight = session.latestBodyWeight {
-                    LabeledContent("Aktuell", value: session.weightDisplay.bodyWeight(weight))
-                }
-                Button("Gewicht eintragen") { isLoggingWeight = true }
-            }
-            Section("Einschränkungen") {
-                FlowLayout {
-                    ForEach(Injury.allCases) { injury in
-                        let selected = session.profile.injuries?.contains(injury) ?? false
-                        ChoiceChip(title: injury.displayName, isSelected: selected) {
-                            session.updateProfile { profile in
-                                var list = profile.injuries ?? []
-                                if selected { list.removeAll { $0 == injury } } else { list.append(injury) }
-                                profile.injuries = list
+                CardSection("Einschränkungen") {
+                    FlowLayout {
+                        ForEach(Injury.allCases) { injury in
+                            let selected = session.profile.injuries?.contains(injury) ?? false
+                            ChoiceChip(title: injury.displayName, isSelected: selected) {
+                                session.updateProfile { profile in
+                                    var list = profile.injuries ?? []
+                                    if selected { list.removeAll { $0 == injury } } else { list.append(injury) }
+                                    profile.injuries = list
+                                }
                             }
                         }
                     }
                 }
-                .padding(.vertical, 4)
             }
+            .padding()
         }
+        .background(Theme.background)
+        .scrollDismissesKeyboard(.interactively)
         .navigationTitle("Persönliche Daten")
+        .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $isLoggingWeight) { LogBodyWeightView().presentationDetents([.height(280)]) }
     }
 }
@@ -276,9 +437,14 @@ struct IntegerField: View {
             ))
             .keyboardType(.numberPad)
             .multilineTextAlignment(.trailing)
+            .font(.body.weight(.heavy))
+            .monospacedDigit()
             .frame(maxWidth: 100)
             if !unit.isEmpty { Text(unit).foregroundStyle(.secondary) }
         }
+        .padding(.horizontal, 12)
+        .frame(minHeight: 48)
+        .background(Theme.background, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 }
 
@@ -290,60 +456,71 @@ struct SettingsListView: View {
     @State private var reminderMessage: String?
 
     var body: some View {
-        Form {
-            Section("Einheiten") {
-                Picker("Gewicht", selection: Binding(
-                    get: { session.profile.units },
-                    set: { unit in session.updateProfile { $0.units = unit } }
-                )) {
-                    ForEach(WeightUnit.allCases, id: \.self) { Text($0.symbol).tag($0) }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                CardSection("Einheiten") {
+                    SegmentTiles(options: WeightUnit.allCases, title: \.symbol, selection: Binding(
+                        get: { session.profile.units }, set: { unit in session.updateProfile { $0.units = unit } }))
                 }
-                .pickerStyle(.segmented)
-            }
 
-            Section {
-                if session.health.isAvailable {
-                    Button(session.health.hasRequestedAuthorization ? "Apple Health verbunden" : "Apple Health verbinden") {
-                        Task {
-                            do {
-                                try await session.health.requestAuthorization()
-                                session.analytics.track(.healthkitConnected)
-                                healthMessage = "Schritte und Schlaf erscheinen jetzt auf Home."
-                            } catch {
-                                healthMessage = "Apple Health konnte nicht verbunden werden."
+                CardSection("Apple Health") {
+                    if session.health.isAvailable {
+                        Button {
+                            Task {
+                                do {
+                                    try await session.health.requestAuthorization()
+                                    session.analytics.track(.healthkitConnected)
+                                    healthMessage = "Schritte und Schlaf erscheinen jetzt auf Home."
+                                } catch {
+                                    healthMessage = "Apple Health konnte nicht verbunden werden."
+                                }
                             }
+                        } label: {
+                            Label(session.health.hasRequestedAuthorization ? "Apple Health verbunden" : "Apple Health verbinden",
+                                  systemImage: "heart.fill")
+                        }
+                        .buttonStyle(.chunky(.neutral, size: .compact, fullWidth: true))
+                    } else {
+                        Text("Apple Health ist auf diesem Gerät nicht verfügbar.").foregroundStyle(.secondary)
+                    }
+                    if let healthMessage { Text(healthMessage).font(.footnote).foregroundStyle(.secondary) }
+                    Text("Gelesen werden nur Schritte und Schlaf. Die Daten bleiben auf deinem Gerät und werden nie für Werbung oder Analysen genutzt. Den Zugriff änderst du jederzeit in der Health-App.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+
+                CardSection("Erinnerung") {
+                    CardRow(title: "Trainingserinnerung", showsDivider: reminderEnabled) {
+                        Toggle("Trainingserinnerung", isOn: Binding(
+                            get: { reminderEnabled },
+                            set: { enabled in Task { await setReminder(enabled) } }
+                        ))
+                        .labelsHidden()
+                        .tint(Theme.accent)
+                    }
+                    if reminderEnabled {
+                        CardRow(title: "Täglich um \(reminderHour):00 Uhr", showsDivider: false) {
+                            Stepper("Uhrzeit", value: $reminderHour, in: 5...22).labelsHidden()
+                                .onChange(of: reminderHour) { _, _ in Task { await setReminder(true) } }
                         }
                     }
-                } else {
-                    Text("Apple Health ist auf diesem Gerät nicht verfügbar.").foregroundStyle(.secondary)
+                    if let reminderMessage { Text(reminderMessage).font(.footnote).foregroundStyle(.secondary) }
                 }
-                if let healthMessage { Text(healthMessage).font(.footnote).foregroundStyle(.secondary) }
-            } header: {
-                Text("Apple Health")
-            } footer: {
-                Text("Gelesen werden nur Schritte und Schlaf. Die Daten bleiben auf deinem Gerät und werden nie für Werbung oder Analysen genutzt. Den Zugriff änderst du jederzeit in der Health-App.")
-            }
 
-            Section("Erinnerung") {
-                Toggle("Trainingserinnerung", isOn: Binding(
-                    get: { reminderEnabled },
-                    set: { enabled in Task { await setReminder(enabled) } }
-                ))
-                if reminderEnabled {
-                    Stepper("Täglich um \(reminderHour):00 Uhr", value: $reminderHour, in: 5...22)
-                        .onChange(of: reminderHour) { _, _ in Task { await setReminder(true) } }
-                }
-                if let reminderMessage { Text(reminderMessage).font(.footnote).foregroundStyle(.secondary) }
-            }
-
-            Section("Synchronisierung") {
-                SyncStatusLabel(status: session.sync.status)
-                if !session.user.isLocalOnly {
-                    Button("Jetzt synchronisieren") { Task { await session.sync.syncNow() } }
+                CardSection("Synchronisierung") {
+                    SyncStatusLabel(status: session.sync.status)
+                    if !session.user.isLocalOnly {
+                        Button { Task { await session.sync.syncNow() } } label: {
+                            Label("Jetzt synchronisieren", systemImage: "arrow.triangle.2.circlepath")
+                        }
+                        .buttonStyle(.chunky(.neutral, size: .compact, fullWidth: true))
+                    }
                 }
             }
+            .padding()
         }
+        .background(Theme.background)
         .navigationTitle("Einstellungen")
+        .navigationBarTitleDisplayMode(.inline)
     }
 
     private func setReminder(_ enabled: Bool) async {
@@ -358,28 +535,28 @@ struct SettingsListView: View {
     }
 }
 
-struct PrivacyInfoView: View {
+/// What the user trains – the same list the plan setup asks first. A change can rebuild the plan
+/// right away, so profile and plan never disagree.
+struct SportsSection: View {
+    @Environment(SessionServices.self) private var session
+
     var body: some View {
-        List {
-            Section("Was gespeichert wird") {
-                Text("Deine Trainings, Sätze, Pläne, Ernährung, dein Körpergewicht und Profil – damit die App auf jedem Gerät weiß, was du zuletzt gemacht hast.")
-            }
-            Section("Wo") {
-                Text("Zuerst auf diesem Gerät. Mit Konto zusätzlich in deiner privaten Supabase-Datenbank, geschützt durch Row Level Security: Nur du kannst deine Daten lesen.")
-            }
-            Section("Apple Health") {
-                Text("Schritte und Schlaf werden nur auf diesem Gerät gelesen. Sie werden nicht hochgeladen und nie für Werbung oder Analysen genutzt.")
-            }
-            Section("Bio-Age") {
-                Text("Deine Antworten im Bio-Age-Rechner bleiben auf diesem Gerät.")
-            }
-            Section("KI") {
-                Text("Wenn du KI-Funktionen nutzt, wird nur dein eingegebener Text über unseren Server an Google Gemini geschickt. Die KI entscheidet nie über deine Trainingsdaten oder Nährwerte.")
-            }
-            Section("Kein Tracking") {
-                Text("Keine Werbung und keine Analyse-Dienste von Drittanbietern.")
+        let _ = session.store.revision
+        let sports = session.profile.disciplines ?? [.strength]
+        let plan = session.plans.currentPlan()
+        CardSection("Was du trainierst") {
+            SportPicker(sports: Binding(
+                get: { sports },
+                set: { new in session.updateProfile { $0.disciplines = new.isEmpty ? nil : new } }
+            ))
+            if let plan, plan.sports != sports, !sports.isEmpty {
+                Text("Dein Plan trainiert noch \(plan.sports.map(\.displayName).joined(separator: " + ")).")
+                    .font(.footnote).foregroundStyle(.secondary)
+                Button { session.rebuildPlan(plan, sports: sports) } label: {
+                    Label("Plan mit diesen Sportarten neu bauen", systemImage: "arrow.triangle.2.circlepath")
+                }
+                .buttonStyle(.chunky(.training, size: .compact, fullWidth: true))
             }
         }
-        .navigationTitle("Datenschutz")
     }
 }

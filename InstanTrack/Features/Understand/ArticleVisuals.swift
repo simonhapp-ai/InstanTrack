@@ -387,10 +387,7 @@ private struct SupercompensationCurve: View {
         }
         .frame(height: 120)
         .accessibilityLabel("Kurve: Leistung sinkt nach dem Training, steigt in der Erholung über das Ausgangsniveau")
-        Picker("Nächstes Training", selection: $timing) {
-            ForEach(Timing.allCases) { Text($0.rawValue).tag($0) }
-        }
-        .pickerStyle(.segmented)
+        SegmentTiles(options: Timing.allCases, title: \.rawValue, selection: $timing)
         Text(text).font(.footnote).foregroundStyle(.secondary)
     }
 

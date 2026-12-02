@@ -19,6 +19,8 @@ struct OnboardingDraft: Codable, Equatable {
     var endurance = EnduranceBenchmarks()
     var injuries: [Injury] = []
     // Plan
+    /// What the user trains, most important first (nil = not asked → weight training).
+    var disciplines: [TrainingDiscipline]?
     var location: TrainingLocation = .gym
     var equipment: Set<AvailableEquipment> = TrainingLocation.gym.defaultEquipment
     var weekdays: [Int] = [1, 3, 5]
@@ -27,16 +29,24 @@ struct OnboardingDraft: Codable, Equatable {
     var preferredExerciseIds: [UUID] = []
     /// Split choice (nil = automatic, the recommendation for the number of days).
     var split: PlanSplit?
+    /// Rest between sets (nil = fitting the exercise).
+    var restSeconds: Int?
     // Optional extras
     var bioAge: BioAgeAnswers?
     var wantsHealth = false
 
     var age: Int? { birthYear.map { Calendar.current.component(.year, from: .now) - $0 } }
 
+    var sports: [TrainingDiscipline] {
+        get { disciplines?.isEmpty == false ? disciplines! : [.strength] }
+        set { disciplines = newValue.isEmpty ? nil : newValue }
+    }
+
     var planRequest: PlanRequest {
         PlanRequest(location: location, equipment: equipment, weekdays: weekdays, sessionMinutes: sessionMinutes,
                     experience: experience, goal: goal, subGoals: subGoals, injuries: injuries,
-                    preferredExerciseIds: preferredExerciseIds, split: split ?? .automatic)
+                    preferredExerciseIds: preferredExerciseIds, split: split ?? .automatic, restSeconds: restSeconds,
+                    disciplines: sports, easyPaceSecondsPerKm: endurance.easyPaceSecondsPerKm)
     }
 
     /// Profile preview while the user is still typing.

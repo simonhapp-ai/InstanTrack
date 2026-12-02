@@ -82,3 +82,9 @@ extension ConversionPreference: SyncableValue {
     var ownerId: UUID { userId }
     var sortDate: Date { updatedAt }
 }
+
+extension SportActivity: SyncableValue {
+    static var entityType: SyncEntityType { .sportActivity }
+    var ownerId: UUID { userId }
+    var sortDate: Date { startedAt }
+}

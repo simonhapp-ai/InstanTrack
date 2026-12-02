@@ -27,12 +27,21 @@ public struct WorkoutActivityState: Codable, Hashable, Sendable {
     /// Optional so older widget snapshots still decode.
     public var restStartedAt: Date?
     public var restSeconds: Int?
+    /// What to do better than last time: "+2,5 kg", "+1 Wdh." (nil without history).
+    public var hint: String?
+    /// The rest the plan sets for this exercise (for the "Pause" button), in seconds.
+    public var plannedRestSeconds: Int?
+    /// Left column: "Letztes Mal" (the same set of the last workout), "Satz 1 heute" or "Start".
+    public var compareLabel: String?
+    /// "80 kg × 8", or "geschätzt" / "umgerechnet" for a first time.
+    public var compareText: String?
 
     public init(
         exerciseName: String, setNumber: Int, plannedSets: Int, lastPerformance: String,
         weightText: String, unitSymbol: String, reps: Int, repsLabel: String = "Wdh.",
         timerStart: Date, isPaused: Bool = false, pausedElapsed: TimeInterval = 0,
-        completedSets: Int = 0, stepText: String = "2.5", restStartedAt: Date? = nil, restSeconds: Int? = nil
+        completedSets: Int = 0, stepText: String = "2.5", restStartedAt: Date? = nil, restSeconds: Int? = nil,
+        hint: String? = nil, plannedRestSeconds: Int? = nil, compareLabel: String? = nil, compareText: String? = nil
     ) {
         self.exerciseName = exerciseName
         self.setNumber = setNumber
@@ -49,6 +58,16 @@ public struct WorkoutActivityState: Codable, Hashable, Sendable {
         self.stepText = stepText
         self.restStartedAt = restStartedAt
         self.restSeconds = restSeconds
+        self.hint = hint
+        self.plannedRestSeconds = plannedRestSeconds
+        self.compareLabel = compareLabel
+        self.compareText = compareText
+    }
+
+    /// "2:00" for the rest button.
+    public var plannedRestText: String {
+        let seconds = plannedRestSeconds ?? 120
+        return "\(seconds / 60):\(String(format: "%02d", seconds % 60))"
     }
 
     /// End of the recommended rest, if a rest is running.
@@ -59,13 +78,14 @@ public struct WorkoutActivityState: Codable, Hashable, Sendable {
 
     public func isResting(at date: Date = .now) -> Bool { restEndsAt.map { $0 > date } ?? false }
 
-    public var setProgressText: String { "Set \(setNumber) / \(max(plannedSets, setNumber))" }
+    public var setProgressText: String { "Satz \(setNumber) / \(max(plannedSets, setNumber))" }
     public var todayText: String { weightText.isEmpty ? "\(reps) \(repsLabel)" : "\(weightText) × \(reps)" }
 
     public static let placeholder = WorkoutActivityState(
         exerciseName: "Bankdrücken", setNumber: 2, plannedSets: 3, lastPerformance: "80 × 10",
         weightText: "82.5", unitSymbol: "kg", reps: 10, timerStart: .now.addingTimeInterval(-1_260),
-        restStartedAt: .now.addingTimeInterval(-48), restSeconds: 120
+        restStartedAt: .now.addingTimeInterval(-48), restSeconds: 120, hint: "+2,5 kg", plannedRestSeconds: 120,
+        compareLabel: "Letztes Mal", compareText: "80 × 10"
     )
 }
 
@@ -117,6 +137,10 @@ public enum WorkoutQuickAction: Hashable, Sendable {
     case adjustReps(by: Int)
     case repeatLastSet
     case nextExercise
+    /// Starts the planned rest right away (without logging a set).
+    case startRest
+    /// Skips the current set without logging it (moves on after the last one).
+    case skipSet
     /// Bring the workout screen to the front (UI-level, ignored by the workout logic).
     case openWorkout
 }

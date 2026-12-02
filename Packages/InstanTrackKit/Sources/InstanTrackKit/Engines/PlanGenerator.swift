@@ -15,13 +15,24 @@ public struct PlanRequest: Hashable, Sendable {
     public var preferredExerciseIds: [UUID]
     /// How the week is divided; `.automatic` picks the best fit for the number of days.
     public var split: PlanSplit
+    /// Rest after every set in seconds (nil = fitting the exercise: heavy compounds longer).
+    public var restSeconds: Int?
+    /// What the user trains, most important first (strength, running, Hyrox …).
+    public var disciplines: [TrainingDiscipline]
+    /// Easy running pace from the endurance profile (seconds per km) for pace hints.
+    public var easyPaceSecondsPerKm: Int?
 
     public init(
         name: String? = nil, location: TrainingLocation, equipment: Set<AvailableEquipment>, weekdays: [Int],
         sessionMinutes: Int, experience: ExperienceLevel, goal: GoalPhase, subGoals: [SubGoal] = [],
-        injuries: [Injury] = [], preferredExerciseIds: [UUID] = [], split: PlanSplit = .automatic
+        injuries: [Injury] = [], preferredExerciseIds: [UUID] = [], split: PlanSplit = .automatic,
+        restSeconds: Int? = nil, disciplines: [TrainingDiscipline] = [.strength], easyPaceSecondsPerKm: Int? = nil
     ) {
-        self.name = name ?? "Mein \(location.displayName)-Plan"
+        var sports: [TrainingDiscipline] = []
+        for sport in disciplines where !sports.contains(sport) { sports.append(sport) }
+        self.disciplines = sports.isEmpty ? [.strength] : sports
+        self.easyPaceSecondsPerKm = easyPaceSecondsPerKm
+        self.name = name ?? Self.defaultName(sports: self.disciplines, location: location)
         self.location = location
         self.equipment = equipment
         self.weekdays = Array(Set(weekdays.filter { (1...7).contains($0) })).sorted()
@@ -32,6 +43,23 @@ public struct PlanRequest: Hashable, Sendable {
         self.injuries = injuries
         self.preferredExerciseIds = preferredExerciseIds
         self.split = split
+        self.restSeconds = restSeconds
+    }
+
+    /// Only weight training (the classic plan without sport sessions).
+    public var isStrengthOnly: Bool { disciplines == [.strength] }
+
+    static func defaultName(sports: [TrainingDiscipline], location: TrainingLocation) -> String {
+        guard sports.count == 1, let sport = sports.first else { return "Mein Trainingsplan" }
+        switch sport {
+        case .strength: return "Mein \(location.displayName)-Plan"
+        case .calisthenics: return "Mein Calisthenics-Plan"
+        case .running: return "Mein Laufplan"
+        case .hyrox: return "Mein Hyrox-Plan"
+        case .endurance: return "Mein Ausdauerplan"
+        case .mobility: return "Mein Mobility-Plan"
+        case .teamSport: return "Mein Athletikplan"
+        }
     }
 }
 
@@ -183,7 +211,22 @@ public enum PlanGenerator {
 
     // MARK: Generate
 
+    /// The plan for the request: weight training only, or a week that mixes the chosen sports.
     public static func generate(
+        _ request: PlanRequest,
+        userId: UUID,
+        library: [ExerciseDefinition] = ExerciseLibrary.exercises,
+        usage: [UUID: ExerciseUsage] = [:],
+        now: Date = .now
+    ) -> TrainingPlan {
+        if request.isStrengthOnly {
+            return strengthPlan(request, userId: userId, library: library, usage: usage, now: now)
+        }
+        return SportWeekBuilder.plan(request, userId: userId, library: library, usage: usage, now: now)
+    }
+
+    /// The weight-training plan (full body, upper/lower, PPL, Arnold …).
+    static func strengthPlan(
         _ request: PlanRequest,
         userId: UUID,
         library: [ExerciseDefinition] = ExerciseLibrary.exercises,
@@ -219,7 +262,8 @@ public enum PlanGenerator {
 
         let days = zip(weekdays, zip(kinds, week)).map { weekday, pair -> PlanDay in
             let exercises = ordered(pair.1).map {
-                PlannedExercise(exerciseId: $0.exercise.id, sets: $0.sets, repMin: $0.reps.lowerBound, repMax: $0.reps.upperBound)
+                PlannedExercise(exerciseId: $0.exercise.id, sets: $0.sets, repMin: $0.reps.lowerBound, repMax: $0.reps.upperBound,
+                                restSeconds: restSeconds(for: $0, request: request))
             }
             return PlanDay(weekday: weekday, workout: PlannedWorkout(title: pair.0.title, focus: pair.0.focus, exercises: exercises))
         }
@@ -234,6 +278,7 @@ public enum PlanGenerator {
             preferredExerciseIds: request.preferredExerciseIds,
             days: days,
             split: request.split == .automatic ? nil : request.split,
+            disciplines: request.isStrengthOnly ? nil : request.disciplines,
             startsOn: now,
             createdAt: now
         )
@@ -406,6 +451,15 @@ public enum PlanGenerator {
         if request.subGoals.contains(.endurance) { return 12...15 }
         if slot.isMain && exercise.isCompound { return request.goal == .cut ? 6...8 : 6...10 }
         return exercise.repRange
+    }
+
+    /// The planned rest: the user's choice, else by exercise – heavy compounds 3 min for strength
+    /// goals (2 min otherwise), other compounds 2 min, isolation 90 s, core and endurance work 60 s.
+    static func restSeconds(for item: Item, request: PlanRequest) -> Int {
+        if let chosen = request.restSeconds { return chosen }
+        if request.subGoals.contains(.endurance) { return 60 }
+        if item.isMainCompound { return request.subGoals.contains(.strength) ? 180 : 150 }
+        return RestTimer.recommendedSeconds(for: item.exercise)
     }
 
     static func sets(for slot: Slot, request: PlanRequest) -> Int {

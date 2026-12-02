@@ -82,6 +82,11 @@ public struct EnduranceBenchmarks: Codable, Hashable, Sendable {
 
     public var isEmpty: Bool { fiveKSeconds == nil && maxPushUps == nil && maxPullUps == nil && plankSeconds == nil }
 
+    /// Easy running pace (seconds per km): 5-km pace plus ≈ 75 s – conversational, zone 2.
+    public var easyPaceSecondsPerKm: Int? {
+        fiveKSeconds.flatMap { $0 > 0 ? $0 / 5 + 75 : nil }
+    }
+
     enum CodingKeys: String, CodingKey {
         case fiveKSeconds = "five_k_seconds"
         case maxPushUps = "max_push_ups"
@@ -163,6 +168,12 @@ public enum AvailableEquipment: String, Codable, CaseIterable, Sendable, Hashabl
     case pullUpBar = "pull_up_bar"
     case dipBars = "dip_bars"
     case machines, cables
+    case kettlebells, bands, rings
+    case treadmill, bike, rower
+    case skiErg = "ski_erg"
+    case sled
+    case medicineBall = "medicine_ball"
+    case pool
 
     public var id: String { rawValue }
 
@@ -176,7 +187,42 @@ public enum AvailableEquipment: String, Codable, CaseIterable, Sendable, Hashabl
         case .dipBars: "Dip-Barren"
         case .machines: "Maschinen"
         case .cables: "Kabelzug"
+        case .kettlebells: "Kettlebells"
+        case .bands: "Widerstandsbänder"
+        case .rings: "Turnringe"
+        case .treadmill: "Laufband"
+        case .bike: "Rad / Ergometer"
+        case .rower: "Rudergerät"
+        case .skiErg: "SkiErg"
+        case .sled: "Schlitten"
+        case .medicineBall: "Medizinball"
+        case .pool: "Schwimmbad"
         }
+    }
+
+    /// Strength equipment and cardio machines are shown as two groups.
+    public var isCardio: Bool {
+        switch self {
+        case .treadmill, .bike, .rower, .skiErg, .sled, .pool: true
+        default: false
+        }
+    }
+
+    public static let strengthEquipment: [AvailableEquipment] = allCases.filter { !$0.isCardio }
+    public static let cardioEquipment: [AvailableEquipment] = allCases.filter(\.isCardio)
+
+    /// What a normal gym has (Hyrox stations and a pool only when the user says so).
+    public static let typicalGym: Set<AvailableEquipment> = [
+        .barbell, .rack, .bench, .dumbbells, .pullUpBar, .dipBars, .machines, .cables, .kettlebells, .bands,
+        .treadmill, .bike, .rower,
+    ]
+
+    /// Body-weight training: bars, rings and bands (rings replace bars).
+    public static let bodyweightTools: Set<AvailableEquipment> = [.pullUpBar, .dipBars, .rings, .bands]
+
+    /// Rings can do everything a pull-up bar and dip bars can.
+    public static func effective(_ equipment: Set<AvailableEquipment>) -> Set<AvailableEquipment> {
+        equipment.contains(.rings) ? equipment.union([.pullUpBar, .dipBars]) : equipment
     }
 }
 
@@ -203,7 +249,7 @@ public enum TrainingLocation: String, Codable, CaseIterable, Sendable, Hashable,
 
     public var defaultEquipment: Set<AvailableEquipment> {
         switch self {
-        case .gym: Set(AvailableEquipment.allCases)
+        case .gym: AvailableEquipment.typicalGym
         case .home: [.dumbbells]
         case .other: []
         }
@@ -358,12 +404,15 @@ public struct PlannedExercise: Codable, Hashable, Sendable, Identifiable {
     public var sets: Int
     public var repMin: Int
     public var repMax: Int
+    /// Rest after each set (seconds); nil = recommendation for the exercise type.
+    public var restSeconds: Int?
 
-    public init(exerciseId: UUID, sets: Int, repMin: Int, repMax: Int) {
+    public init(exerciseId: UUID, sets: Int, repMin: Int, repMax: Int, restSeconds: Int? = nil) {
         self.exerciseId = exerciseId
         self.sets = sets
         self.repMin = repMin
         self.repMax = repMax
+        self.restSeconds = restSeconds
     }
 
     enum CodingKeys: String, CodingKey {
@@ -371,6 +420,7 @@ public struct PlannedExercise: Codable, Hashable, Sendable, Identifiable {
         case exerciseId = "exercise_id"
         case repMin = "rep_min"
         case repMax = "rep_max"
+        case restSeconds = "rest_seconds"
     }
 }
 
@@ -379,16 +429,32 @@ public struct PlannedWorkout: Codable, Hashable, Sendable, Identifiable {
     public var title: String
     public var focus: WorkoutFocus
     public var exercises: [PlannedExercise]
+    /// Running, endurance, Hyrox, mobility and athletics sessions: blocks instead of exercises.
+    public var blocks: [SessionBlock]?
+    /// The sport of the day (nil = strength, plans from before sports existed).
+    public var discipline: TrainingDiscipline?
 
-    public init(id: UUID = UUID(), title: String, focus: WorkoutFocus, exercises: [PlannedExercise]) {
+    public init(id: UUID = UUID(), title: String, focus: WorkoutFocus, exercises: [PlannedExercise],
+                blocks: [SessionBlock]? = nil, discipline: TrainingDiscipline? = nil) {
         self.id = id
         self.title = title
         self.focus = focus
         self.exercises = exercises
+        self.blocks = blocks?.isEmpty == true ? nil : blocks
+        self.discipline = discipline
     }
 
-    /// Rough duration: work time per set plus rest (longer for compound lifts).
-    public func estimatedMinutes(exercise: (UUID) -> ExerciseDefinition?) -> Int {
+    /// A structured session (run, ride, Hyrox, mobility) rather than sets and reps.
+    public var isSession: Bool { !(blocks ?? []).isEmpty }
+
+    public var sport: TrainingDiscipline { discipline ?? .strength }
+
+    /// Rough duration: work time per set plus rest (longer for compound lifts), or the blocks' time.
+    public func estimatedMinutes(paceSecondsPerKm: Int = 360, exercise: (UUID) -> ExerciseDefinition?) -> Int {
+        if let blocks, !blocks.isEmpty {
+            let minutes = blocks.reduce(0.0) { $0 + $1.totalMinutes(paceSecondsPerKm: paceSecondsPerKm) }
+            return max(10, Int((minutes / 5).rounded()) * 5)
+        }
         let seconds = exercises.reduce(0.0) { total, planned in
             let compound = exercise(planned.exerciseId)?.isCompound ?? false
             return total + Double(planned.sets) * (45 + (compound ? 120 : 75))
@@ -430,6 +496,8 @@ public struct TrainingPlan: Codable, Hashable, Sendable, Identifiable {
     public var days: [PlanDay]
     /// The user's split choice (nil = automatic).
     public var split: PlanSplit?
+    /// What the plan trains, most important first (nil = strength only, plans from before sports existed).
+    public var disciplines: [TrainingDiscipline]?
     /// Weeks adapted to holidays, travel or little time (newest last, old weeks pruned).
     public var weekOverrides: [WeekOverride]?
     public var isActive: Bool
@@ -441,7 +509,7 @@ public struct TrainingPlan: Codable, Hashable, Sendable, Identifiable {
     public init(
         id: UUID = UUID(), userId: UUID, name: String, location: TrainingLocation, equipment: [AvailableEquipment],
         sessionMinutes: Int, subGoals: [SubGoal], preferredExerciseIds: [UUID], days: [PlanDay], split: PlanSplit? = nil,
-        weekOverrides: [WeekOverride]? = nil, isActive: Bool = true,
+        disciplines: [TrainingDiscipline]? = nil, weekOverrides: [WeekOverride]? = nil, isActive: Bool = true,
         startsOn: Date = .now, createdAt: Date = .now, updatedAt: Date? = nil, deletedAt: Date? = nil
     ) {
         self.id = id
@@ -454,6 +522,7 @@ public struct TrainingPlan: Codable, Hashable, Sendable, Identifiable {
         self.preferredExerciseIds = preferredExerciseIds
         self.days = days.sorted { $0.weekday < $1.weekday }
         self.split = split
+        self.disciplines = disciplines
         self.weekOverrides = weekOverrides
         self.isActive = isActive
         self.startsOn = startsOn
@@ -463,6 +532,9 @@ public struct TrainingPlan: Codable, Hashable, Sendable, Identifiable {
     }
 
     public var weekdays: [Int] { days.map(\.weekday) }
+
+    /// What the plan trains (strength for plans from before sports existed).
+    public var sports: [TrainingDiscipline] { disciplines?.isEmpty == false ? disciplines! : [.strength] }
 
     public func day(for weekday: Int) -> PlanDay? { days.first { $0.weekday == weekday } }
 
@@ -513,7 +585,7 @@ public struct TrainingPlan: Codable, Hashable, Sendable, Identifiable {
     }
 
     enum CodingKeys: String, CodingKey, CaseIterable {
-        case id, name, location, equipment, days, split
+        case id, name, location, equipment, days, split, disciplines
         case userId = "user_id"
         case weekOverrides = "week_overrides"
         case sessionMinutes = "session_minutes"

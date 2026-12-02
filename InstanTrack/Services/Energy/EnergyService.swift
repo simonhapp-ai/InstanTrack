@@ -69,11 +69,16 @@ final class EnergyService {
 
     /// Minutes of finished workouts per start-of-day (capped at 3 h a day – a forgotten timer
     /// must not turn into 3 000 extra kcal).
-    static func trainingMinutesByDay(_ workouts: [WorkoutSession], calendar: Calendar = .current) -> [Date: Double] {
+    static func trainingMinutesByDay(_ workouts: [WorkoutSession], activities: [SportActivity] = [],
+                                     calendar: Calendar = .current) -> [Date: Double] {
         var result: [Date: Double] = [:]
         for workout in workouts {
             let minutes = Double(workout.durationSeconds ?? Int(workout.elapsed())) / 60
             result[calendar.startOfDay(for: workout.startedAt), default: 0] += max(0, minutes)
+        }
+        // Runs, rides and Hyrox sessions logged in the app count as training too.
+        for activity in activities where activity.deletedAt == nil {
+            result[calendar.startOfDay(for: activity.startedAt), default: 0] += Double(activity.durationSeconds) / 60
         }
         return result.mapValues { min($0, 180) }
     }

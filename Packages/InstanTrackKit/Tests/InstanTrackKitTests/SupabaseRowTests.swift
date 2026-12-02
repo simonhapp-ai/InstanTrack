@@ -47,6 +47,7 @@ final class SupabaseRowTests: XCTestCase {
             .bodyWeight: BodyWeightEntry.tableColumns,
             .conversionPreference: ConversionPreference.tableColumns,
             .trainingPlan: TrainingPlan.tableColumns,
+            .sportActivity: SportActivity.tableColumns,
         ]
         XCTAssertEqual(Set(tables.keys), Set(SyncEntityType.allCases))
 

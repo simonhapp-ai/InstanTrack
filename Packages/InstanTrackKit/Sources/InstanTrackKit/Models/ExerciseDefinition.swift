@@ -94,6 +94,17 @@ public struct ExerciseDefinition: Codable, Hashable, Sendable, Identifiable {
     /// Smallest practical weight change (barbell/machine 2,5 kg, dumbbells 1–2 kg per hand).
     public var weightStep: Double { incrementKg > 0 ? incrementKg : 1 }
 
+    /// The lightest real load: an empty barbell (20 kg, 10 kg for curls/extensions), the smallest
+    /// dumbbell (2 kg), one plate of a machine or cable stack. Suggestions never go below it.
+    public var minimumLoad: Double {
+        switch equipment {
+        case .barbell: isCompound ? 20 : 10
+        case .dumbbell: 2
+        case .machine, .cable: max(weightStep, 5)
+        case .bodyweight, .other: weightStep
+        }
+    }
+
     /// Weight added once the top of the rep range is reached: 5 kg for lower-body barbell
     /// and machine compounds, otherwise the normal step.
     public var progressionStepKg: Double {

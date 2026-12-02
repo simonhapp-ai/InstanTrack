@@ -28,85 +28,76 @@ struct NutritionView: View {
         let goal = session.energyGoal()
         let streak = session.foodStreak()
 
-        List {
-            Section {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
                 CoachCard(message: CoachEngine.nutrition(.init(
                     calories: totals.calories, calorieTarget: Double(goal.calories),
                     protein: totals.protein, proteinTarget: Double(goal.protein),
                     streak: streak, hour: Calendar.current.component(.hour, from: .now)
                 )))
-                .listRowInsets(EdgeInsets())
-                .listRowBackground(Color.clear)
-            }
 
-            Section {
-                Button { isShowingHistory = true } label: {
-                    TodayNutritionHero(totals: totals, goal: goal, entryCount: entries.count)
-                }
-                .buttonStyle(.plain)
-                .accessibilityHint("Zeigt, was du gegessen hast")
-            } header: {
-                HStack {
-                    Text("Heute")
-                    Spacer()
+                CardSection(title: "Heute") {
                     Label(streak.isCurrentDone ? "Tag gezählt · \(streak.count)" : "Serie \(streak.count)",
                           systemImage: streak.isCurrentDone ? "flame.fill" : "flame")
+                        .font(.caption.weight(.heavy))
                         .foregroundStyle(Theme.accent)
-                        .textCase(nil)
                         .contentTransition(.numericText())
                         .animation(reduceMotion ? nil : .spring(response: 0.4, dampingFraction: 0.7), value: streak)
-                }
-            }
-
-            Section {
-                HStack(spacing: 8) {
-                    Image(systemName: "text.bubble").foregroundStyle(.secondary).accessibilityHidden(true)
-                    TextField("z. B. 250 g Magerquark und 1 Banane", text: $quickText, axis: .vertical)
-                        .lineLimit(1...3)
-                        .focused($isTyping)
-                        .submitLabel(.go)
-                        .onSubmit(describe)
-                        .accessibilityLabel("Beschreiben, was du gegessen hast")
-                    if !quickText.trimmingCharacters(in: .whitespaces).isEmpty {
-                        Button("Eintragen", action: describe).font(.subheadline.weight(.semibold))
+                } content: {
+                    Button { isShowingHistory = true } label: {
+                        TodayNutritionHero(totals: totals, goal: goal, entryCount: entries.count)
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Zeigt, was du gegessen hast")
                 }
-                HStack(spacing: 10) {
-                    quickButton("Scannen", "barcode.viewfinder") { destination = .barcode }
-                    quickButton("Suchen", "magnifyingglass") { destination = .search }
-                    quickButton("Mehr", "plus") { isAddingFood = true }
-                }
-                .listRowInsets(EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12))
-            } header: {
-                Text("Schnell eintragen")
-            }
 
-            let recent = session.nutrition.recentFoods(limit: 10)
-            if !recent.isEmpty {
-                Section {
-                    FlowLayout(spacing: 8) {
-                        ForEach(recent) { food in
-                            RecentFoodTile(food: food) { relog(food) } onEdit: { route = .product(food.product) }
+                CardSection("Schnell eintragen") {
+                    HStack(spacing: 8) {
+                        Image(systemName: "text.bubble").foregroundStyle(.secondary).accessibilityHidden(true)
+                        TextField("z. B. 250 g Magerquark und 1 Banane", text: $quickText, axis: .vertical)
+                            .lineLimit(1...3)
+                            .focused($isTyping)
+                            .submitLabel(.go)
+                            .onSubmit(describe)
+                            .accessibilityLabel("Beschreiben, was du gegessen hast")
+                        if !quickText.trimmingCharacters(in: .whitespaces).isEmpty {
+                            Button("Eintragen", action: describe).buttonStyle(.chunky(.primary, size: .compact))
                         }
                     }
-                    .padding(.vertical, 6)
-                    .listRowInsets(EdgeInsets(top: 6, leading: 12, bottom: 8, trailing: 12))
-                    if let lastRelogged {
-                        Label("\(lastRelogged) eingetragen", systemImage: "checkmark.circle.fill")
-                            .font(.footnote).foregroundStyle(Theme.positive)
-                            .transition(.opacity)
+                    .padding(12)
+                    .background(Theme.background, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    HStack(spacing: 10) {
+                        quickButton("Scannen", "barcode.viewfinder") { destination = .barcode }
+                        quickButton("Suchen", "magnifyingglass") { destination = .search }
+                        quickButton("Mehr", "plus") { isAddingFood = true }
                     }
-                } header: {
-                    Text("Zuletzt gegessen · 1 Tipp zum Eintragen")
+                }
+
+                let recent = session.nutrition.recentFoods(limit: 10)
+                if !recent.isEmpty {
+                    CardSection("Zuletzt gegessen · 1 Tipp zum Eintragen") {
+                        FlowLayout(spacing: 8) {
+                            ForEach(recent) { food in
+                                RecentFoodTile(food: food) { relog(food) } onEdit: { route = .product(food.product) }
+                            }
+                        }
+                        .padding(.vertical, 4)
+                        if let lastRelogged {
+                            Label("\(lastRelogged) eingetragen", systemImage: "checkmark.circle.fill")
+                                .font(.footnote).foregroundStyle(Theme.positive)
+                                .transition(.opacity)
+                        }
+                    }
+                }
+
+                CardSection("Dein Bedarf heute") {
+                    EnergyBreakdownCard { isEditingActivity = true }
                 }
             }
-
-            Section {
-                EnergyBreakdownCard { isEditingActivity = true }
-            } header: {
-                Text("Dein Bedarf heute")
-            }
+            .padding()
         }
+        .background(Theme.background)
+        .scrollDismissesKeyboard(.interactively)
         .navigationTitle("Ernährung")
         .sensoryFeedback(.success, trigger: lastRelogged)
         .task { await session.energy.refreshHealthSteps(from: session.health) }
@@ -165,6 +156,8 @@ struct TodayNutritionHero: View {
     let totals: NutritionTotals
     let goal: EnergyService.Goal
     let entryCount: Int
+    /// "N Einträge heute · Verlauf ansehen" (Nutrition); Home has its own button instead.
+    var showsHistoryLink = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -188,14 +181,16 @@ struct TodayNutritionHero: View {
                 Text("\(totals.entriesWithUnknownValues) Einträge haben unbekannte Werte – die Summen sind ein Minimum.")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            HStack(spacing: 6) {
-                Image(systemName: "list.bullet").accessibilityHidden(true)
-                Text(entryCount == 0 ? "Noch nichts gegessen · Verlauf" : "\(entryCount) \(entryCount == 1 ? "Eintrag" : "Einträge") heute · Verlauf ansehen")
-                Spacer()
-                Image(systemName: "chevron.right").accessibilityHidden(true)
+            if showsHistoryLink {
+                HStack(spacing: 6) {
+                    Image(systemName: "list.bullet").accessibilityHidden(true)
+                    Text(entryCount == 0 ? "Noch nichts gegessen · Verlauf" : "\(entryCount) \(entryCount == 1 ? "Eintrag" : "Einträge") heute · Verlauf ansehen")
+                    Spacer()
+                    Image(systemName: "chevron.right").accessibilityHidden(true)
+                }
+                .font(.caption.weight(.bold))
+                .foregroundStyle(Theme.accent)
             }
-            .font(.caption.weight(.bold))
-            .foregroundStyle(Theme.accent)
         }
         .padding(.vertical, 6)
         .contentShape(Rectangle())
@@ -296,9 +291,10 @@ struct AddFoodView: View {
                     }
                 }
             }
+            .themedList()
             .navigationTitle("Essen hinzufügen")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Schließen") { dismiss() } } }
+            .doneButton()
             .navigationDestination(item: $route) { route in
                 switch route {
                 case .product(let product):

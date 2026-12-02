@@ -162,8 +162,27 @@ public struct StrengthProfile: Hashable, Sendable {
     public func workingWeight(for exercise: ExerciseDefinition, reps: Int, repsInReserve: Int = 2) -> Double? {
         guard let oneRepMax = estimatedOneRepMax(for: exercise), reps > 0 else { return nil }
         let raw = WorkoutMath.weight(forOneRepMax: oneRepMax, reps: reps + repsInReserve)
-        let step = exercise.weightStep
-        return max(step, WorkoutMath.roundDown(raw, step: step))
+        return max(exercise.minimumLoad, WorkoutMath.roundDownToStep(raw, step: exercise.weightStep))
+    }
+
+    /// The working range shown everywhere: "8–12 Wdh. schaffst du auf jeden Fall mit X kg".
+    public static let workingRange = 8...12
+
+    /// A weight you manage for 8–12 reps for sure: the 12-rep max, rounded down to a real step.
+    public func rangeWeight(for exercise: ExerciseDefinition) -> Double? {
+        estimatedOneRepMax(for: exercise).map { Self.rangeWeight(oneRepMax: $0, exercise: exercise) }
+    }
+
+    public static func rangeWeight(oneRepMax: Double, exercise: ExerciseDefinition) -> Double {
+        let raw = WorkoutMath.weight(forOneRepMax: oneRepMax, reps: workingRange.upperBound)
+        return max(exercise.minimumLoad, WorkoutMath.roundDownToStep(raw, step: exercise.weightStep))
+    }
+
+    /// True when the lightest real load is already more than the estimate (start with the empty bar /
+    /// the smallest dumbbell and see how it goes).
+    public func startsAtMinimum(_ exercise: ExerciseDefinition) -> Bool {
+        guard let oneRepMax = estimatedOneRepMax(for: exercise) else { return false }
+        return WorkoutMath.weight(forOneRepMax: oneRepMax, reps: Self.workingRange.upperBound) < exercise.minimumLoad
     }
 
     /// Target reps (or seconds) for body-weight and hold exercises from the endurance values.
@@ -205,13 +224,40 @@ public struct StrengthProfile: Hashable, Sendable {
 public enum StrengthProfileBuilder {
     /// Estimated 1RM of the reference exercise per body weight for the "intermediate" standard (male).
     /// Rough population standards – good enough for a starting point, never presented as exact.
+    /// Isolation lifts with dumbbells are stored as the total of both hands (the per-hand value × 2),
+    /// e.g. lateral raise ≈ 0.17 × body weight *per dumbbell* for an intermediate lifter.
     public static let intermediateStandards: [String: Double] = [
         "horizontal_press": 1.05, "incline_press": 0.9, "vertical_press": 0.65,
         "vertical_pull": 0.95, "horizontal_row": 0.95,
         "squat": 1.4, "hinge": 1.7, "lunge": 0.55, "hip_thrust": 1.6,
-        "curl": 0.5, "triceps_extension": 0.55, "lateral_raise": 0.17, "rear_delt": 0.16, "chest_fly": 0.3,
-        "leg_curl": 0.6, "leg_extension": 0.85, "calf_raise": 1.25, "core_flexion": 0.6,
+        "curl": 0.5, "triceps_extension": 0.6, "lateral_raise": 0.34, "rear_delt": 0.26, "chest_fly": 0.4,
+        "leg_curl": 0.7, "leg_extension": 1.0, "calf_raise": 1.25, "core_flexion": 0.6,
     ]
+
+    /// Movement families that share most of their strength (a bench value says a lot about the
+    /// incline press, a little about rows and not much about squats).
+    static let families: [[String]] = [
+        ["horizontal_press", "incline_press", "vertical_press", "chest_fly", "triceps_extension", "lateral_raise"],
+        ["vertical_pull", "horizontal_row", "curl", "rear_delt"],
+        ["squat", "lunge", "leg_extension", "calf_raise"],
+        ["hinge", "hip_thrust", "leg_curl"],
+        ["core_flexion"],
+    ]
+
+    /// How much a known value in `known` says about `domain` (1 = the same family member).
+    static func affinity(_ domain: String, _ known: String) -> Double {
+        if domain == known { return 1 }
+        guard let a = families.firstIndex(where: { $0.contains(domain) }),
+              let b = families.firstIndex(where: { $0.contains(known) }) else { return 0.3 }
+        if a == b { return 0.8 }
+        let upper: Set<Int> = [0, 1]
+        let lower: Set<Int> = [2, 3]
+        if (upper.contains(a) && upper.contains(b)) || (lower.contains(a) && lower.contains(b)) { return 0.55 }
+        return 0.3
+    }
+
+    /// Weight of the experience prior against measured values (lower = data wins faster).
+    static let priorWeight = 0.5
 
     static let lowerBodyDomains: Set<String> = ["squat", "hinge", "lunge", "hip_thrust", "leg_curl", "leg_extension", "calf_raise"]
 
@@ -219,8 +265,8 @@ public enum StrengthProfileBuilder {
         let lower = lowerBodyDomains.contains(domain)
         switch sex {
         case .male: return 1
-        case .female: return lower ? 0.75 : 0.6
-        case .diverse, nil: return lower ? 0.875 : 0.8
+        case .female: return lower ? 0.75 : 0.65
+        case .diverse, nil: return lower ? 0.875 : 0.825
         }
     }
 
@@ -249,11 +295,13 @@ public enum StrengthProfileBuilder {
         let index = Dictionary(library.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let weight = bodyWeight ?? defaultBodyWeight(sex)
 
-        func referenceOneRepMax(_ exercise: ExerciseDefinition, weight: Double, reps: Int) -> Double? {
+        /// Reps in reserve count as reps: 80 kg × 8 with "2 more" ≈ a 10-rep max.
+        func referenceOneRepMax(_ exercise: ExerciseDefinition, weight: Double, reps: Int, rir: Int? = nil) -> Double? {
             guard let relative = exercise.relativeLoad, relative > 0, exercise.conversionGroup != nil,
                   exercise.unitType == .weightReps, exercise.loadType == .total || exercise.loadType == .perHand,
                   reps > 0, reps <= 15, weight > 0 else { return nil }
-            let total = WorkoutMath.estimatedOneRepMax(weight: weight, reps: reps) * exercise.loadType.totalLoadMultiplier
+            let effective = min(WorkoutMath.maxRepsForEstimate, reps + max(0, min(rir ?? 0, 5)))
+            let total = WorkoutMath.estimatedOneRepMax(weight: weight, reps: effective) * exercise.loadType.totalLoadMultiplier
             return total / relative
         }
 
@@ -265,7 +313,7 @@ public enum StrengthProfileBuilder {
         for performance in performances where performance.date >= oldestCutoff {
             guard let exercise = index[performance.exerciseId], let group = exercise.conversionGroup else { continue }
             let decay = performance.date >= recentCutoff ? 1.0 : 0.9
-            let best = performance.sets.compactMap { referenceOneRepMax(exercise, weight: $0.weight, reps: $0.reps) }.max()
+            let best = performance.sets.compactMap { referenceOneRepMax(exercise, weight: $0.weight, reps: $0.reps, rir: $0.rir) }.max()
             if let best { samples[group, default: []].append(best * decay) }
         }
         let fromHistory = samples.mapValues(robustBest)
@@ -294,7 +342,12 @@ public enum StrengthProfileBuilder {
             strengthIndex = ratios.count.isMultiple(of: 2) ? (ratios[middle - 1] + ratios[middle]) / 2 : ratios[middle]
         }
 
-        // 4. Every domain gets a value: known, or standard × overall index.
+        // 4. Every domain gets a value: known, or the experience prior moved towards the known values
+        //    of related families (geometric mean weighted by affinity – one lift can't swing everything).
+        let prior = (experience ?? .underOneYear).strengthPrior
+        let knownRatios: [(String, Double)] = known.compactMap { domain, entry in
+            standard(domain).map { (domain, entry.0 / $0) }
+        }
         var domains: [String: DomainStrength] = [:]
         for (domain, _) in intermediateStandards {
             guard let standardValue = standard(domain) else { continue }
@@ -302,8 +355,16 @@ public enum StrengthProfileBuilder {
                 domains[domain] = DomainStrength(domain: domain, referenceOneRepMax: entry.0, source: entry.1,
                                                  relativeToStandard: entry.0 / standardValue)
             } else {
-                domains[domain] = DomainStrength(domain: domain, referenceOneRepMax: standardValue * strengthIndex,
-                                                 source: .estimated, relativeToStandard: strengthIndex)
+                var weightSum = priorWeight
+                var logSum = priorWeight * log(prior)
+                for (knownDomain, ratio) in knownRatios where ratio > 0 {
+                    let weight = affinity(domain, knownDomain)
+                    weightSum += weight
+                    logSum += weight * log(ratio)
+                }
+                let ratio = exp(logSum / weightSum)
+                domains[domain] = DomainStrength(domain: domain, referenceOneRepMax: standardValue * ratio,
+                                                 source: .estimated, relativeToStandard: ratio)
             }
         }
 

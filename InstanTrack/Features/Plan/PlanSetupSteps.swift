@@ -27,39 +27,26 @@ struct PlanLocationStep: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {
             StepHeader(eyebrow: "Trainingsplan", title: "Wo trainierst du?",
-                       message: "Die App wählt nur Übungen, die du dort auch machen kannst.")
+                       message: "Und was hast du dort zur Auswahl? Der Plan nutzt nur, was es dort auch gibt.")
             HStack(spacing: 10) {
                 ForEach(TrainingLocation.allCases) { location in
                     Button {
-                        withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
+                        withAnimation(Theme.Motion.standard) {
                             draft.location = location
                             draft.equipment = location.defaultEquipment
                         }
                     } label: {
                         VStack(spacing: 8) {
-                            Image(systemName: location.symbol).font(.title2)
-                            Text(location.displayName).font(.subheadline.weight(.semibold))
+                            Image(systemName: location.symbol).font(.title2.weight(.bold)).foregroundStyle(Theme.accent)
+                            Text(location.displayName).font(.subheadline.weight(.heavy))
                         }
                         .frame(maxWidth: .infinity, minHeight: 88)
-                        .foregroundStyle(draft.location == location ? Color.white : Color.primary)
-                        .background(draft.location == location ? Theme.accent : Theme.cardBackground,
-                                    in: RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.tile(selected: draft.location == location))
                     .accessibilityAddTraits(draft.location == location ? .isSelected : [])
                 }
             }
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Was hast du dort?").font(.headline)
-                FlowLayout {
-                    ForEach(AvailableEquipment.allCases) { item in
-                        ChoiceChip(title: item.displayName, isSelected: draft.equipment.contains(item)) {
-                            if draft.equipment.contains(item) { draft.equipment.remove(item) } else { draft.equipment.insert(item) }
-                        }
-                    }
-                }
-                Text("Ohne Ausstattung nutzt der Plan Körpergewichtsübungen.").font(.footnote).foregroundStyle(.secondary)
-            }
+            EquipmentPicker(equipment: $draft.equipment, title: "Was hast du dort?", sports: draft.sports)
         }
     }
 }
@@ -78,7 +65,7 @@ struct PlanScheduleStep: View {
                         let selected = draft.weekdays.contains(weekday)
                         Button {
                             if selected { draft.weekdays.removeAll { $0 == weekday } }
-                            else if draft.weekdays.count < 6 { draft.weekdays = (draft.weekdays + [weekday]).sorted() }
+                            else if draft.weekdays.count < maxDays { draft.weekdays = (draft.weekdays + [weekday]).sorted() }
                         } label: {
                             Text(PlanDay.shortName(weekday)).font(.subheadline.weight(.semibold))
                                 .frame(maxWidth: .infinity, minHeight: 48)
@@ -94,17 +81,29 @@ struct PlanScheduleStep: View {
                     Text("\(draft.weekdays.count)× pro Woche").font(.subheadline.weight(.semibold))
                     Spacer()
                     Menu("Vorschlag") {
-                        ForEach(2...6, id: \.self) { count in
+                        ForEach(2...maxDays, id: \.self) { count in
                             Button("\(count) Tage") { draft.weekdays = PlanGenerator.suggestedWeekdays(count: count) }
                         }
                     }
                     .font(.subheadline)
                 }
             }
+            if draft.sports.count > draft.weekdays.count, !draft.weekdays.isEmpty {
+                Label("Für \(draft.sports.count) Sportarten brauchst du \(draft.sports.count) Tage – sonst fällt \(draft.sports.last!.displayName) weg.",
+                      systemImage: "exclamationmark.circle")
+                    .font(.caption.weight(.semibold)).foregroundStyle(Theme.accent)
+            }
             MinutesPicker(minutes: $draft.sessionMinutes)
-            SplitPicker(split: $draft.split, days: draft.weekdays.count)
+            if draft.hasStrengthDays { RestPicker(restSeconds: $draft.restSeconds) }
+            if draft.sports.contains(.strength) {
+                SplitPicker(split: $draft.split,
+                            days: SportWeekBuilder.dayCounts(sports: draft.sports, days: draft.weekdays.count)[.strength] ?? 1)
+            }
         }
     }
+
+    /// Weight training needs rest days; a mixed week may use all seven (easy runs, mobility).
+    private var maxDays: Int { draft.sports == [.strength] ? 6 : 7 }
 }
 
 struct PlanPreferencesStep: View {
@@ -195,7 +194,10 @@ struct PlanPreview: View {
                         Text("ca. \(day.workout.estimatedMinutes(exercise: workout.catalog.exercise(id:))) min")
                             .font(.caption).foregroundStyle(.secondary)
                     }
-                    Text(day.workout.title).font(.headline)
+                    Label(day.workout.title, systemImage: day.workout.daySymbol).font(.headline)
+                    if let blocks = day.workout.blocks {
+                        SessionBlocksList(blocks: blocks)
+                    }
                     ForEach(day.workout.exercises) { planned in
                         if let exercise = workout.catalog.exercise(id: planned.exerciseId) {
                             PlannedExerciseRow(planned: planned, exercise: exercise, profile: profile)
@@ -220,7 +222,8 @@ struct PlannedExerciseRow: View {
         HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: 1) {
                 Text(exercise.title).font(.subheadline)
-                Text("\(planned.sets) × \(planned.repMin)–\(planned.repMax)\(exercise.unitType == .duration ? " s" : "")")
+                Text("\(planned.sets) × \(planned.repMin)–\(planned.repMax)\(exercise.unitType == .duration ? " s" : "")"
+                     + (planned.restSeconds.map { " · Pause \($0 / 60):\(String(format: "%02d", $0 % 60))" } ?? ""))
                     .font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
@@ -332,24 +335,42 @@ struct FocusPicker: View {
     }
 }
 
-/// Equipment at home / on the road as chips.
+/// Equipment as chips in two groups: strength and cardio machines / Hyrox stations. Endurance
+/// sports show the cardio group first.
 struct EquipmentPicker: View {
     @Binding var equipment: Set<AvailableEquipment>
     var title = "Was hast du dort?"
+    var sports: [TrainingDiscipline] = [.strength]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let cardioFirst = [.running, .endurance, .hyrox].contains(sports.first ?? .strength)
+        let groups: [(String, [AvailableEquipment])] = [
+            ("Kraft", AvailableEquipment.strengthEquipment),
+            ("Ausdauer & Stationen", AvailableEquipment.cardioEquipment),
+        ]
+        VStack(alignment: .leading, spacing: 12) {
             Text(title).font(.headline)
-            FlowLayout(spacing: 8) {
-                ForEach(AvailableEquipment.allCases) { item in
-                    ChoiceChip(title: item.displayName, isSelected: equipment.contains(item)) {
-                        if equipment.contains(item) { equipment.remove(item) } else { equipment.insert(item) }
+            ForEach(cardioFirst ? groups.reversed() : groups, id: \.0) { group in
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(group.0).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                    FlowLayout(spacing: 8) {
+                        ForEach(group.1) { item in
+                            ChoiceChip(title: item.displayName, isSelected: equipment.contains(item)) {
+                                if equipment.contains(item) { equipment.remove(item) } else { equipment.insert(item) }
+                            }
+                        }
                     }
                 }
             }
-            Text(equipment.isEmpty ? "Ohne Ausstattung baut die App einen Körpergewicht-Plan (Calisthenics)." : "Nur Übungen, die damit gehen.")
-                .font(.caption).foregroundStyle(.secondary)
+            Text(hint).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
+    }
+
+    private var hint: String {
+        if sports.contains(.hyrox) { return "Fehlende Hyrox-Stationen ersetzt der Plan durch Laufen und Körpergewicht." }
+        if sports.contains(.calisthenics) { return "Ringe ersetzen Klimmzugstange und Dip-Barren." }
+        if sports.allSatisfy({ [.running, .mobility].contains($0) }) { return "Zum Laufen brauchst du nichts – das Laufband ist optional." }
+        return equipment.isEmpty ? "Ohne Ausstattung baut die App einen Körpergewicht-Plan (Calisthenics)." : "Nur Übungen, die damit gehen."
     }
 }
 
@@ -372,10 +393,12 @@ struct WeekPlanSummary: View {
                         .background(Theme.training, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
                     VStack(alignment: .leading, spacing: 1) {
                         Text(day.workout.title).font(.subheadline.weight(.bold))
-                        Text(Self.muscles(day)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        Text(Self.detail(day)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     }
                     Spacer(minLength: 0)
-                    Text("\(day.workout.exercises.count) Übungen").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    Text(day.workout.isSession ? "ca. \(day.workout.estimatedMinutes { ExerciseLibrary.exercise(id: $0) }) min"
+                         : "\(day.workout.exercises.count) Übungen")
+                        .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                 }
                 .accessibilityElement(children: .combine)
             }
@@ -386,6 +409,16 @@ struct WeekPlanSummary: View {
         }
     }
 
+    /// Muscles of a strength day, the blocks of a session ("Einlaufen · Intervalle · Auslaufen").
+    static func detail(_ day: PlanDay) -> String {
+        if let blocks = day.workout.blocks {
+            var titles: [String] = []
+            for block in blocks where !titles.contains(block.title) { titles.append(block.title) }
+            return titles.prefix(4).joined(separator: " · ")
+        }
+        return muscles(day)
+    }
+
     static func muscles(_ day: PlanDay) -> String {
         var seen: [MuscleGroup] = []
         for planned in day.workout.exercises {
@@ -394,5 +427,24 @@ struct WeekPlanSummary: View {
             }
         }
         return seen.prefix(4).map(\.displayName).joined(separator: " · ")
+    }
+}
+
+/// Rest between sets: fitting the exercise (recommended) or a fixed 1, 2 or 3 minutes.
+struct RestPicker: View {
+    @Binding var restSeconds: Int?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Pause zwischen den Sätzen").font(.headline)
+            FlowLayout(spacing: 8) {
+                ChoiceChip(title: "Passend zur Übung", symbol: "sparkles", isSelected: restSeconds == nil) { restSeconds = nil }
+                ForEach([60, 120, 180], id: \.self) { seconds in
+                    ChoiceChip(title: "\(seconds / 60) min", isSelected: restSeconds == seconds) { restSeconds = seconds }
+                }
+            }
+            Text(restSeconds == nil ? "Schwere Grundübungen 2–3 min, Isolation 1,5 min, Core 1 min." : "Gilt für jede Übung – der Sperrbildschirm startet genau diese Pause.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
     }
 }

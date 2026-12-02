@@ -2,7 +2,8 @@ import Charts
 import SwiftUI
 import InstanTrackKit
 
-/// Home: coach, today's workout (one tap on LOS), today's rings, setup cards, strength, sleep.
+/// Home: coach, today's workout (one tap on LOS – not on rest days, the coach says "Heute ist
+/// Pause"), "Deine Ernährung" (kcal ring + protein/carbs/fat), setup, strength, sleep.
 /// Toolbar left: food streak + 7-day trend; right: profile.
 struct HomeView: View {
     @Environment(AppModel.self) private var model
@@ -33,9 +34,16 @@ struct HomeView: View {
                 VStack(alignment: .leading, spacing: 16) {
                     CoachCard(message: CoachEngine.home(coachContext(plan: plan, stats: stats, goal: weeklyGoal, trend: trend.trend)))
 
-                    TodayHeroCard(plan: plan, stats: stats, onSetup: { isSettingUpPlan = true })
+                    let openSteps = session.openFirstSteps(photos: model.photos)
+                    if !openSteps.isEmpty {
+                        FirstStepsCard(open: openSteps, onSelect: open)
+                    }
 
-                    todayRings(stats: stats, goal: weeklyGoal)
+                    if HomeLayout.showsTrainingCard(plan: plan, isWorkoutActive: workout.isActive) {
+                        TodayHeroCard(plan: plan, stats: stats, onSetup: { isSettingUpPlan = true })
+                    }
+
+                    nutritionCard
 
                     if !isSetupDismissed, let missing = missingSetup {
                         SetupCard(missing: missing, onOpen: { setupSheet = $0 }) {
@@ -75,8 +83,10 @@ struct HomeView: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { model.isProfilePresented = true } label: {
-                        Image(systemName: "person.crop.circle.fill").font(.title2)
+                        ProfileAvatar(image: model.photos.image(for: session.user.id), name: session.profile.displayName, size: 34)
+                            .firstStepBadge(!session.isDone(.photo, photos: model.photos))
                     }
+                    .buttonStyle(.plain)
                     .accessibilityLabel("Profil")
                 }
             }
@@ -100,6 +110,16 @@ struct HomeView: View {
                     StrengthEditorView().environment(session).environment(workout)
                 }
             }
+        }
+    }
+
+    /// A first step from the checklist: go where it happens.
+    private func open(_ step: FirstStep) {
+        switch step {
+        case .workout: model.startTodaysWorkout()
+        case .food: model.isNutritionPresented = true
+        case .bodyMap, .article: model.selectedTab = .understand
+        case .photo: model.isProfilePresented = true
         }
     }
 
@@ -131,34 +151,30 @@ struct HomeView: View {
         return missing.isEmpty ? nil : missing
     }
 
-    // MARK: Today rings
+    // MARK: Deine Ernährung
 
-    private func todayRings(stats: WeekStats, goal: Int) -> some View {
+    /// Today's food only (training lives in its own card): kcal ring + protein, carbs, fat.
+    private var nutritionCard: some View {
         let totals = session.nutrition.dailyTotals(on: .now)
-        let food = session.energyGoal()
+        let goal = session.energyGoal()
         return Card {
             HStack {
-                SectionLabel("Heute")
+                SectionLabel("Deine Ernährung")
                 Spacer()
-                Button("Essen eintragen") { model.isNutritionPresented = true }
-                    .font(.subheadline.weight(.semibold))
-            }
-            HStack(alignment: .top) {
                 Button { model.isNutritionPresented = true } label: {
-                    RingStat(title: "Kalorien", value: totals.calories, total: Double(food.calories), unit: "kcal")
+                    HStack(spacing: 4) {
+                        Text("Essen eintragen")
+                        Image(systemName: "chevron.right").font(.caption.weight(.heavy))
+                    }
                 }
-                .buttonStyle(.plain)
-                Button { model.isNutritionPresented = true } label: {
-                    RingStat(title: "Eiweiß", value: totals.protein, total: Double(food.protein), unit: "g",
-                             color: MacroTag.protein.color)
-                }
-                .buttonStyle(.plain)
-                Button { model.isWeekProgressPresented = true } label: {
-                    RingStat(title: "Training", value: Double(stats.sessionsThisWeek), total: Double(goal), unit: "Woche",
-                             color: Theme.training)
-                }
-                .buttonStyle(.plain)
+                .buttonStyle(.chunky(.primary, size: .compact))
+                .firstStepBadge(!session.isDone(.food, photos: model.photos))
             }
+            Button { model.isNutritionPresented = true } label: {
+                TodayNutritionHero(totals: totals, goal: goal, entryCount: totals.entryCount, showsHistoryLink: false)
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Öffnet die Ernährung")
         }
     }
 
@@ -230,6 +246,12 @@ struct TodayHeroCard: View {
             }
             if let plan {
                 LosButton(plan: plan, completed: stats.completedWeekdays)
+                if !workout.isActive {
+                    Button { model.isEntryPresented = true } label: {
+                        Label("Eigenes Training eintragen oder diktieren", systemImage: "mic.fill")
+                    }
+                    .buttonStyle(.chunky(.neutral, size: .compact, fullWidth: true))
+                }
             } else if workout.isActive {
                 Button("Training fortsetzen") { model.isWorkoutPresented = true }.buttonStyle(.primary)
             } else {
@@ -242,6 +264,10 @@ struct TodayHeroCard: View {
                     Button("Frei trainieren") { model.isStartWorkoutPresented = true }
                         .buttonStyle(.secondary)
                 }
+                Button { model.isEntryPresented = true } label: {
+                    Label("Training eintragen oder diktieren", systemImage: "mic.fill")
+                }
+                .buttonStyle(.chunky(.neutral, size: .compact, fullWidth: true))
             }
         }
     }
@@ -397,5 +423,15 @@ struct LogBodyWeightView: View {
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } } }
             .onAppear { focused = true }
         }
+    }
+}
+
+/// Which training card Home shows.
+enum HomeLayout {
+    /// The "Trainingsphase" card with LOS: not on a rest day of the plan (the coach bubble says
+    /// "Heute ist Pause" there). Without a plan it invites to create one; a running workout always shows.
+    static func showsTrainingCard(plan: TrainingPlan?, isWorkoutActive: Bool, now: Date = .now) -> Bool {
+        guard let plan, !isWorkoutActive else { return true }
+        return plan.day(for: TrainingPlan.weekday(of: now)) != nil
     }
 }

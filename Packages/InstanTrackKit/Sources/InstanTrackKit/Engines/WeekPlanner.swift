@@ -180,7 +180,14 @@ public enum WeekPlanner {
         // 2. The sessions of the adapted week.
         let budget = PlanGenerator.setBudget(minutes: request.sessionMinutes)
         let cap = PlanGenerator.exerciseCount(minutes: request.sessionMinutes) + 1
-        var sessions: [Session] = request.availability.compactMap { day in
+        // Runs, rides, Hyrox and mobility sessions stay on their day unless it became a rest day.
+        let plannedSessions = request.plan.days.filter { $0.workout.isSession && request.editableWeekdays.contains($0.weekday) }
+        let keptSessions = plannedSessions.filter { planned in
+            request.availability.first { $0.weekday == planned.weekday }?.setting != .rest
+        }
+        let droppedSessions = plannedSessions.filter { session in !keptSessions.contains { $0.weekday == session.weekday } }
+        let sessionWeekdays = Set(keptSessions.map(\.weekday))
+        var sessions: [Session] = request.availability.filter { !sessionWeekdays.contains($0.weekday) }.compactMap { day in
             switch day.setting {
             case .rest: nil
             case .gym: Session(weekday: day.weekday, setting: .gym, equipment: Set(request.plan.equipment), budget: budget, cap: cap)
@@ -318,16 +325,19 @@ public enum WeekPlanner {
         }
 
         // Days: ordered like the generator (heavy compounds first), titled by what they train.
-        let days: [PlanDay] = sessions.filter { !$0.items.isEmpty }.map { session in
+        let strengthDays: [PlanDay] = sessions.filter { !$0.items.isEmpty }.map { session in
             let items = PlanGenerator.ordered(session.items.map {
                 PlanGenerator.Item(exercise: $0.exercise, slot: $0.slot, sets: $0.sets, reps: $0.reps, isFirstOfSlot: $0.isMain)
             })
             let named = Self.title(for: session.items.map(\.exercise), setting: session.setting, location: request.plan.location)
             return PlanDay(weekday: session.weekday, workout: PlannedWorkout(
                 title: named.0, focus: named.1,
-                exercises: items.map { PlannedExercise(exerciseId: $0.exercise.id, sets: $0.sets, repMin: $0.reps.lowerBound, repMax: $0.reps.upperBound) }
+                exercises: items.map { PlannedExercise(exerciseId: $0.exercise.id, sets: $0.sets, repMin: $0.reps.lowerBound,
+                                                       repMax: $0.reps.upperBound,
+                                                       restSeconds: PlanGenerator.restSeconds(for: $0, request: generatorRequest)) }
             ))
         }
+        let days = (strengthDays + keptSessions).sorted { $0.weekday < $1.weekday }
         let newVolume = MuscleVolume.total(sessions.flatMap { $0.items.map { ($0.exercise, $0.sets) } })
         let heavy = sessions.filter { $0.setting == .gym }.flatMap { $0.items.filter { $0.isMain && $0.exercise.loadType != .bodyweight } }
             .map(\.exercise.id)
@@ -335,6 +345,7 @@ public enum WeekPlanner {
         var result = Result(days: days, usualVolume: usualVolume, newVolume: newVolume, focusMuscles: focus, swaps: swaps,
                             extras: extras, dropped: dropped, keptExercises: kept, heavyLifts: heavy, notes: [])
         result.notes = notes(for: result, request: request, byId: byId, sessions: sessions)
+            + droppedSessions.map { "\($0.workout.title) am \(PlanDay.longName($0.weekday)) fällt diese Woche aus." }
         return result
     }
 

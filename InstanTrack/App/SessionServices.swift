@@ -26,7 +26,9 @@ final class SessionServices {
     @ObservationIgnored let reminders = ReminderScheduler()
 
     private(set) var profile: UserProfile
-    private let defaults: UserDefaults
+    @ObservationIgnored let defaults: UserDefaults
+    /// Bumped when a first step (article, muscle) is marked done.
+    var firstStepsRevision = 0
 
     init(
         user: AuthUser,
@@ -128,7 +130,8 @@ final class SessionServices {
         let _ = store.revision
         let calendar = Calendar.current
         let workouts = workoutRepository.completedWorkouts().filter { calendar.isDate($0.startedAt, inSameDayAs: day) }
-        return EnergyService.trainingMinutesByDay(workouts, calendar: calendar)[calendar.startOfDay(for: day)] ?? 0
+        let activities = workoutRepository.sportActivities().filter { calendar.isDate($0.startedAt, inSameDayAs: day) }
+        return EnergyService.trainingMinutesByDay(workouts, activities: activities, calendar: calendar)[calendar.startOfDay(for: day)] ?? 0
     }
 
     /// The month view behind the streak badge: orange = food, blue = training.
@@ -136,7 +139,8 @@ final class SessionServices {
         let calendar = Calendar.current
         guard let interval = calendar.dateInterval(of: .month, for: month) else { return [] }
         let workouts = workoutRepository.completedWorkouts().filter { $0.startedAt >= interval.start && $0.startedAt < interval.end }
-        let minutes = EnergyService.trainingMinutesByDay(workouts, calendar: calendar)
+        let activities = workoutRepository.sportActivities().filter { $0.startedAt >= interval.start && $0.startedAt < interval.end }
+        let minutes = EnergyService.trainingMinutesByDay(workouts, activities: activities, calendar: calendar)
         let plan = plans.currentPlan()
         let food = nutrition.daySummaries(since: interval.start)
         let weight = latestBodyWeight
@@ -156,8 +160,9 @@ final class SessionServices {
         let calendar = Calendar.current
         let start = TrainingPlan.weekStart(of: date, calendar: calendar)
         guard let end = calendar.date(byAdding: .day, value: 7, to: start) else { return [] }
-        return Set(workoutRepository.completedWorkouts().filter { $0.startedAt >= start && $0.startedAt < end }
-            .map { TrainingPlan.weekday(of: $0.startedAt, calendar: calendar) })
+        let dates = workoutRepository.completedWorkouts().map(\.startedAt)
+            + workoutRepository.sportActivities().filter { $0.deletedAt == nil }.map(\.startedAt)
+        return Set(dates.filter { $0 >= start && $0 < end }.map { TrainingPlan.weekday(of: $0, calendar: calendar) })
     }
 
     /// Days that can still be changed: from today on (this week), or the whole week ahead.
@@ -232,6 +237,7 @@ final class SessionServices {
             profile.subGoals = draft.subGoals
             profile.strengthBenchmarks = draft.benchmarks
             profile.endurance = draft.endurance.isEmpty ? nil : draft.endurance
+            profile.disciplines = draft.sports
             if let target = draft.targetWeightKg { profile.targetWeightKg = target }
             profile.onboardingCompletedAt = now
         }
@@ -248,13 +254,41 @@ final class SessionServices {
     func createPlan(from request: PlanRequest, replacing existing: TrainingPlan? = nil, now: Date = .now) -> TrainingPlan {
         var plan = PlanGenerator.generate(request, userId: user.id, library: workout.catalog.all, usage: workout.usage, now: now)
         if let existing {
-            plan = TrainingPlan(id: existing.id, userId: user.id, name: existing.name, location: plan.location,
+            // A new sport mix gets a fitting name ("Mein Laufplan"); otherwise the user's name stays.
+            let name = existing.sports == plan.sports ? existing.name : plan.name
+            plan = TrainingPlan(id: existing.id, userId: user.id, name: name, location: plan.location,
                                 equipment: plan.equipment, sessionMinutes: plan.sessionMinutes, subGoals: plan.subGoals,
                                 preferredExerciseIds: plan.preferredExerciseIds, days: plan.days, split: plan.split,
-                                weekOverrides: existing.weekOverrides, isActive: true,
+                                disciplines: plan.disciplines, weekOverrides: existing.weekOverrides, isActive: true,
                                 startsOn: existing.startsOn, createdAt: existing.createdAt)
         }
+        // The profile always knows what the user trains (one source for plan, onboarding and profile).
+        if profile.disciplines != request.disciplines {
+            updateProfile { $0.disciplines = request.disciplines }
+        }
         return plans.save(plan)
+    }
+
+    /// The request that built `plan`, with other sports – days, time, place and goals stay.
+    func request(for plan: TrainingPlan, sports: [TrainingDiscipline]? = nil) -> PlanRequest {
+        let rests = Set(plan.days.flatMap { $0.workout.exercises.map(\.restSeconds) })
+        let fixedRest = rests.count == 1 ? rests.first.flatMap { $0 }.flatMap { [60, 120, 180].contains($0) ? $0 : nil } : nil
+        return PlanRequest(
+            name: plan.name, location: plan.location, equipment: Set(plan.equipment), weekdays: plan.weekdays,
+            sessionMinutes: plan.sessionMinutes, experience: profile.experience ?? .underOneYear, goal: profile.goalPhase,
+            subGoals: plan.subGoals, injuries: profile.injuries ?? [], preferredExerciseIds: plan.preferredExerciseIds,
+            split: plan.split ?? .automatic, restSeconds: fixedRest, disciplines: sports ?? plan.sports,
+            easyPaceSecondsPerKm: profile.endurance?.easyPaceSecondsPerKm
+        )
+    }
+
+    /// Rebuilds the plan for other sports (from the profile) and keeps its id and adapted weeks.
+    @discardableResult
+    func rebuildPlan(_ plan: TrainingPlan, sports: [TrainingDiscipline]) -> TrainingPlan {
+        var request = request(for: plan, sports: sports)
+        request.name = PlanRequest(location: plan.location, equipment: [], weekdays: [], sessionMinutes: 60,
+                                   experience: .new, goal: .maintenance, disciplines: sports).name
+        return createPlan(from: request, replacing: plan)
     }
 
     private func refreshAfterRemoteChanges() {

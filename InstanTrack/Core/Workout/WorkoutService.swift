@@ -70,9 +70,13 @@ final class WorkoutService {
     private(set) var records: [UUID: [PersonalRecord]] = [:]
     /// The set that just set a record – drives the short inline PR animation.
     private(set) var latestRecordSetId: UUID?
+    /// Exercises whose first set was already calibrated in this workout.
+    private(set) var calibratedEntries: Set<UUID> = []
     /// Planned workout the current session was started from, if any.
     private(set) var plannedWorkout: PlannedWorkout?
     private var conversionPreferences: [ConversionPreference] = []
+    /// A rest started by hand (lock screen "Pause") – newer than the last set wins.
+    private(set) var manualRestStart: Date?
 
     init(
         repository: WorkoutRepository,
@@ -135,9 +139,13 @@ final class WorkoutService {
         return planned.repMin...planned.repMax
     }
 
-    /// Recommended rest after a set: heavy compounds longer, isolation and core shorter.
+    /// Rest after a set: what the plan sets for the exercise, else heavy compounds longer,
+    /// isolation and core shorter.
     func restSeconds(for exercise: ExerciseDefinition) -> Int {
-        RestTimer.recommendedSeconds(for: exercise)
+        if let planned = plannedWorkout?.exercises.first(where: { $0.exerciseId == exercise.id })?.restSeconds, planned > 0 {
+            return planned
+        }
+        return RestTimer.recommendedSeconds(for: exercise)
     }
 
     func draft(for entryId: UUID) -> SetDraft? { drafts[entryId] }
@@ -194,6 +202,39 @@ final class WorkoutService {
         guard draft.reps > 0 else { return false }
         let needsWeight = exercise.unitType == .weightReps && [.total, .perHand].contains(exercise.loadType)
         return needsWeight ? draft.weight > 0 : true
+    }
+
+    // MARK: Sport sessions (running, endurance, Hyrox, mobility, athletics)
+
+    /// Bumped on every logged session so views that list them refresh.
+    private(set) var sportRevision = 0
+
+    /// Saves a finished session – local first, synced via the outbox like every set.
+    @discardableResult
+    func logSportActivity(_ activity: SportActivity) -> SportActivity {
+        var activity = activity
+        activity.updatedAt = clock()
+        let saved = repository.save(activity)
+        sportRevision += 1
+        analytics.track(.workoutCompleted, ["focus": WorkoutFocus.sport(activity.discipline).rawValue])
+        return saved
+    }
+
+    func deleteSportActivity(_ activity: SportActivity) {
+        repository.delete(activity)
+        sportRevision += 1
+    }
+
+    /// Finished sessions, newest first.
+    func sportActivities() -> [SportActivity] {
+        _ = sportRevision
+        return repository.sportActivities().filter { $0.deletedAt == nil }.sorted { $0.startedAt > $1.startedAt }
+    }
+
+    /// The last session that followed this planned workout (shown as "Letztes Mal").
+    func lastSportActivity(for workout: PlannedWorkout) -> SportActivity? {
+        sportActivities().first { $0.plannedWorkoutId == workout.id }
+            ?? sportActivities().first { $0.discipline == workout.sport && $0.title == workout.title }
     }
 
     // MARK: Loading
@@ -579,6 +620,99 @@ final class WorkoutService {
         return log
     }
 
+    // MARK: Entering by hand or dictation
+
+    /// Saves a finished training afterwards (yesterday's session, a training on paper). Local first,
+    /// synced via the outbox; it counts for "Letztes Mal", curves and the strength profile.
+    @discardableResult
+    func logManualWorkout(_ items: [DictatedExercise], on date: Date, minutes: Int = 45) -> WorkoutSession? {
+        let valid = items.filter { !$0.sets.isEmpty }
+        guard !valid.isEmpty else { return nil }
+        let start = Calendar.current.isDateInToday(date)
+            ? min(clock(), date).addingTimeInterval(-Double(minutes) * 60)
+            : (Calendar.current.date(bySettingHour: 18, minute: 0, second: 0, of: date) ?? date)
+        let end = start.addingTimeInterval(Double(minutes) * 60)
+        let manual = repository.save(WorkoutSession(userId: repository.userId, startedAt: start, endedAt: end,
+                                                    durationSeconds: minutes * 60, focus: .free, notes: "Nachgetragen"))
+        for (position, item) in valid.enumerated() {
+            let entry = repository.save(WorkoutExerciseEntry(userId: repository.userId, workoutId: manual.id, exercise: item.exercise,
+                                                             position: position, plannedSets: item.sets.count, createdAt: start))
+            for (index, set) in item.sets.enumerated() {
+                repository.save(SetLog(userId: repository.userId, workoutExerciseId: entry.id, setNumber: index + 1,
+                                       weight: set.weight ?? 0, reps: set.reps,
+                                       performedAt: start.addingTimeInterval(TimeInterval(index * 120))))
+            }
+        }
+        reloadHistory()
+        analytics.track(.workoutCompleted, ["focus": WorkoutFocus.free.rawValue, "count": "\(valid.reduce(0) { $0 + $1.sets.count })", "mode": "manual"])
+        return manual
+    }
+
+    /// Starts a workout with the dictated exercises: sets planned as said, the first set pre-filled
+    /// with the dictated weight and reps (exercises without numbers get the usual suggestion).
+    @discardableResult
+    func startWorkout(dictated items: [DictatedExercise]) -> WorkoutSession? {
+        guard !items.isEmpty else { return nil }
+        if let session, session.isActive { return session }
+        let planned = items.map { item -> PlannedExercise in
+            let reps = item.sets.first?.reps ?? item.exercise.targetReps
+            return PlannedExercise(exerciseId: item.exercise.id, sets: max(1, item.sets.count == 0 ? 3 : item.sets.count),
+                                   repMin: reps, repMax: reps)
+        }
+        let started = startWorkout(planned: PlannedWorkout(title: "Eigenes Training", focus: .free, exercises: planned))
+        for item in items {
+            guard let entry = entries.first(where: { $0.resolvedExerciseId == item.exercise.id }), let first = item.sets.first else { continue }
+            let weight = first.weight ?? drafts[entry.id]?.weight ?? 0
+            drafts[entry.id] = SetDraft(weight: weight, reps: first.reps, origin: .manual)
+        }
+        if let first = entries.first { currentEntryId = first.id }
+        publish()
+        return started
+    }
+
+    // MARK: Calibration (new exercises)
+
+    /// Reps left in the tank, as the three keys show them: 0 · 1–2 · 3+.
+    enum Reserve: Int, CaseIterable, Sendable {
+        case none = 0, some = 1, plenty = 4
+
+        var title: String {
+            switch self {
+            case .none: "0"
+            case .some: "1–2"
+            case .plenty: "3+"
+            }
+        }
+    }
+
+    /// A new exercise (no own history) asks once after its first set how many reps were left –
+    /// the estimate becomes a measurement right away.
+    func needsCalibration(entryId: UUID) -> Bool {
+        guard !calibratedEntries.contains(entryId), let entry = entries.first(where: { $0.id == entryId }),
+              let exercise = exercise(for: entry), exercise.unitType == .weightReps,
+              lastPerformance(for: exercise.id) == nil else { return false }
+        let done = completedSets(for: entryId)
+        return done.count == 1 && done[0].rir == nil && done[0].weight > 0
+    }
+
+    /// Stores the reserve on the first set and corrects the next set: weight × (reps + reserve)
+    /// gives the real strength, the next set keeps ≈ 2 reps in reserve. Local write only.
+    func calibrate(entryId: UUID, reserve: Reserve) {
+        guard let entry = entries.first(where: { $0.id == entryId }), let exercise = exercise(for: entry),
+              var first = completedSets(for: entryId).first else { return }
+        calibratedEntries.insert(entryId)
+        first.rir = reserve.rawValue
+        first = repository.save(first)
+        setsByEntry[entryId] = completedSets(for: entryId).map { $0.id == first.id ? first : $0 }
+        let oneRepMax = WorkoutMath.estimatedOneRepMax(weight: first.weight,
+                                                       reps: min(WorkoutMath.maxRepsForEstimate, first.reps + reserve.rawValue))
+        let reps = drafts[entryId]?.reps ?? first.reps
+        let next = WorkoutMath.weight(forOneRepMax: oneRepMax, reps: reps + 2)
+        let weight = max(exercise.minimumLoad, WorkoutMath.roundDownToStep(next, step: exercise.weightStep))
+        drafts[entryId] = SetDraft(weight: weight, reps: reps, origin: .profile)
+        publish()
+    }
+
     /// Removes a logged set (soft delete) and renumbers the remaining ones.
     func deleteSet(_ setId: UUID) {
         guard let entryId = setsByEntry.first(where: { $0.value.contains { $0.id == setId } })?.key,
@@ -609,7 +743,14 @@ final class WorkoutService {
         guard isActive else { return }
         switch action {
         case .completeSet:
-            completeSet()
+            // From the lock screen the check also moves on once the planned sets are done.
+            if completeSet() != nil, let entry = currentEntry, completedSets(for: entry.id).count >= entry.plannedSets {
+                advanceToNextExercise()
+            }
+        case .startRest:
+            startRest()
+        case .skipSet:
+            skipSet()
         case .adjustWeight(let steps):
             adjustWeight(steps: steps)
         case .adjustReps(let delta):
@@ -641,6 +782,16 @@ final class WorkoutService {
         let last = lastPerformance(for: exercise.id)?.topSet.map { weightDisplay.set($0, exercise: exercise) } ?? ""
         let showsWeight = exercise.usesWeight && !(exercise.loadType == .bodyweight && draft.weight == 0)
         let rest = currentRest()
+        // Left column of the lock screen: the same set of the last workout (set 2 with set 2).
+        let compare: (label: String, text: String)
+        if let previous = lastPerformance(for: exercise.id),
+           let match = previous.sets.first(where: { $0.setNumber == done + 1 }) ?? previous.sets.last {
+            compare = ("Letztes Mal", weightDisplay.set(match, exercise: exercise))
+        } else if let earlier = completedSets(for: entry.id).last {
+            compare = ("Satz \(earlier.setNumber) heute", weightDisplay.set(earlier.asLoggedSet, exercise: exercise))
+        } else {
+            compare = ("Start", draft.origin == .conversion ? "umgerechnet" : "geschätzt")
+        }
         return WorkoutActivityState(
             exerciseName: exercise.title,
             setNumber: done + 1,
@@ -656,19 +807,62 @@ final class WorkoutService {
             completedSets: totalCompletedSets,
             stepText: weightDisplay.stepLabel(for: exercise),
             restStartedAt: rest?.start,
-            restSeconds: rest?.seconds
+            restSeconds: rest?.seconds,
+            hint: progressionHint(for: exercise),
+            plannedRestSeconds: restSeconds(for: exercise),
+            compareLabel: compare.label,
+            compareText: compare.text
         )
     }
 
-    /// The rest after the latest set of this workout, while it is still running.
+    /// The rest after the latest set (or a rest started by hand), while it is still running.
     func currentRest(at date: Date? = nil) -> (start: Date, seconds: Int)? {
         let now = date ?? clock()
-        guard let last = setsByEntry.values.flatMap({ $0 }).max(by: { $0.performedAt < $1.performedAt }),
-              let entry = entries.first(where: { $0.id == last.workoutExerciseId }),
-              let exercise = exercise(for: entry) else { return nil }
-        let seconds = restSeconds(for: exercise)
-        guard now < last.performedAt.addingTimeInterval(TimeInterval(seconds)) else { return nil }
-        return (last.performedAt, seconds)
+        let last = setsByEntry.values.flatMap({ $0 }).max(by: { $0.performedAt < $1.performedAt })
+        let lastExercise = last.flatMap { set in entries.first { $0.id == set.workoutExerciseId } }.flatMap(exercise(for:))
+        var start: Date
+        var seconds: Int
+        if let manual = manualRestStart, manual >= (last?.performedAt ?? .distantPast) {
+            start = manual
+            seconds = currentExercise.map(restSeconds(for:)) ?? 120
+        } else if let last, let lastExercise {
+            start = last.performedAt
+            seconds = restSeconds(for: lastExercise)
+        } else {
+            return nil
+        }
+        guard now < start.addingTimeInterval(TimeInterval(seconds)) else { return nil }
+        return (start, seconds)
+    }
+
+    /// Starts the planned rest now (lock screen "Pause").
+    func startRest() {
+        manualRestStart = clock()
+        publish()
+    }
+
+    /// Skips the current set without logging it; after the last planned set, the next exercise.
+    func skipSet() {
+        guard let entry = currentEntry else { return }
+        let done = completedSets(for: entry.id).count
+        if done + 1 < entry.plannedSets {
+            removePlannedSet()
+        } else {
+            advanceToNextExercise()
+        }
+        publish()
+    }
+
+    /// "+2,5 kg" or "+1 Wdh." compared to last time (nil without history).
+    func progressionHint(for exercise: ExerciseDefinition) -> String? {
+        guard let suggestion = progression(for: exercise) else { return nil }
+        switch suggestion.reason {
+        case .increaseWeight: return "+\(weightDisplay.text(abs(suggestion.weightChange))) \(unit.symbol)"
+        case .addRep: return "+1 Wdh."
+        case .reduceWeight: return "\(weightDisplay.text(suggestion.weight)) \(unit.symbol) – leichter"
+        case .reduceAssistance: return "weniger Hilfe"
+        case .addTime: return "+5 s"
+        }
     }
 
     private func publish() {
@@ -768,5 +962,6 @@ final class WorkoutService {
         currentEntryId = nil
         drafts = [:]
         startingSuggestions = [:]
+        calibratedEntries = []
     }
 }

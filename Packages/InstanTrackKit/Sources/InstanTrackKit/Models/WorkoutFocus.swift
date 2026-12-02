@@ -4,6 +4,8 @@ import Foundation
 public enum WorkoutFocus: Hashable, Sendable, Identifiable {
     case push, pull, legs, upper, lower, fullBody
     case muscle(MuscleGroup)
+    /// A running, endurance, Hyrox, mobility or athletics session (no muscle focus).
+    case sport(TrainingDiscipline)
     case free
 
     public var id: String { rawValue }
@@ -20,6 +22,7 @@ public enum WorkoutFocus: Hashable, Sendable, Identifiable {
         case .lower: "Unterkörper"
         case .fullBody: "Ganzkörper"
         case .muscle(let group): group.displayName
+        case .sport(let discipline): discipline.displayName
         case .free: "Freies Training"
         }
     }
@@ -33,6 +36,7 @@ public enum WorkoutFocus: Hashable, Sendable, Identifiable {
         case .lower: "Beine · Po · Core"
         case .fullBody: "Große Grundübungen"
         case .muscle: "Eine Muskelgruppe"
+        case .sport(let discipline): discipline.detail
         case .free: "Wähle frei"
         }
     }
@@ -45,6 +49,7 @@ public enum WorkoutFocus: Hashable, Sendable, Identifiable {
         case .upper: "figure.arms.open"
         case .fullBody: "figure.strengthtraining.traditional"
         case .muscle(let group): group.symbolName
+        case .sport(let discipline): discipline.symbol
         case .free: "sparkles"
         }
     }
@@ -59,7 +64,7 @@ public enum WorkoutFocus: Hashable, Sendable, Identifiable {
         case .lower: [.quads, .hamstrings, .glutes, .calves, .core]
         case .fullBody: [.quads, .chest, .back, .hamstrings, .shoulders, .glutes, .core]
         case .muscle(let group): [group]
-        case .free: []
+        case .sport, .free: []
         }
     }
 
@@ -67,7 +72,7 @@ public enum WorkoutFocus: Hashable, Sendable, Identifiable {
     /// Pull days include rear-delt work; push days exclude it.
     public func includes(_ exercise: ExerciseDefinition) -> Bool {
         switch self {
-        case .free:
+        case .free, .sport:
             return true
         case .push:
             if exercise.movementPattern == .rearDeltFly { return false }
@@ -94,6 +99,11 @@ extension WorkoutFocus: RawRepresentable {
         case "full_body": self = .fullBody
         case "free": self = .free
         default:
+            if rawValue.hasPrefix("sport:") {
+                guard let discipline = TrainingDiscipline(rawValue: String(rawValue.dropFirst("sport:".count))) else { return nil }
+                self = .sport(discipline)
+                return
+            }
             guard rawValue.hasPrefix("muscle:"),
                   let group = MuscleGroup(rawValue: String(rawValue.dropFirst("muscle:".count)))
             else { return nil }
@@ -110,6 +120,7 @@ extension WorkoutFocus: RawRepresentable {
         case .lower: "lower"
         case .fullBody: "full_body"
         case .muscle(let group): "muscle:\(group.rawValue)"
+        case .sport(let discipline): "sport:\(discipline.rawValue)"
         case .free: "free"
         }
     }

@@ -27,6 +27,7 @@ struct BioAgeView: View {
                 }
             }
         }
+        .themedList()
         .navigationTitle("Bio-Age")
         .onAppear {
             answers = session.bioAgeStore.load() ?? BioAgeAnswers()

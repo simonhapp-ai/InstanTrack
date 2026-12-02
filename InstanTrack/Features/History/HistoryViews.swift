@@ -92,6 +92,7 @@ struct WorkoutDetailView: View {
                 }
             }
         }
+        .themedList()
         .navigationTitle("\(workoutSession.focus.displayName) · \(DateText.day(workoutSession.startedAt))")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -132,6 +133,7 @@ struct ExerciseHistoryView: View {
                 }
             }
         }
+        .themedList()
         .navigationTitle(exercise.title)
         .navigationBarTitleDisplayMode(.inline)
     }

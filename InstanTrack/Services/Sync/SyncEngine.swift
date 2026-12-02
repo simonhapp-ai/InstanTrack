@@ -133,7 +133,14 @@ final class SyncEngine {
         for type in SyncEntityType.allCases {
             var cursor = defaults.string(forKey: cursorKey(type))
             while true {
-                let page = try await remote.changes(table: type.tableName, after: cursor, limit: Self.pageSize)
+                let page: RemoteChangePage
+                do {
+                    page = try await remote.changes(table: type.tableName, after: cursor, limit: Self.pageSize)
+                } catch SyncError.rejected(let message) where Self.isMissingTable(message) {
+                    // A table from a newer migration that is not live yet: skip it, sync the rest.
+                    AppLog.sync.notice("Table \(type.tableName, privacy: .public) not available yet – skipped")
+                    break
+                }
                 guard page.count > 0 else { break }
                 let results = try apply(page.rows, as: type, decoder: decoder)
                 changed = changed || results.contains { $0 == .inserted || $0 == .updated }
@@ -144,6 +151,11 @@ final class SyncEngine {
             }
         }
         return changed
+    }
+
+    /// PostgREST "table not found" (schema cache) or Postgres "undefined table".
+    nonisolated static func isMissingTable(_ message: String) -> Bool {
+        message.contains("PGRST205") || message.contains("42P01")
     }
 
     private func apply(_ rows: Data, as type: SyncEntityType, decoder: JSONDecoder) throws -> [LocalStore.RemoteApplyResult] {
@@ -163,6 +175,7 @@ final class SyncEngine {
         case .bodyWeight: return try decodeAndApply(BodyWeightEntry.self)
         case .conversionPreference: return try decodeAndApply(ConversionPreference.self)
         case .trainingPlan: return try decodeAndApply(TrainingPlan.self)
+        case .sportActivity: return try decodeAndApply(SportActivity.self)
         }
     }
 

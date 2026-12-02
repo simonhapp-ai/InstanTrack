@@ -35,9 +35,10 @@ struct ExercisePickerView: View {
                 }
             }
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Übungen suchen")
+            .themedList()
             .navigationTitle("Übung hinzufügen")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } } }
+            .doneButton()
             .sheet(isPresented: $isCreating) {
                 CreateExerciseView(initialName: query) { exercise in
                     isCreating = false
@@ -78,6 +79,7 @@ struct CreateExerciseView: View {
                     ForEach(Equipment.allCases, id: \.self) { Text($0.displayName).tag($0) }
                 }
             }
+            .themedList()
             .navigationTitle("Neue Übung")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -153,9 +155,10 @@ struct SwitchExerciseView: View {
                     Button("Alle Übungen", systemImage: "list.bullet") { isBrowsingAll = true }
                 }
             }
+            .themedList()
             .navigationTitle("\(current.title) wechseln")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } } }
+            .doneButton()
             .sheet(isPresented: $isBrowsingAll) {
                 ExercisePickerView { exercise in
                     workout.switchExercise(to: exercise)

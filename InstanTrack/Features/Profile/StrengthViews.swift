@@ -62,6 +62,7 @@ struct StrengthProfileView: View {
             }
         }
         .searchable(text: $query, prompt: "Übung suchen")
+        .themedList()
         .navigationTitle("Deine Kraft")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -93,9 +94,16 @@ struct ExerciseEstimateRow: View {
     var body: some View {
         let display = session.weightDisplay
         let profile = workout.strengthProfile
+        let metrics = ExerciseStrength(exercise: exercise, profile: profile, best: workout.bestRecentSet(for: exercise.id))
         VStack(alignment: .leading, spacing: 4) {
             Text(exercise.title).font(.body.weight(.medium))
-            if workout.lastPerformance(for: exercise.id) != nil {
+            if let line = metrics.line(exercise: exercise, display: display) {
+                HStack(spacing: 8) {
+                    Text(line.value).font(.caption.weight(.bold)).monospacedDigit().foregroundStyle(Theme.accent)
+                    if let oneRepMax = line.oneRepMax { Text(oneRepMax).font(.caption.weight(.semibold)).monospacedDigit().foregroundStyle(.secondary) }
+                }
+                Text(line.source).font(.caption2).foregroundStyle(.tertiary)
+            } else if workout.lastPerformance(for: exercise.id) != nil {
                 Text("Aus deinem Training: \(StartText.text(workout.suggestedStart(for: exercise), exercise: exercise, display: display))")
                     .font(.caption).foregroundStyle(.secondary)
             } else if profile.workingWeight(for: exercise, reps: 10) != nil {
@@ -132,6 +140,7 @@ struct StrengthEditorView: View {
                 BenchmarksSection(draft: $draft)
                 EnduranceSection(draft: $draft)
             }
+            .themedList()
             .navigationTitle("Kraft & Ausdauer")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

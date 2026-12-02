@@ -145,6 +145,36 @@ final class WorkoutServiceTests: XCTestCase {
         XCTAssertEqual(service.draft(for: entry.id)?.reps, 0, "never negative")
     }
 
+    /// Lock screen: planned rest on demand, ✓ moves on after the last set, skip without logging.
+    func testLockScreenCheckSkipAndPlannedRest() throws {
+        let env = try TestEnvironment()
+        var now = Date(timeIntervalSince1970: 1_800_000_000)
+        let service = env.makeService(clock: { now })
+        service.startWorkout(planned: PlannedWorkout(title: "Push", focus: .push, exercises: [
+            PlannedExercise(exerciseId: Lib.bench.id, sets: 2, repMin: 8, repMax: 10, restSeconds: 90),
+            PlannedExercise(exerciseId: Lib.dbBench.id, sets: 2, repMin: 8, repMax: 12),
+        ]))
+        XCTAssertEqual(service.currentExercise?.id, Lib.bench.id)
+        service.setWeight(80)
+        XCTAssertEqual(env.liveActivity.lastState?.plannedRestSeconds, 90, "rest from the plan")
+
+        service.handle(.startRest)
+        XCTAssertEqual(env.liveActivity.lastState?.restStartedAt, now)
+        XCTAssertEqual(env.liveActivity.lastState?.restSeconds, 90)
+
+        now += 100
+        service.handle(.completeSet)
+        XCTAssertEqual(service.currentExercise?.id, Lib.bench.id, "one set to go")
+        now += 100
+        service.handle(.completeSet)
+        XCTAssertEqual(service.currentExercise?.id, Lib.dbBench.id, "all planned sets done → next exercise")
+
+        let entry = try XCTUnwrap(service.currentEntry)
+        service.handle(.skipSet)
+        XCTAssertEqual(service.currentEntry?.plannedSets, 1, "skipped, not logged")
+        XCTAssertTrue(service.completedSets(for: entry.id).isEmpty)
+    }
+
     func testQuickInputParsing() throws {
         let env = try TestEnvironment()
         let service = env.makeService()

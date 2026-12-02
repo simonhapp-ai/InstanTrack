@@ -116,6 +116,7 @@ struct FoodAmountView: View {
                     .listRowBackground(Color.clear)
             }
         }
+        .themedList()
         .navigationTitle("Essen hinzufügen")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -247,6 +248,7 @@ struct FoodSearchView: View {
     @State private var results: [FoodLookupResult] = []
     @State private var message: String?
     @State private var isLoading = false
+    @State private var opening: FoodLookupResult?
 
     var body: some View {
         List {
@@ -262,15 +264,20 @@ struct FoodSearchView: View {
                 if isLoading { ProgressView() }
                 ForEach(results, id: \.self) { result in
                     Button {
-                        onResult(.lookup(result))
+                        Task { await open(result) }
                     } label: {
-                        VStack(alignment: .leading) {
-                            Text(result.name).foregroundStyle(.primary)
-                            Text([result.brand, result.per100g.calories.map { "\($0.roundedText) kcal/100 g" }]
-                                .compactMap { $0 }.joined(separator: " · "))
-                                .font(.caption).foregroundStyle(.secondary)
+                        HStack {
+                            VStack(alignment: .leading) {
+                                Text(result.name).foregroundStyle(.primary)
+                                Text([result.brand, result.per100g.calories.map { "\($0.roundedText) kcal/100 g" } ?? "Nährwerte laden …"]
+                                    .compactMap { $0 }.joined(separator: " · "))
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            if opening == result { ProgressView() }
                         }
                     }
+                    .disabled(opening != nil)
                 }
                 if let message { Text(message).foregroundStyle(.secondary) }
             }
@@ -280,8 +287,28 @@ struct FoodSearchView: View {
         }
         .searchable(text: $query, prompt: "z. B. Skyr")
         .onSubmit(of: .search) { Task { await search() } }
+        // Results while typing (short pause), like every search people know.
+        .task(id: query) {
+            guard query.trimmingCharacters(in: .whitespaces).count >= 3 else { return }
+            try? await Task.sleep(for: .milliseconds(450))
+            guard !Task.isCancelled else { return }
+            await search()
+        }
+        .themedList()
         .navigationTitle("Lebensmittel suchen")
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    /// Search hits often come without nutrition values: load the product by its barcode first.
+    private func open(_ result: FoodLookupResult) async {
+        guard result.per100g.calories == nil, let barcode = result.barcode else {
+            onResult(.lookup(result))
+            return
+        }
+        opening = result
+        defer { opening = nil }
+        let full = (try? await session.foodLookup.product(barcode: barcode)) ?? result
+        onResult(.lookup(full))
     }
 
     private func search() async {
@@ -330,6 +357,7 @@ struct QuickAddView: View {
             }
             .disabled(FoodAmountView.number(calories) == nil && FoodAmountView.number(protein) == nil)
         }
+        .themedList()
         .navigationTitle("Schnell hinzufügen")
         .navigationBarTitleDisplayMode(.inline)
     }

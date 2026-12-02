@@ -48,7 +48,8 @@ final class EnergyIntegrationTests: XCTestCase {
         XCTAssertGreaterThan(walked.calories, rest.calories, "more steps → more food")
         XCTAssertEqual(session.energy.steps(on: .now)?.source, .manual)
 
-        finishedWorkout(session, on: Date.now.addingTimeInterval(-2 * 3_600), minutes: 60)
+        // Today, whatever the time (right after midnight "2 h ago" would be yesterday).
+        finishedWorkout(session, on: Calendar.current.startOfDay(for: .now).addingTimeInterval(60), minutes: 60)
         XCTAssertEqual(session.trainingMinutes(on: .now), 60, accuracy: 0.1)
         XCTAssertGreaterThan(session.energyGoal().calories, walked.calories, "training → more food")
 

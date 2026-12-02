@@ -107,11 +107,24 @@ public struct OnboardingProfile: Hashable, Sendable {
     /// Equipment mentioned ("Kurzhanteln und eine Klimmzugstange").
     public var equipment: [AvailableEquipment]
     public var sessionMinutes: Int?
+    public var sex: Sex?
+    public var heightCm: Double?
+    /// Desired body weight ("auf 85 Kilo").
+    public var targetWeightKg: Double?
+    /// 5 km time, push-ups, pull-ups, plank.
+    public var endurance: EnduranceBenchmarks
+    /// "Keine Beschwerden" – the limitations question was answered with no.
+    public var saysNoLimitations: Bool
+    /// Sports mentioned ("Hyrox und Laufen"), in the order they were named.
+    public var disciplines: [TrainingDiscipline]
 
     public init(goal: OnboardingGoal? = nil, experience: ExperienceLevel? = nil, location: TrainingLocation? = nil,
                 daysPerWeek: Int? = nil, age: Int? = nil, bodyWeightKg: Double? = nil,
                 injuries: [Injury] = [], benchmarks: [OnboardingBenchmark] = [], split: PlanSplit? = nil,
-                focus: [SubGoal] = [], equipment: [AvailableEquipment] = [], sessionMinutes: Int? = nil) {
+                focus: [SubGoal] = [], equipment: [AvailableEquipment] = [], sessionMinutes: Int? = nil,
+                sex: Sex? = nil, heightCm: Double? = nil, targetWeightKg: Double? = nil,
+                endurance: EnduranceBenchmarks = EnduranceBenchmarks(), saysNoLimitations: Bool = false,
+                disciplines: [TrainingDiscipline] = []) {
         self.goal = goal
         self.experience = experience
         self.location = location
@@ -124,13 +137,21 @@ public struct OnboardingProfile: Hashable, Sendable {
         self.focus = focus
         self.equipment = equipment
         self.sessionMinutes = sessionMinutes
+        self.sex = sex
+        self.heightCm = heightCm
+        self.targetWeightKg = targetWeightKg
+        self.endurance = endurance
+        self.saysNoLimitations = saysNoLimitations
+        self.disciplines = disciplines
     }
 
     /// Number of recognised facts (for "7 Angaben erkannt").
     public var recognizedCount: Int {
         [goal != nil, experience != nil, location != nil, daysPerWeek != nil, age != nil, bodyWeightKg != nil,
-         split != nil, sessionMinutes != nil].filter { $0 }.count
+         split != nil, sessionMinutes != nil, sex != nil, heightCm != nil, targetWeightKg != nil].filter { $0 }.count
             + (injuries.isEmpty ? 0 : 1) + benchmarks.count + (focus.isEmpty ? 0 : 1) + (equipment.isEmpty ? 0 : 1)
+            + (disciplines.isEmpty ? 0 : 1)
+            + [endurance.fiveKSeconds, endurance.maxPushUps, endurance.maxPullUps, endurance.plankSeconds].compactMap { $0 }.count
     }
 
     /// Fills what this profile left open from another one (AI result + the on-device parser).
@@ -148,6 +169,16 @@ public struct OnboardingProfile: Hashable, Sendable {
         if focus.isEmpty { result.focus = other.focus }
         if equipment.isEmpty { result.equipment = other.equipment }
         result.sessionMinutes = sessionMinutes ?? other.sessionMinutes
+        result.sex = sex ?? other.sex
+        result.heightCm = heightCm ?? other.heightCm
+        result.targetWeightKg = targetWeightKg ?? other.targetWeightKg
+        result.endurance = EnduranceBenchmarks(
+            fiveKSeconds: endurance.fiveKSeconds ?? other.endurance.fiveKSeconds,
+            maxPushUps: endurance.maxPushUps ?? other.endurance.maxPushUps,
+            maxPullUps: endurance.maxPullUps ?? other.endurance.maxPullUps,
+            plankSeconds: endurance.plankSeconds ?? other.endurance.plankSeconds)
+        result.saysNoLimitations = saysNoLimitations || other.saysNoLimitations
+        if disciplines.isEmpty { result.disciplines = other.disciplines }
         return result
     }
 
@@ -192,7 +223,7 @@ public enum OnboardingTextParser {
         profile.age = age(in: text)
         profile.bodyWeightKg = bodyWeight(in: text)
         profile.injuries = injuries(in: text)
-        profile.benchmarks = benchmarks(in: text, library: library)
+        profile.benchmarks = benchmarks(in: text, library: library, bareWeights: false)
         profile.split = split(in: text)
         profile.focus = focus(in: text, split: profile.split)
         profile.equipment = equipment(in: text)
@@ -257,11 +288,13 @@ public enum OnboardingTextParser {
     }
 
     static func normalize(_ text: String) -> String {
-        var t = text.lowercased()
+        var t = GermanNumbers.digits(in: text.lowercased())
         t = t.replacingOccurrences(of: "ß", with: "ss").replacingOccurrences(of: "kilogramm", with: "kg")
             .replacingOccurrences(of: "kilo ", with: "kg ").replacingOccurrences(of: "kilos", with: "kg")
             .replacingOccurrences(of: "zu hause", with: "zuhause")
         if t.hasSuffix("kilo") { t = String(t.dropLast(4)) + "kg" }
+        // "82 Kilo," / "82 Kilogramm." – not "Kilometer".
+        t = t.replacing(/kilo(?:gramm|s)?\b/) { _ in "kg" }
         // Decimal comma → dot inside numbers ("82,5" → "82.5").
         t = t.replacing(/(\d),(\d)/) { "\($0.1).\($0.2)" }
         return " " + t + " "
@@ -294,6 +327,10 @@ public enum OnboardingTextParser {
             default: return .moreThanThreeYears
             }
         }
+        if text.contains("halben jahr") || text.contains("paar monat") || text.contains("wenigen monat") || text.contains("seit kurzem") {
+            return .underOneYear
+        }
+        if text.contains("paar jahre") || text.contains("paar jahren") { return .oneToThreeYears }
         if text.contains("anfänger") || text.contains("einsteiger") || text.contains("gerade angefangen")
             || text.contains("noch nie") || text.contains("neu im") || text.contains(" neu ") { return .new }
         if text.contains("fortgeschritten") { return .oneToThreeYears }
@@ -361,7 +398,9 @@ public enum OnboardingTextParser {
         return found.reduce(into: [Injury]()) { if !$0.contains($1.1) { $0.append($1.1) } }
     }
 
-    static func benchmarks(in text: String, library: [ExerciseDefinition]) -> [OnboardingBenchmark] {
+    /// - Parameter bareWeights: a number right after an exercise is its weight even without "kg"
+    ///   (the strength question of the guided onboarding: "Kniebeuge 120").
+    static func benchmarks(in text: String, library: [ExerciseDefinition], bareWeights: Bool) -> [OnboardingBenchmark] {
         let known = Set(library.map(\.name))
         // Find each exercise mention once (longest keyword wins at a position).
         var mentions: [(range: Range<String.Index>, key: String)] = []
@@ -378,10 +417,20 @@ public enum OnboardingTextParser {
         for (index, mention) in mentions.enumerated() {
             let end = index + 1 < mentions.count ? mentions[index + 1].range.lowerBound : text.endIndex
             let after = String(text[mention.range.upperBound..<end].prefix(60))
-            let previousEnd = index > 0 ? mentions[index - 1].range.upperBound : text.startIndex
-            let before = String(text[previousEnd..<mention.range.lowerBound].suffix(25))
-            guard let weightMatch = after.firstMatch(of: /(\d{1,3}(?:\.\d+)?)\s*kg/) ?? before.firstMatch(of: /(\d{1,3}(?:\.\d+)?)\s*kg/),
-                  let weight = Double(weightMatch.1), OnboardingProfile.benchmarkWeightRange.contains(weight) else { continue }
+            // "80 kg Bankdrücken": a weight before the name only for the first lift – later ones would
+            // otherwise take the previous lift's weight.
+            let before = index == 0 ? String(text[text.startIndex..<mention.range.lowerBound].suffix(25)) : ""
+            var weight = after.firstMatch(of: /(\d{1,3}(?:\.\d+)?)\s*kg/).flatMap { Double($0.1) }
+                ?? before.firstMatch(of: /(\d{1,3}(?:\.\d+)?)\s*kg/).flatMap { Double($0.1) }
+            // "Kniebeuge 100 mal 5" = 100 kg × 5.
+            if weight == nil, bareWeights, let pair = after.firstMatch(of: /^\D{0,12}?\b(\d{2,3}(?:\.\d+)?)\s*(?:mal|x)\s*\d{1,2}\b/) {
+                weight = Double(pair.1)
+            }
+            if weight == nil, bareWeights,
+               let bare = after.firstMatch(of: /^\D{0,12}?\b(\d{2,3}(?:\.\d+)?)\b(?!\s*(?:wiederholungen|wdh|reps|mal\b|x\b|klimmz|liegest|sekunden|minuten))/) {
+                weight = Double(bare.1)
+            }
+            guard let weight, OnboardingProfile.benchmarkWeightRange.contains(weight) else { continue }
             var reps = 1
             if let repsMatch = after.firstMatch(of: /(?:x|mal|für)\s*(\d{1,2})|(\d{1,2})\s*(?:wiederholungen|wdh|reps|mal)/) {
                 reps = Int(repsMatch.1 ?? repsMatch.2 ?? "1") ?? 1
