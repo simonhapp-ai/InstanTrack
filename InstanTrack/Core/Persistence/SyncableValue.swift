@@ -71,8 +71,26 @@ extension BodyWeightEntry: SyncableValue {
     var sortDate: Date { measuredAt }
 }
 
+extension TrainingPlan: SyncableValue {
+    static var entityType: SyncEntityType { .trainingPlan }
+    var ownerId: UUID { userId }
+    var sortDate: Date { createdAt }
+}
+
 extension ConversionPreference: SyncableValue {
     static var entityType: SyncEntityType { .conversionPreference }
     var ownerId: UUID { userId }
     var sortDate: Date { updatedAt }
+}
+
+extension SportActivity: SyncableValue {
+    static var entityType: SyncEntityType { .sportActivity }
+    var ownerId: UUID { userId }
+    var sortDate: Date { startedAt }
+}
+
+extension DailyCheckIn: SyncableValue {
+    static var entityType: SyncEntityType { .dailyCheckIn }
+    var ownerId: UUID { userId }
+    var sortDate: Date { date() ?? createdAt }
 }

@@ -52,7 +52,7 @@ public enum RecommendationEngine {
         weights: Weights = Weights()
     ) -> [ExerciseDefinition] {
         let candidates = library.enumerated()
-            .filter { focus.includes($0.element) && !excluded.contains($0.element.id) }
+            .filter { $0.element.isSelectable && focus.includes($0.element) && !excluded.contains($0.element.id) }
             .map { (exercise: $0.element, score: score($0.element, focus: focus, usage: usage[$0.element.id],
                                                         libraryIndex: $0.offset, now: now, weights: weights)) }
 
@@ -98,7 +98,7 @@ public enum RecommendationEngine {
             return nil
         }
         return library
-            .filter { $0.id != exercise.id }
+            .filter { $0.id != exercise.id && $0.isSelectable }
             .compactMap { candidate in tier(candidate).map { (candidate, $0) } }
             .sorted { lhs, rhs in
                 if lhs.1 != rhs.1 { return lhs.1 < rhs.1 }

@@ -36,7 +36,8 @@ final class LiveActivityController: LiveActivityControlling {
 
     func show(workoutId: UUID, focusName: String, state: WorkoutActivityState) {
         #if canImport(ActivityKit)
-        let content = ActivityContent(state: state, staleDate: nil)
+        // Stale at the end of the rest: the lock screen then shows "Bereit für Satz N" without the app.
+        let content = ActivityContent(state: state, staleDate: state.restEndsAt.flatMap { $0 > .now ? $0 : nil })
         if let activityId, activityWorkoutId == workoutId {
             updateTask?.cancel()
             updateTask = Task.detached { await Self.update(id: activityId, content: content) }

@@ -2,7 +2,12 @@
 //
 // POST /functions/v1/gemini-parser
 //   { "task": "food_parse", "input": "250g Skyr and a banana" }
-//   { "task": "exercise_alternatives", "input": "...", "candidates": ["Bench Press", ...] }
+//   { "task": "exercise_alternatives", "input": "...", "candidates": ["Bankdrücken", ...] }
+//   { "task": "explain", "input": "Warum wachsen Muskeln?", "candidates": ["<article title>", ...] }
+//   { "task": "onboarding_profile", "input": "Ich bin 31, trainiere 4x im Gym …", "candidates": ["Bench Press", ...] }
+//   { "task": "exercise_change", "input": "LIFE FITNESS CHEST PRESS", "candidates": ["Bench Press", ...] }
+//   { "task": "machine_photo", "input": "<text read on the device>", "candidates": [...], "image": "<base64 JPEG>" }
+//     (scaled down, faces hidden and metadata dropped on the device; only with the user's consent)
 // -> { "success": true, "task": "...", "model": "...", "result": { ... } }
 // -> { "success": false, "error": { "code": "...", "message": "..." } }
 //
@@ -11,7 +16,17 @@
 
 import { fromSupabaseUrl, withSupabase } from 'npm:@supabase/server@1'
 import { GeminiError, generateStructured, loadConfiguration } from './gemini.ts'
-import { RateLimiter, validateAlternativesResult, validateFoodResult, validateRequest } from './validate.ts'
+import {
+  RateLimiter,
+  validateAlternativesResult,
+  validateExerciseChangeResult,
+  validateExplainResult,
+  LIMITS,
+  validateFoodResult,
+  validateMachinePhotoResult,
+  validateOnboardingResult,
+  validateRequest,
+} from './validate.ts'
 
 const config = loadConfiguration((key) => Deno.env.get(key))
 const limiter = new RateLimiter(Number(Deno.env.get('GEMINI_USER_RATE_LIMIT') || 20), 60_000)
@@ -34,17 +49,24 @@ export default {
       if (!userId) return failure(401, 'unauthorized', 'Sign in to use AI input.')
 
       const length = Number(req.headers.get('content-length') ?? 0)
-      if (length > 8_192) return failure(413, 'invalid_request', 'Request is too large.')
+      if (length > LIMITS.maxPhotoBody) return failure(413, 'invalid_request', 'Request is too large.')
 
+      let text: string
       let body: unknown
       try {
-        body = await req.json()
+        text = await req.text()
+        if (text.length > LIMITS.maxPhotoBody) return failure(413, 'invalid_request', 'Request is too large.')
+        body = JSON.parse(text)
       } catch {
         return failure(400, 'invalid_request', 'Body must be JSON.')
       }
       const parsed = validateRequest(body)
       if (!parsed.ok) return failure(400, 'invalid_request', parsed.error)
       const request = parsed.value
+      // Only a machine photo may be large; every text task stays small.
+      if (request.task !== 'machine_photo' && text.length > LIMITS.maxTextBody) {
+        return failure(413, 'invalid_request', 'Request is too large.')
+      }
 
       if (!limiter.allow(userId)) return failure(429, 'rate_limited', 'Too many AI requests. Try again in a minute.')
 
@@ -55,7 +77,15 @@ export default {
         const { model, raw } = await generateStructured(request, apiKey, config)
         const result = request.task === 'food_parse'
           ? validateFoodResult(raw)
-          : validateAlternativesResult(raw, request.candidates ?? [])
+          : request.task === 'explain'
+            ? validateExplainResult(raw, request.candidates ?? [])
+            : request.task === 'onboarding_profile'
+              ? validateOnboardingResult(raw, request.candidates ?? [], request.input)
+              : request.task === 'exercise_change'
+                ? validateExerciseChangeResult(raw, request.candidates ?? [])
+                : request.task === 'machine_photo'
+                  ? validateMachinePhotoResult(raw, request.candidates ?? [])
+                  : validateAlternativesResult(raw, request.candidates ?? [])
         if (!result.ok) return failure(502, 'ai_invalid_response', result.error)
         return Response.json({ success: true, task: request.task, model, result: result.value })
       } catch (error) {

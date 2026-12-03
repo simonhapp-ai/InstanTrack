@@ -78,7 +78,10 @@ export async function generateStructured(
     try {
       const isLast = index === models.length - 1
       const retries = isLast ? config.maxRetries : 0
-      const timeoutMs = isLast ? config.timeoutMs : Math.min(config.timeoutMs, config.primaryTimeoutMs)
+      // A photo takes longer to look at than a sentence to read.
+      const baseTimeout = request.task === 'machine_photo' ? Math.max(config.timeoutMs, 15_000) : config.timeoutMs
+      const primaryTimeout = request.task === 'machine_photo' ? Math.max(config.primaryTimeoutMs, 9_000) : config.primaryTimeoutMs
+      const timeoutMs = isLast ? baseTimeout : Math.min(baseTimeout, primaryTimeout)
       const thinkingLevel = supportsThinkingLevel(model) ? config.thinkingLevel : ''
       return { model, raw: await callModel(model, thinkingLevel, retries, timeoutMs, request, apiKey, config, fetchImpl) }
     } catch (error) {
@@ -109,7 +112,12 @@ async function callModel(
     if (thinkingLevel) generationConfig.thinkingConfig = { thinkingLevel }
     return JSON.stringify({
       systemInstruction: { parts: [{ text: systemInstruction(request.task) }] },
-      contents: [{ role: 'user', parts: [{ text: userPrompt(request) }] }],
+      contents: [{
+        role: 'user',
+        parts: request.image
+          ? [{ inlineData: { mimeType: 'image/jpeg', data: request.image } }, { text: userPrompt(request) }]
+          : [{ text: userPrompt(request) }],
+      }],
       generationConfig,
     })
   }

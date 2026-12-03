@@ -61,13 +61,17 @@ actor MockRemoteSyncClient: RemoteSyncClient {
     private var rows: [String: [String: [String: Any]]] = [:]
     var isOffline = false
     var rejectTables: Set<String> = []
+    /// Tables of a migration that is not live yet (PostgREST answers PGRST205).
+    var missingTables: Set<String> = []
     private var cursor = 0
 
     func setOffline(_ offline: Bool) { isOffline = offline }
     func setRejected(_ tables: Set<String>) { rejectTables = tables }
+    func setMissing(_ tables: Set<String>) { missingTables = tables }
 
     func upsert(table: String, payload: Data) async throws {
         if isOffline { throw SyncError.offline }
+        if missingTables.contains(table) { throw SyncError.rejected("postgrest PGRST205: Could not find the table 'public.\(table)'") }
         if rejectTables.contains(table) { throw SyncError.rejected("test rejection") }
         guard var object = try JSONSerialization.jsonObject(with: payload) as? [String: Any],
               let id = object["id"] as? String else { throw SyncError.rejected("bad payload") }
@@ -79,6 +83,7 @@ actor MockRemoteSyncClient: RemoteSyncClient {
 
     func changes(table: String, after cursor: String?, limit: Int) async throws -> RemoteChangePage {
         if isOffline { throw SyncError.offline }
+        if missingTables.contains(table) { throw SyncError.rejected("postgrest PGRST205: Could not find the table 'public.\(table)'") }
         let all = (rows[table] ?? [:]).values
             .filter { cursor == nil || ($0["synced_at"] as! String) > cursor! }
             .sorted { ($0["synced_at"] as! String) < ($1["synced_at"] as! String) }

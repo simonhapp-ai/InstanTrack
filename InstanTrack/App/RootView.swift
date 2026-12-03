@@ -4,34 +4,38 @@ struct RootView: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        switch model.phase {
-        case .launching:
-            ProgressView()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Theme.background)
-        case .signedOut:
-            if model.hasCompletedOnboarding {
-                LoginView()
+        Group {
+            switch model.phase {
+            case .launching:
+                ProgressView()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Theme.background)
+            case _ where !model.hasAcceptedPrivacy:
+                WelcomeView()
                     .transition(.opacity)
-            } else {
-                OnboardingView { preferences in
-                    withAnimation(.spring(response: 0.6, dampingFraction: 0.85)) {
-                        model.completeOnboarding(preferences)
-                    }
+            case .signedOut:
+                if model.hasCompletedOnboarding || model.wantsSignIn {
+                    LoginView()
+                } else {
+                    QuickOnboardingFlow()
                 }
-                .transition(.opacity)
+            case .signedIn(let session):
+                MainTabView()
+                    .environment(session)
+                    .environment(session.workout)
+                    .id(session.user.id)
             }
-        case .signedIn(let session):
-            MainTabView()
-                .environment(session)
-                .environment(session.workout)
-                .id(session.user.id)
         }
+        .fontDesign(.rounded)
+        .animation(.spring(response: 0.5, dampingFraction: 0.85), value: model.hasCompletedOnboarding)
+        .animation(Theme.Motion.step, value: model.hasAcceptedPrivacy)
     }
 }
 
+/// Heute · Plan · Verstehen · Fortschritt – as in the UI sketch.
 struct MainTabView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(SessionServices.self) private var session
     @Environment(WorkoutService.self) private var workout
 
@@ -39,20 +43,19 @@ struct MainTabView: View {
         @Bindable var model = model
         TabView(selection: $model.selectedTab) {
             HomeView()
-                .tabItem { Label("Today", systemImage: "house") }
+                .tabItem { Label("Heute", systemImage: "sun.max.fill") }
                 .tag(AppTab.home)
-            HistoryView()
-                .tabItem { Label("History", systemImage: "clock.arrow.circlepath") }
-                .tag(AppTab.history)
-            ProgressDashboardView()
-                .tabItem { Label("Progress", systemImage: "chart.line.uptrend.xyaxis") }
+            PlanView()
+                .tabItem { Label("Plan", systemImage: "calendar") }
+                .tag(AppTab.plan)
+                .badge(session.isDone(.workout, photos: model.photos) ? nil : Text("!"))
+            UnderstandView()
+                .tabItem { Label("Verstehen", systemImage: "figure.arms.open") }
+                .tag(AppTab.understand)
+                .badge(session.isDone(.bodyMap, photos: model.photos) && session.isDone(.article, photos: model.photos) ? nil : Text("!"))
+            ProgressTabView()
+                .tabItem { Label("Fortschritt", systemImage: "chart.line.uptrend.xyaxis") }
                 .tag(AppTab.progress)
-            NutritionView()
-                .tabItem { Label("Nutrition", systemImage: "fork.knife") }
-                .tag(AppTab.nutrition)
-            SettingsView()
-                .tabItem { Label("Settings", systemImage: "gearshape") }
-                .tag(AppTab.settings)
         }
         .sheet(isPresented: $model.isStartWorkoutPresented) {
             StartWorkoutView { focus in
@@ -61,10 +64,38 @@ struct MainTabView: View {
                 model.isWorkoutPresented = true
             }
         }
-        .fullScreenCover(isPresented: $model.isWorkoutPresented) {
-            ActiveWorkoutView()
+        .sheet(isPresented: $model.isProfilePresented) {
+            ProfileView().environment(session).environment(workout)
+        }
+        .sheet(isPresented: $model.isCheckInPresented) {
+            DailyCheckInView().environment(session)
+        }
+        .sheet(isPresented: $model.isActivityCalendarPresented) {
+            StreakCalendarView().environment(session)
+        }
+        .task {
+            try? await Task.sleep(for: .milliseconds(700))
+            model.promptCheckInIfNeeded()
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { model.promptCheckInIfNeeded() }
+        }
+        .sheet(isPresented: $model.isWeekProgressPresented) {
+            WeekProgressView().environment(session).environment(workout)
+        }
+        .sheet(isPresented: $model.isEntryPresented) {
+            TrainingEntryView().environment(session).environment(workout)
+        }
+        .fullScreenCover(item: $model.sportSession) { planned in
+            SportSessionView(planned: planned).environment(session).environment(workout)
+        }
+        .onChange(of: model.selectedTab) { _, tab in model.showIntroIfNeeded(for: tab) }
+        .sheet(item: $model.tabIntro) { intro in
+            TabIntroView(intro: intro) { model.finishIntro() }
+        }
+        .fullScreenCover(isPresented: $model.isOnboardingReplayPresented) {
+            OnboardingFlow(mode: .update(session.profile, session.plans.currentPlan()))
                 .environment(session)
-                .environment(workout)
         }
     }
 }

@@ -97,27 +97,30 @@ enum DemoDataSeeder {
             store.save(BodyWeightEntry(userId: uid, weightKg: value, measuredAt: date), now: date)
         }
 
-        // Today's nutrition: 2,350 kcal · 165 g protein · 230 g carbs · 70 g fat.
-        let meals: [(String, NutritionValues, Int)] = [
-            ("Oats with whey & berries", NutritionValues(calories: 650, protein: 45, carbs: 80, fat: 14), 8),
-            ("Chicken, rice & vegetables", NutritionValues(calories: 850, protein: 62, carbs: 95, fat: 18), 12),
-            ("Skyr with banana", NutritionValues(calories: 255, protein: 27, carbs: 35, fat: 1), 16),
-            ("Salmon with potatoes", NutritionValues(calories: 595, protein: 31, carbs: 20, fat: 37), 19),
-        ]
-        for meal in meals {
-            let time = day(0, hour: meal.2)
-            store.save(FoodEntry(userId: uid, name: meal.0, amount: 1, unit: "serving", values: meal.1, consumedAt: time), now: time)
+        // Check-ins of the last days (the daily streak on "Heute"); today is left open for the prompt.
+        let feelings: [Feeling] = [.normal, .strong, .tired, .normal, .normal, .strong]
+        for (offset, feeling) in feelings.enumerated() {
+            let date = day(offset + 1, hour: 8)
+            store.save(DailyCheckIn(userId: uid, day: date, feeling: feeling, food: offset.isMultiple(of: 3) ? .soSo : .onTrack, now: date), now: date)
         }
 
-        // A product for the "Recent foods" list.
-        let skyr = store.save(FoodProduct(userId: uid, barcode: nil, name: "Skyr natur", brand: nil,
-                                          per100g: NutritionValues(calories: 63, protein: 11, carbs: 4, fat: 0.2),
-                                          servingSize: "150 g", source: .manual))
-        store.save(FoodEntry(userId: uid, foodProductId: skyr.id, name: "Skyr natur", amount: 150, unit: "g",
-                             values: NutritionCalculator.values(per100g: skyr.per100g, amount: 150),
-                             consumedAt: day(1, hour: 16)), now: day(1, hour: 16))
+        var profile = UserProfile(id: uid, displayName: "Alex", units: .kg, goalPhase: .bulk,
+                                  goalPhaseStartedAt: day(30))
+        profile.sex = .male
+        profile.birthYear = 1994
+        profile.heightCm = 182
+        profile.targetWeightKg = 83
+        profile.experience = .oneToThreeYears
+        profile.goalEndDate = Calendar.current.date(byAdding: .weekOfYear, value: 8, to: now)
+        profile.endurance = EnduranceBenchmarks(fiveKSeconds: 26 * 60, maxPushUps: 32, maxPullUps: 7, plankSeconds: 90)
+        profile.onboardingCompletedAt = day(30)
+        store.save(profile)
 
-        store.save(UserProfile(id: uid, displayName: "Alex", units: .kg, goalPhase: .bulk,
-                               goalPhaseStartedAt: day(30), calorieTarget: 2600, proteinTarget: 170))
+        // A gym plan Mo / Mi / Fr so Plan and Home have something to show.
+        let plan = PlanGenerator.generate(PlanRequest(
+            name: "Gym-Plan", location: .gym, equipment: TrainingLocation.gym.defaultEquipment, weekdays: [1, 3, 5],
+            sessionMinutes: 60, experience: .oneToThreeYears, goal: .bulk, subGoals: [.muscle, .coreStrength]
+        ), userId: uid, now: day(30))
+        store.save(plan)
     }
 }

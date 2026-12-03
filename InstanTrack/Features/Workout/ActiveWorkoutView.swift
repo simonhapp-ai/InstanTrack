@@ -1,7 +1,8 @@
 import SwiftUI
 import InstanTrackKit
 
-/// The workout screen. Priority: exercise → last performance → current set → complete.
+/// The workout screen – shown by the Heute tab while a workout runs (no full-screen cover; the tabs
+/// stay). Three blocks: exercise → set (last time + today) → next exercise.
 struct ActiveWorkoutView: View {
     @Environment(AppModel.self) private var model
     @Environment(SessionServices.self) private var session
@@ -12,9 +13,9 @@ struct ActiveWorkoutView: View {
     var body: some View {
         Group {
             if let summary = workout.lastSummary, !workout.isActive {
-                WorkoutSummaryView(summary: summary) {
+                WorkoutSummaryView(summary: summary, celebration: workout.lastCelebration) {
                     workout.dismissSummary()
-                    model.isWorkoutPresented = false
+                    model.selectedTab = .home
                 }
             } else if workout.isActive {
                 NavigationStack {
@@ -23,8 +24,6 @@ struct ActiveWorkoutView: View {
                         .navigationBarTitleDisplayMode(.inline)
                         .toolbar { toolbar }
                 }
-            } else {
-                Color.clear.onAppear { model.isWorkoutPresented = false }
             }
         }
         .sheet(isPresented: $isPickingExercise) {
@@ -39,7 +38,6 @@ struct ActiveWorkoutView: View {
     private var content: some View {
         if let entry = workout.currentEntry, let exercise = workout.exercise(for: entry) {
             ExerciseLogView(entry: entry, exercise: exercise)
-                .safeAreaInset(edge: .bottom) { exerciseBar }
         } else {
             SuggestedExercisesList { workout.addExercise($0) } onMore: { isPickingExercise = true }
         }
@@ -47,91 +45,32 @@ struct ActiveWorkoutView: View {
 
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
-        ToolbarItem(placement: .topBarLeading) {
-            Button {
-                model.isWorkoutPresented = false
-            } label: {
-                Image(systemName: "chevron.down")
-            }
-            .accessibilityLabel("Minimize workout")
-        }
+        StreakToolbarItem(streak: session.dailyStreak()) { model.isActivityCalendarPresented = true }
         ToolbarItem(placement: .principal) {
             WorkoutTimerView()
         }
         ToolbarItem(placement: .topBarTrailing) {
-            Button("Finish") { isConfirmingFinish = true }
-                .fontWeight(.semibold)
-                .confirmationDialog("Finish workout?", isPresented: $isConfirmingFinish, titleVisibility: .visible) {
-                    if workout.totalCompletedSets > 0 {
-                        Button("Finish workout") { workout.finishWorkout() }
-                    }
-                    Button("Discard workout", role: .destructive) {
-                        workout.discardWorkout()
-                        model.isWorkoutPresented = false
-                    }
-                    Button("Keep training", role: .cancel) {}
-                } message: {
-                    Text(workout.totalCompletedSets > 0
-                         ? "\(workout.totalCompletedSets) sets will be saved."
-                         : "No sets logged yet.")
-                }
-        }
-    }
-
-    /// Exercises in this workout + one-tap "next" suggestion.
-    private var exerciseBar: some View {
-        ScrollViewReader { proxy in
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(workout.entries) { entry in
-                        let isCurrent = entry.id == workout.currentEntryId
-                        let count = workout.completedSets(for: entry.id).count
-                        Button {
-                            workout.select(entryId: entry.id)
-                        } label: {
-                            HStack(spacing: 6) {
-                                Text(workout.exercise(for: entry)?.name ?? "Exercise").lineLimit(1)
-                                if count > 0 {
-                                    Text("\(count)").font(.caption.weight(.bold)).monospacedDigit()
-                                        .padding(.horizontal, 6).padding(.vertical, 2)
-                                        .background(.thinMaterial, in: Capsule())
-                                }
-                            }
-                            .font(.subheadline.weight(isCurrent ? .semibold : .regular))
-                            .padding(.horizontal, 14).frame(minHeight: 44)
-                            .foregroundStyle(isCurrent ? Color.white : Color.primary)
-                            .background(isCurrent ? Theme.accent : Color(.tertiarySystemFill), in: Capsule())
-                        }
-                        .id(entry.id)
-                        .accessibilityLabel("\(workout.exercise(for: entry)?.name ?? "Exercise"), \(count) sets")
-                        .accessibilityAddTraits(isCurrent ? .isSelected : [])
-                    }
-                    if let next = workout.nextSuggestedExercise {
-                        Button {
-                            workout.addExercise(next)
-                        } label: {
-                            Label("Next: \(next.name)", systemImage: "arrow.right")
-                                .font(.subheadline)
-                                .padding(.horizontal, 14).frame(minHeight: 44)
-                                .background(Color(.tertiarySystemFill), in: Capsule())
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    Button {
-                        isPickingExercise = true
-                    } label: {
-                        Image(systemName: "plus").frame(width: 44, height: 44)
-                            .background(Color(.tertiarySystemFill), in: Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Add exercise")
-                }
-                .padding(.horizontal)
-                .padding(.vertical, 8)
+            // One clear finish: saves locally and shows the summary – no extra questions.
+            if workout.totalCompletedSets > 0 {
+                Button("Fertig") { workout.finishWorkout() }
+                    .fontWeight(.semibold)
+                    .accessibilityHint("Speichert \(workout.totalCompletedSets) Sätze und zeigt die Zusammenfassung")
+            } else {
+                Button("Abbrechen") { workout.discardWorkout() }
+                    .accessibilityHint("Noch keine Sätze – das Training wird verworfen")
             }
-            .background(.bar)
-            .onChange(of: workout.currentEntryId) { _, id in
-                if let id { withAnimation { proxy.scrollTo(id, anchor: .center) } }
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+            Menu {
+                Button("Training verwerfen", systemImage: "trash", role: .destructive) { isConfirmingFinish = true }
+            } label: {
+                Image(systemName: "ellipsis.circle")
+            }
+            .accessibilityLabel("Weitere Optionen")
+            .confirmationDialog("Training verwerfen?", isPresented: $isConfirmingFinish, titleVisibility: .visible) {
+                Button("Verwerfen", role: .destructive) { workout.discardWorkout() }
+            } message: {
+                Text("\(workout.totalCompletedSets) Sätze werden gelöscht.")
             }
         }
     }
@@ -154,7 +93,7 @@ struct WorkoutTimerView: View {
                     .foregroundStyle(workout.isPaused ? Color.secondary : Color.primary)
                 }
             }
-            .accessibilityLabel(workout.isPaused ? "Workout paused. Resume" : "Workout timer. Pause")
+            .accessibilityLabel(workout.isPaused ? "Training pausiert. Fortsetzen" : "Trainingszeit. Pausieren")
         }
     }
 }
@@ -175,20 +114,21 @@ struct SuggestedExercisesList: View {
                     .buttonStyle(.plain)
                 }
             } header: {
-                Text("Suggested for \(workout.session?.focus.displayName ?? "today")")
+                Text("Vorschläge für \(workout.session?.focus.displayName ?? "heute")")
             } footer: {
-                Text("Based on what you usually train.")
+                Text("Basierend auf dem, was du sonst trainierst.")
             }
             Section {
-                Button("All exercises", systemImage: "list.bullet", action: onMore)
+                Button("Alle Übungen", systemImage: "list.bullet", action: onMore)
             }
         }
-        .navigationTitle(workout.session?.focus.displayName ?? "Workout")
+        .themedList()
+        .navigationTitle(workout.session?.focus.displayName ?? "Training")
     }
 
     private func lastText(_ exercise: ExerciseDefinition) -> String? {
         guard let top = workout.lastPerformance(for: exercise.id)?.topSet else { return nil }
-        return "Last: \(workout.weightDisplay.set(top, exercise: exercise))"
+        return "Zuletzt: \(workout.weightDisplay.set(top, exercise: exercise))"
     }
 }
 
@@ -202,10 +142,10 @@ struct ExerciseRow: View {
                 .font(.title3)
                 .foregroundStyle(Theme.accent)
                 .frame(width: 36, height: 36)
-                .background(Theme.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+                .background(Theme.accentSoft, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(exercise.name).font(.body.weight(.medium)).foregroundStyle(.primary)
+                Text(exercise.title).font(.body.weight(.medium)).foregroundStyle(.primary)
                 Text(lastText ?? "\(exercise.muscleGroup.displayName) · \(exercise.equipment.displayName)")
                     .font(.caption).foregroundStyle(.secondary)
             }

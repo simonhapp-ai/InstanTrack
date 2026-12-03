@@ -1,0 +1,154 @@
+[
+  {
+    "id": "C1000000-0000-4000-8000-000000000001",
+    "source_exercise": "E1000000-0000-4000-8000-000000000001",
+    "target_exercise": "E1000000-0000-4000-8000-000000000003",
+    "factor": 0.7,
+    "confidence": 0.7,
+    "description": "Beide Kurzhanteln zusammen schaffen meist rund 70–80 % der Langhantel – wir starten am unteren Ende."
+  },
+  {
+    "id": "C1000000-0000-4000-8000-000000000002",
+    "source_exercise": "E1000000-0000-4000-8000-000000000002",
+    "target_exercise": "E1000000-0000-4000-8000-000000000004",
+    "factor": 0.7,
+    "confidence": 0.7,
+    "description": "Beide Kurzhanteln zusammen schaffen meist rund 70–80 % der Langhantel – wir starten am unteren Ende."
+  },
+  {
+    "id": "C1000000-0000-4000-8000-000000000003",
+    "source_exercise": "E1000000-0000-4000-8000-000000000001",
+    "target_exercise": "E1000000-0000-4000-8000-000000000002",
+    "factor": 0.8,
+    "confidence": 0.6,
+    "description": "Auf der Schrägbank drückst du meist etwa 80–85 % deines Flachbank-Gewichts."
+  },
+  {
+    "id": "C1000000-0000-4000-8000-000000000004",
+    "source_exercise": "E1000000-0000-4000-8000-000000000003",
+    "target_exercise": "E1000000-0000-4000-8000-000000000004",
+    "factor": 0.8,
+    "confidence": 0.6,
+    "description": "Auf der Schrägbank drückst du meist etwa 80–85 % deines Flachbank-Gewichts."
+  },
+  {
+    "id": "C1000000-0000-4000-8000-000000000017",
+    "source_exercise": "E1000000-0000-4000-8000-000000000001",
+    "target_exercise": "E1000000-0000-4000-8000-000000000004",
+    "factor": 0.56,
+    "confidence": 0.5,
+    "description": "Schrägbank (≈ 80 %) mal Kurzhantel (≈ 70 %) – bewusst vorsichtig geschätzt."
+  },
+  {
+    "id": "C1000000-0000-4000-8000-000000000005",
+    "source_exercise": "E1000000-0000-4000-8000-000000000001",
+    "target_exercise": "E1000000-0000-4000-8000-000000000005",
+    "factor": 0.8,
+    "confidence": 0.35,
+    "description": "Maschinen unterscheiden sich stark je nach Hersteller – nur ein grober, vorsichtiger Start."
+  },
+  {
+    "id": "C1000000-0000-4000-8000-000000000006",
+    "source_exercise": "E1000000-0000-4000-8000-000000000016",
+    "target_exercise": "E1000000-0000-4000-8000-000000000017",
+    "factor": 0.75,
+    "confidence": 0.6,
+    "description": "Beide Kurzhanteln zusammen schaffen meist rund 75–80 % der Langhantel."
+  },
+  {
+    "id": "C1000000-0000-4000-8000-000000000018",
+    "source_exercise": "E1000000-0000-4000-8000-000000000016",
+    "target_exercise": "E1000000-0000-4000-8000-000000000018",
+    "factor": 0.85,
+    "confidence": 0.3,
+    "description": "Maschinen unterscheiden sich stark – nur ein grober, vorsichtiger Start."
+  },
+  {
+    "id": "C1000000-0000-4000-8000-000000000007",
+    "source_exercise": "E1000000-0000-4000-8000-000000000022",
+    "target_exercise": "E1000000-0000-4000-8000-000000000023",
+    "factor": 1.5,
+    "confidence": 0.3,
+    "description": "Die Beinpresse hängt stark vom Schlittenwinkel ab – wir starten bewusst niedrig."
+  },
+  {
+    "id": "C1000000-0000-4000-8000-000000000016",
+    "source_exercise": "E1000000-0000-4000-8000-000000000022",
+    "target_exercise": "E1000000-0000-4000-8000-000000000041",
+    "factor": 0.9,
+    "confidence": 0.3,
+    "description": "Hackenschmidt-Maschinen unterscheiden sich stark – nur ein grober Start."
+  },
+  {
+    "id": "C1000000-0000-4000-8000-000000000008",
+    "source_exercise": "E1000000-0000-4000-8000-000000000015",
+    "target_exercise": "E1000000-0000-4000-8000-000000000024",
+    "factor": 0.7,
+    "confidence": 0.5,
+    "description": "Rumänisches Kreuzheben liegt meist bei rund 70 % des Kreuzhebens."
+  },
+  {
+    "id": "C1000000-0000-4000-8000-000000000019",
+    "source_exercise": "E1000000-0000-4000-8000-000000000024",
+    "target_exercise": "E1000000-0000-4000-8000-000000000044",
+    "factor": 0.8,
+    "confidence": 0.5,
+    "description": "Mit Kurzhanteln ist die Last schwerer zu stabilisieren – etwa 80 % der Langhantel."
+  },
+  {
+    "id": "C1000000-0000-4000-8000-000000000009",
+    "source_exercise": "E1000000-0000-4000-8000-000000000030",
+    "target_exercise": "E1000000-0000-4000-8000-000000000031",
+    "factor": 0.8,
+    "confidence": 0.6,
+    "description": "Beide Kurzhanteln zusammen schaffen meist rund 80 % der Langhantel."
+  },
+  {
+    "id": "C1000000-0000-4000-8000-000000000010",
+    "source_exercise": "E1000000-0000-4000-8000-000000000031",
+    "target_exercise": "E1000000-0000-4000-8000-000000000032",
+    "factor": 1.0,
+    "confidence": 0.6,
+    "description": "Hammer-Curls sind oft etwas stärker – wir starten mit dem gleichen Gewicht."
+  },
+  {
+    "id": "C1000000-0000-4000-8000-000000000011",
+    "source_exercise": "E1000000-0000-4000-8000-000000000008",
+    "target_exercise": "E1000000-0000-4000-8000-000000000011",
+    "factor": 1.0,
+    "confidence": 0.4,
+    "description": "Zugmuster unterscheiden sich – nur ein grober Start."
+  },
+  {
+    "id": "C1000000-0000-4000-8000-000000000012",
+    "source_exercise": "E1000000-0000-4000-8000-000000000019",
+    "target_exercise": "E1000000-0000-4000-8000-000000000020",
+    "factor": 0.6,
+    "confidence": 0.4,
+    "description": "Das Kabel hält auch unten Spannung – deshalb leichter starten."
+  },
+  {
+    "id": "C1000000-0000-4000-8000-000000000013",
+    "source_exercise": "E1000000-0000-4000-8000-000000000034",
+    "target_exercise": "E1000000-0000-4000-8000-000000000035",
+    "factor": 0.75,
+    "confidence": 0.5,
+    "description": "Über Kopf ist der Trizeps gedehnt – meist rund 75 % des Pushdown-Gewichts."
+  },
+  {
+    "id": "C1000000-0000-4000-8000-000000000014",
+    "source_exercise": "E1000000-0000-4000-8000-000000000011",
+    "target_exercise": "E1000000-0000-4000-8000-000000000013",
+    "factor": 0.9,
+    "confidence": 0.5,
+    "description": "Pro Seite etwa die Hälfte der beidarmigen Kabellast – leicht abgerundet."
+  },
+  {
+    "id": "C1000000-0000-4000-8000-000000000015",
+    "source_exercise": "E1000000-0000-4000-8000-000000000014",
+    "target_exercise": "E1000000-0000-4000-8000-000000000011",
+    "factor": 0.9,
+    "confidence": 0.4,
+    "description": "Zugmuster unterscheiden sich – nur ein grober, vorsichtiger Start."
+  }
+]

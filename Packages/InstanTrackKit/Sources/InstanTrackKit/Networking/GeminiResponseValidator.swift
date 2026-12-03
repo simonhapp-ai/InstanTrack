@@ -3,6 +3,43 @@ import Foundation
 public enum GeminiTask: String, Codable, Sendable {
     case foodParse = "food_parse"
     case exerciseAlternatives = "exercise_alternatives"
+    /// Short explanation for a training / biology question ("Verstehen").
+    case explain
+    /// Spoken/typed onboarding text → structured profile (goal, days, known lifts …).
+    case onboardingProfile = "onboarding_profile"
+    /// Spoken change or machine-label text (OCR) → one exercise of the library (+ optional weight, reps, setup).
+    case exerciseChange = "exercise_change"
+    /// Photo of a machine (scaled down, faces hidden on the device, only with consent) → one exercise.
+    case machinePhoto = "machine_photo"
+}
+
+/// Validated AI answer for changing the running exercise. `exerciseKey` is always one the app offered.
+public struct ExerciseChangeAnswer: Hashable, Sendable {
+    public var exerciseKey: String
+    public var weight: Double?
+    public var reps: Int?
+    public var setup: String?
+    /// Machine photos only: how sure the model is (the app ignores answers below 0.5).
+    public var confidence: Double?
+
+    public init(exerciseKey: String, weight: Double? = nil, reps: Int? = nil, setup: String? = nil, confidence: Double? = nil) {
+        self.exerciseKey = exerciseKey
+        self.weight = weight
+        self.reps = reps
+        self.setup = setup
+        self.confidence = confidence
+    }
+}
+
+/// Validated AI explanation. `related` only contains titles the app offered.
+public struct ExplainAnswer: Hashable, Sendable {
+    public var answer: String
+    public var related: [String]
+
+    public init(answer: String, related: [String]) {
+        self.answer = answer
+        self.related = related
+    }
 }
 
 /// Request body for the `gemini-parser` Supabase Edge Function.
@@ -11,11 +48,14 @@ public struct GeminiParserRequest: Codable, Hashable, Sendable {
     public var input: String
     /// Only for `exercise_alternatives`: the exercise names the app accepts as answers.
     public var candidates: [String]?
+    /// Only for `machine_photo`: base64 JPEG (scaled down, faces hidden on the device).
+    public var image: String?
 
-    public init(task: GeminiTask, input: String, candidates: [String]? = nil) {
+    public init(task: GeminiTask, input: String, candidates: [String]? = nil, image: String? = nil) {
         self.task = task
         self.input = input
         self.candidates = candidates
+        self.image = image
     }
 
     public static let maxInputLength = 500
@@ -100,6 +140,58 @@ public enum GeminiResponseValidator {
         }
         guard !validated.isEmpty else { throw GeminiValidationError.emptyResult }
         return validated.sorted { $0.confidence > $1.confidence }
+    }
+
+    public static let maxAnswerLength = 1_500
+
+    /// Validates an explanation: non-empty text of bounded length, related titles restricted to `allowedTitles`.
+    public static func validateExplain(_ data: Data, allowedTitles: [String]) throws -> ExplainAnswer {
+        let result = try unwrapEnvelope(data)
+        guard let rawAnswer = result["answer"] else { throw GeminiValidationError.missingField("answer") }
+        guard let answer = (rawAnswer as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !answer.isEmpty else {
+            throw GeminiValidationError.invalidValue("answer")
+        }
+        guard answer.count <= maxAnswerLength else { throw GeminiValidationError.invalidValue("answer.length") }
+        let allowed = Dictionary(allowedTitles.map { ($0.lowercased(), $0) }, uniquingKeysWith: { first, _ in first })
+        let related = ((result["related"] as? [Any]) ?? [])
+            .compactMap { ($0 as? String).flatMap { allowed[$0.trimmingCharacters(in: .whitespaces).lowercased()] } }
+        var seen = Set<String>()
+        let unique = related.filter { seen.insert($0).inserted }
+        return ExplainAnswer(answer: answer, related: Array(unique.prefix(3)))
+    }
+
+    /// Validates an exercise change: unknown exercises are rejected, implausible numbers and long
+    /// setup texts dropped (never guessed).
+    public static func validateExerciseChange(_ data: Data, allowedKeys: [String]) throws -> ExerciseChangeAnswer {
+        let result = try unwrapEnvelope(data)
+        guard let rawKey = result["exercise_key"] as? String else { throw GeminiValidationError.missingField("exercise_key") }
+        let allowed = Dictionary(allowedKeys.map { ($0.lowercased(), $0) }, uniquingKeysWith: { first, _ in first })
+        guard let key = allowed[rawKey.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()] else {
+            throw GeminiValidationError.invalidValue("exercise_key")
+        }
+        var answer = ExerciseChangeAnswer(exerciseKey: key)
+        if let value = result["weight_kg"], let kg = number(value), (0...500).contains(kg) { answer.weight = kg }
+        if let value = result["reps"], let reps = number(value), reps == reps.rounded(), (1...50).contains(reps) { answer.reps = Int(reps) }
+        if let setup = (result["setup"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !setup.isEmpty, setup.count <= 60 {
+            answer.setup = setup
+        }
+        return answer
+    }
+
+    /// A machine photo answer: like an exercise change, but never weights/reps – and only when the
+    /// model is reasonably sure (confidence ≥ 0.5), otherwise it counts as "not recognised".
+    public static func validateMachinePhoto(_ data: Data, allowedKeys: [String]) throws -> ExerciseChangeAnswer {
+        let result = try unwrapEnvelope(data)
+        var answer = try validateExerciseChange(data, allowedKeys: allowedKeys)
+        guard let value = result["confidence"], let confidence = number(value), (0...1).contains(confidence) else {
+            throw GeminiValidationError.missingField("confidence")
+        }
+        guard confidence >= 0.5 else { throw GeminiValidationError.emptyResult }
+        answer.weight = nil
+        answer.reps = nil
+        answer.confidence = confidence
+        return answer
     }
 
     /// Accepts either the edge function envelope `{success, result}` or a bare result object.

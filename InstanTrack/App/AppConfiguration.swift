@@ -9,7 +9,6 @@ struct AppConfiguration: Sendable {
     var supabasePublishableKey: String?
     var appGroupIdentifier: String?
     var geminiFunctionName: String
-    var openFoodFacts: OpenFoodFactsConfiguration
 
     /// Cloud features (auth, sync, AI) are available only with a configured project.
     var isSupabaseConfigured: Bool { supabaseURL != nil && supabasePublishableKey != nil }
@@ -32,30 +31,12 @@ struct AppConfiguration: Sendable {
             supabaseURL: url,
             supabasePublishableKey: key,
             appGroupIdentifier: string("AppGroupIdentifier"),
-            geminiFunctionName: "gemini-parser",
-            openFoodFacts: .default
+            geminiFunctionName: "gemini-parser"
         )
     }
 
     static let preview = AppConfiguration(
         appName: "InstanTrack", supabaseURL: nil, supabasePublishableKey: nil, appGroupIdentifier: nil,
-        geminiFunctionName: "gemini-parser", openFoodFacts: .default
-    )
-}
-
-nonisolated struct OpenFoodFactsConfiguration: Sendable {
-    var baseURL: URL
-    var searchURL: URL
-    /// Open Food Facts asks clients to identify themselves. Generic on purpose: no personal data.
-    var userAgent: String
-    var timeout: TimeInterval
-    var maxRetries: Int
-
-    static let `default` = OpenFoodFactsConfiguration(
-        baseURL: URL(string: "https://world.openfoodfacts.org/api/v2")!,
-        searchURL: URL(string: "https://world.openfoodfacts.org/cgi/search.pl")!,
-        userAgent: "InstanTrack-iOS/0.1",
-        timeout: 10,
-        maxRetries: 1
+        geminiFunctionName: "gemini-parser"
     )
 }

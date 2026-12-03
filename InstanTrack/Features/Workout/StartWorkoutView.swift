@@ -1,7 +1,7 @@
 import SwiftUI
 import InstanTrackKit
 
-/// "What are you training?" – one tap starts the workout.
+/// "Was trainierst du?" – one tap starts the workout.
 struct StartWorkoutView: View {
     let onStart: (WorkoutFocus) -> Void
     @Environment(\.dismiss) private var dismiss
@@ -20,14 +20,14 @@ struct StartWorkoutView: View {
                         Button {
                             withAnimation(.snappy) { showsMuscles.toggle() }
                         } label: {
-                            tile(title: "Choose Muscle", subtitle: "One muscle group", symbol: "scope", selected: showsMuscles)
+                            tile(title: "Muskel wählen", subtitle: "Eine Muskelgruppe", symbol: "scope", selected: showsMuscles)
                         }
                         .buttonStyle(.plain)
                         focusButton(.free)
                     }
 
                     if showsMuscles {
-                        SectionLabel("Muscle group")
+                        SectionLabel("Muskelgruppe")
                         LazyVGrid(columns: columns, spacing: 12) {
                             ForEach(MuscleGroup.allCases) { group in
                                 Button(group.displayName) { onStart(.muscle(group)) }
@@ -39,11 +39,9 @@ struct StartWorkoutView: View {
                 .padding()
             }
             .background(Theme.background)
-            .navigationTitle("What are you training?")
+            .navigationTitle("Was trainierst du?")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-            }
+            .doneButton()
         }
     }
 
@@ -52,7 +50,7 @@ struct StartWorkoutView: View {
             tile(title: focus.displayName, subtitle: focus.subtitle, symbol: focus.symbolName, selected: false)
         }
         .buttonStyle(.plain)
-        .accessibilityHint("Starts a \(focus.displayName) workout")
+        .accessibilityHint("Startet ein \(focus.displayName)-Training")
     }
 
     private func tile(title: String, subtitle: String, symbol: String, selected: Bool) -> some View {

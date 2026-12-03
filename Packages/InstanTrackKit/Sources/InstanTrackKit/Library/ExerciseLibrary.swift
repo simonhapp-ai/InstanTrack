@@ -35,6 +35,7 @@ public enum ExerciseLibrary {
     public static func exercise(named name: String) -> ExerciseDefinition? {
         let lowered = name.lowercased()
         return exercises.first { $0.name.lowercased() == lowered }
+            ?? exercises.first { $0.displayName?.lowercased() == lowered }
             ?? exercises.first { $0.aliases.contains { $0.lowercased() == lowered } }
     }
 
@@ -64,7 +65,10 @@ public struct ExerciseCatalog: Sendable {
 
     public func exercise(id: UUID) -> ExerciseDefinition? { index[id] }
 
+    /// Exercises offered for new choices (retired variants only resolve old history).
+    public var selectable: [ExerciseDefinition] { all.filter(\.isSelectable) }
+
     public func search(_ query: String) -> [ExerciseDefinition] {
-        all.filter { $0.matches(query) }.sorted { $0.name < $1.name }
+        selectable.filter { $0.matches(query) }.sorted { $0.title < $1.title }
     }
 }

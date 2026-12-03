@@ -42,6 +42,30 @@ nonisolated struct DecreaseWeightIntent: LiveActivityIntent {
     }
 }
 
+nonisolated struct IncreaseRepsIntent: LiveActivityIntent {
+    static let title: LocalizedStringResource = "Increase Reps"
+    static let description = IntentDescription("Adds one repetition to the prepared set.")
+
+    init() {}
+
+    func perform() async throws -> some IntentResult {
+        await WorkoutIntentBridge.perform(.adjustReps(by: 1))
+        return .result()
+    }
+}
+
+nonisolated struct DecreaseRepsIntent: LiveActivityIntent {
+    static let title: LocalizedStringResource = "Decrease Reps"
+    static let description = IntentDescription("Removes one repetition from the prepared set.")
+
+    init() {}
+
+    func perform() async throws -> some IntentResult {
+        await WorkoutIntentBridge.perform(.adjustReps(by: -1))
+        return .result()
+    }
+}
+
 nonisolated struct RepeatSetIntent: LiveActivityIntent {
     static let title: LocalizedStringResource = "Repeat Last Set"
     static let description = IntentDescription("Prepares the same weight and reps as the previous set.")
@@ -62,6 +86,30 @@ nonisolated struct NextExerciseIntent: LiveActivityIntent {
 
     func perform() async throws -> some IntentResult {
         await WorkoutIntentBridge.perform(.nextExercise)
+        return .result()
+    }
+}
+
+nonisolated struct StartRestIntent: LiveActivityIntent {
+    static let title: LocalizedStringResource = "Start Rest"
+    static let description = IntentDescription("Starts the planned rest timer.")
+
+    init() {}
+
+    func perform() async throws -> some IntentResult {
+        await WorkoutIntentBridge.perform(.startRest)
+        return .result()
+    }
+}
+
+nonisolated struct SkipSetIntent: LiveActivityIntent {
+    static let title: LocalizedStringResource = "Skip Set"
+    static let description = IntentDescription("Skips the current set without logging it.")
+
+    init() {}
+
+    func perform() async throws -> some IntentResult {
+        await WorkoutIntentBridge.perform(.skipSet)
         return .result()
     }
 }

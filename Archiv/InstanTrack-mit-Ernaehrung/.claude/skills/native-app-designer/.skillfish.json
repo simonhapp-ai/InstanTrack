@@ -1,0 +1,10 @@
+{
+  "version": 2,
+  "name": "native-app-designer",
+  "owner": "erichowens",
+  "repo": "some_claude_skills",
+  "path": ".claude/skills/native-app-designer",
+  "branch": "main",
+  "sha": "1d8cc3f408d485e9796e9ce710157ab8dd22e40a",
+  "source": "manual"
+}

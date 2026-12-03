@@ -54,6 +54,8 @@ public struct StartingSuggestion: Hashable, Sendable {
         case ownHistory(lastDate: Date, lastSets: [LoggedSet])
         /// Estimated from another exercise.
         case conversion(sourceExerciseId: UUID, sourceSet: LoggedSet, factor: ConversionFactor)
+        /// Estimated from the user's general strength / endurance profile.
+        case strengthProfile(referenceOneRepMax: Double?, source: StrengthSource)
         /// Nothing to go on.
         case none
     }
@@ -69,8 +71,10 @@ public struct StartingSuggestion: Hashable, Sendable {
     }
 
     public var isEstimate: Bool {
-        if case .conversion = basis { return true }
-        return false
+        switch basis {
+        case .conversion, .strengthProfile: true
+        case .ownHistory, .none: false
+        }
     }
 
     public var conversionFactor: ConversionFactor? {
@@ -82,9 +86,15 @@ public struct StartingSuggestion: Hashable, Sendable {
 /// Estimates starting weights when switching between exercises.
 /// Priority: own history of the target exercise → seeded rule → inverse rule →
 /// same conversion group (relative loads) → nothing.
+///
+/// Seeded rules are already conservative. Everything derived from them (inverse rules,
+/// conversion groups) gets an extra 10 % safety margin, so a switch in a full gym never
+/// starts too heavy – adding weight after one set is easy, recovering from an overload isn't.
 public enum ConversionEngine {
     /// Minimum number of personal samples before the personal factor influences suggestions.
     public static let minimumPersonalSamples = 2
+    /// Applied to derived (non-seeded) factors.
+    public static let derivedSafetyMargin = 0.9
 
     public static func canConvert(from source: ExerciseDefinition, to target: ExerciseDefinition) -> Bool {
         let excluded: Set<LoadType> = [.assistance]
@@ -107,14 +117,14 @@ public enum ConversionEngine {
                                     origin: .rule, note: rule.description)
         } else if let rule = rules.first(where: { $0.sourceExercise == target.id && $0.targetExercise == source.id }),
                   rule.factor > 0 {
-            let value = 1 / rule.factor
+            let value = 1 / rule.factor * derivedSafetyMargin
             base = ConversionFactor(value: value, baseValue: value, confidence: rule.confidence * 0.9,
                                     origin: .inverseRule, note: rule.description)
         } else if let group = source.conversionGroup, group == target.conversionGroup,
                   let sourceLoad = source.relativeLoad, let targetLoad = target.relativeLoad, sourceLoad > 0 {
-            let value = targetLoad / sourceLoad
+            let value = targetLoad / sourceLoad * derivedSafetyMargin
             base = ConversionFactor(value: value, baseValue: value, confidence: 0.4, origin: .conversionGroup,
-                                    note: "Similar movement, rough estimate")
+                                    note: "Ähnliche Bewegung – grobe, vorsichtige Schätzung")
         }
 
         guard let personal, personal.sampleCount >= minimumPersonalSamples, personal.personalFactor > 0,
@@ -125,11 +135,11 @@ public enum ConversionEngine {
         let weight = min(1, Double(personal.sampleCount) / 4)
         guard let base else {
             return ConversionFactor(value: personal.personalFactor, baseValue: personal.personalFactor,
-                                    confidence: 0.5, origin: .personal, note: "Based on your previous switches")
+                                    confidence: 0.5, origin: .personal, note: "Aus deinen bisherigen Wechseln")
         }
         let blended = base.value + (personal.personalFactor - base.value) * weight
         return ConversionFactor(value: blended, baseValue: base.value, confidence: max(base.confidence, 0.5),
-                                origin: .personal, note: "Adjusted to your previous switches")
+                                origin: .personal, note: "An deine bisherigen Wechsel angepasst")
     }
 
     /// Converts a logged weight of `source` into a starting weight for `target`
@@ -144,8 +154,23 @@ public enum ConversionEngine {
         guard sourceTotal > 0, factor > 0 else { return nil }
         let targetTotal = sourceTotal * factor
         let targetLogged = target.loadType == .perHand ? targetTotal / 2 : targetTotal
-        let step = target.incrementKg > 0 ? target.incrementKg : 1
+        let step = target.weightStep
         return max(step, WorkoutMath.roundDown(targetLogged, step: step))
+    }
+
+    /// Starting point from the general strength profile (exercise never done, nothing to convert from).
+    public static func profileStart(for exercise: ExerciseDefinition, profile: StrengthProfile) -> StartingSuggestion? {
+        if let weight = profile.workingWeight(for: exercise, reps: exercise.targetReps) {
+            return StartingSuggestion(
+                weight: weight, reps: exercise.targetReps,
+                basis: .strengthProfile(referenceOneRepMax: profile.strength(for: exercise)?.referenceOneRepMax,
+                                        source: profile.strength(for: exercise)?.source ?? .estimated)
+            )
+        }
+        if let reps = profile.targetReps(for: exercise) {
+            return StartingSuggestion(weight: 0, reps: reps, basis: .strengthProfile(referenceOneRepMax: nil, source: .estimated))
+        }
+        return nil
     }
 
     public static func suggestStart(
@@ -154,7 +179,8 @@ public enum ConversionEngine {
         sourceSet: LoggedSet?,
         targetLastPerformance: ExercisePerformance?,
         rules: [ConversionRule],
-        personal: ConversionPreference? = nil
+        personal: ConversionPreference? = nil,
+        profile: StrengthProfile? = nil
     ) -> StartingSuggestion {
         // 1. Own history always wins.
         if let last = targetLastPerformance, !last.sets.isEmpty {
@@ -175,6 +201,10 @@ public enum ConversionEngine {
                 reps: reps,
                 basis: .conversion(sourceExerciseId: source.id, sourceSet: sourceSet, factor: factor)
             )
+        }
+        // 3. General strength profile.
+        if let profile, let suggestion = profileStart(for: target, profile: profile) {
+            return suggestion
         }
         return StartingSuggestion(weight: nil, reps: nil, basis: .none)
     }

@@ -177,6 +177,125 @@ test('service_role (server-side secret key) can read and maintain all rows', asy
   assert.ok((await as('service', 'select id from public.sync_metadata')).rows)
 })
 
+test('fitness profile fields are writable by the owner only', async () => {
+  await as(USER_A, `update public.profiles set sex = 'male', birth_year = 1994, height_cm = 182, experience = 'one_to_three_years',
+    injuries = array['knee'], sub_goals = array['core_strength'],
+    strength_benchmarks = '[{"exercise_id":"E1000000-0000-4000-8000-000000000001","weight":80,"reps":8}]'::jsonb,
+    endurance = '{"five_k_seconds":1500}'::jsonb, updated_at = now() where id = $1`, [USER_A])
+  const { rows } = await as(USER_A, 'select experience, strength_benchmarks from public.profiles')
+  assert.equal(rows[0].experience, 'one_to_three_years')
+  assert.equal(rows[0].strength_benchmarks[0].weight, 80)
+  const foreign = await as(USER_B, `update public.profiles set experience = 'new' where id = $1`, [USER_A])
+  assert.equal(foreign.affectedRows, 0)
+  await rejects(as(USER_A, `update public.profiles set experience = 'pro' where id = $1`, [USER_A]), /check constraint/)
+})
+
+test('the desired body weight is private and plausible', async () => {
+  await as(USER_A, `update public.profiles set target_weight_kg = 75.5, updated_at = now() where id = $1`, [USER_A])
+  assert.equal(Number((await as(USER_A, 'select target_weight_kg from public.profiles')).rows[0].target_weight_kg), 75.5)
+  assert.equal((await as(USER_B, `update public.profiles set target_weight_kg = 50 where id = $1`, [USER_A])).affectedRows, 0)
+  assert.equal((await as(USER_B, `select target_weight_kg from public.profiles where id = $1`, [USER_A])).rows.length, 0)
+  await rejects(as(USER_A, `update public.profiles set target_weight_kg = 5 where id = $1`, [USER_A]), /check constraint/)
+})
+
+test('training plans are private to their owner', async () => {
+  const plan = 'aa000000-0000-4000-8000-0000000000c1'
+  await as(USER_A, `insert into public.training_plans (id, user_id, name, location, equipment, session_minutes, sub_goals,
+    preferred_exercise_ids, days) values ($1, $2, 'Gym-Plan', 'gym', array['barbell'], 60, array['muscle'],
+    array['e1000000-0000-4000-8000-000000000001']::uuid[],
+    '[{"weekday":1,"workout":{"id":"aa000000-0000-4000-8000-0000000000c2","title":"Push","focus":"push","exercises":[]}}]'::jsonb)`, [plan, USER_A])
+  assert.equal((await as(USER_A, 'select id from public.training_plans')).rows.length, 1)
+  assert.equal((await as(USER_B, 'select id from public.training_plans')).rows.length, 0)
+  assert.equal((await as(USER_B, `update public.training_plans set name = 'x' where id = $1`, [plan])).affectedRows, 0)
+  await rejects(as(USER_B, `insert into public.training_plans (id, user_id, name, location, session_minutes)
+    values (gen_random_uuid(), $1, 'x', 'gym', 60)`, [USER_A]), /row-level security/)
+  await rejects(as(null, 'select * from public.training_plans'), /permission denied/)
+})
+
+test('split and adapted weeks belong to the plan owner and are validated', async () => {
+  const plan = 'aa000000-0000-4000-8000-0000000000c1'
+  const week = '[{"id":"aa000000-0000-4000-8000-0000000000c3","week_start":"2026-11-30T00:00:00Z","reason":"vacation","availability":[{"weekday":3,"setting":"bodyweight"}],"bodyweight_equipment":["pull_up_bar"],"session_minutes":60,"days":[],"created_at":"2026-12-01T00:00:00Z"}]'
+  await as(USER_A, `update public.training_plans set split = 'arnold', week_overrides = $2::jsonb, updated_at = now() where id = $1`, [plan, week])
+  const row = (await as(USER_A, 'select split, week_overrides from public.training_plans where id = $1', [plan])).rows[0]
+  assert.equal(row.split, 'arnold')
+  assert.equal(row.week_overrides[0].reason, 'vacation')
+  assert.equal((await as(USER_B, `update public.training_plans set week_overrides = null where id = $1`, [plan])).affectedRows, 0)
+  await rejects(as(USER_A, `update public.training_plans set split = 'bro_split' where id = $1`, [plan]), /check constraint/)
+  await rejects(as(USER_A, `update public.training_plans set week_overrides = '{}'::jsonb where id = $1`, [plan]), /check constraint/)
+  // Cleared again (the app sends explicit nulls).
+  await as(USER_A, `update public.training_plans set split = null, week_overrides = null, updated_at = now() where id = $1`, [plan])
+})
+
+test('sports on the profile and plan are owner-only and validated', async () => {
+  const plan = 'aa000000-0000-4000-8000-0000000000c1'
+  await as(USER_A, `update public.profiles set disciplines = array['hyrox', 'running'], updated_at = now() where id = $1`, [USER_A])
+  assert.deepEqual((await as(USER_A, 'select disciplines from public.profiles')).rows[0].disciplines, ['hyrox', 'running'])
+  assert.equal((await as(USER_B, `update public.profiles set disciplines = array['running'] where id = $1`, [USER_A])).affectedRows, 0)
+  await rejects(as(USER_A, `update public.profiles set disciplines = array['darts'] where id = $1`, [USER_A]), /check constraint/)
+  await as(USER_A, `update public.training_plans set disciplines = array['running', 'strength'], updated_at = now() where id = $1`, [plan])
+  assert.deepEqual((await as(USER_A, 'select disciplines from public.training_plans where id = $1', [plan])).rows[0].disciplines,
+    ['running', 'strength'])
+  await rejects(as(USER_A, `update public.training_plans set disciplines = array['chess'] where id = $1`, [plan]), /check constraint/)
+  await as(USER_A, `update public.training_plans set disciplines = null, updated_at = now() where id = $1`, [plan])
+})
+
+test('sport activities (runs, rides, Hyrox) are private, validated and synced', async () => {
+  const run = 'aa000000-0000-4000-8000-0000000000d1'
+  await as(USER_A, `insert into public.sport_activities (id, user_id, discipline, title, started_at, duration_seconds,
+    distance_meters, effort, blocks_completed, blocks_planned) values ($1, $2, 'running', 'Lockerer Lauf', now(), 1800, 5200, 4, 1, 1)`,
+  [run, USER_A])
+  const row = (await as(USER_A, 'select distance_meters, synced_at from public.sport_activities where id = $1', [run])).rows[0]
+  assert.equal(row.distance_meters, 5200)
+  assert.ok(row.synced_at)
+  assert.equal((await as(USER_B, 'select id from public.sport_activities')).rows.length, 0)
+  assert.equal((await as(USER_B, `update public.sport_activities set title = 'x' where id = $1`, [run])).affectedRows, 0)
+  assert.equal((await as(USER_B, `delete from public.sport_activities where id = $1`, [run])).affectedRows, 0)
+  await rejects(as(USER_B, `insert into public.sport_activities (id, user_id, discipline, title, started_at, duration_seconds)
+    values (gen_random_uuid(), $1, 'running', 'x', now(), 60)`, [USER_A]), /row-level security/)
+  await rejects(as(null, 'select * from public.sport_activities'), /permission denied/)
+  await rejects(as(USER_A, `insert into public.sport_activities (id, user_id, discipline, title, started_at, duration_seconds)
+    values (gen_random_uuid(), $1, 'darts', 'x', now(), 60)`, [USER_A]), /check constraint/)
+  await rejects(as(USER_A, `insert into public.sport_activities (id, user_id, discipline, title, started_at, duration_seconds, effort)
+    values (gen_random_uuid(), $1, 'running', 'x', now(), 60, 11)`, [USER_A]), /check constraint/)
+  // Soft delete like every synced table.
+  await as(USER_A, `update public.sport_activities set deleted_at = now(), updated_at = now() where id = $1`, [run])
+})
+
+test('daily check-ins are private, one per day and validated', async () => {
+  const id = 'aa000000-0000-4000-8000-0000000000e1'
+  await as(USER_A, `insert into public.daily_checkins (id, user_id, day, feeling, food) values ($1, $2, '2026-12-02', 3, null)`, [id, USER_A])
+  await as(USER_A, `insert into public.daily_checkins (id, user_id, day, feeling, food, updated_at) values ($1, $2, '2026-12-02', 4, 'on_track', now() + interval '1 second')
+    on conflict (id) do update set feeling = excluded.feeling, food = excluded.food, updated_at = excluded.updated_at`, [id, USER_A])
+  const row = (await as(USER_A, 'select feeling, food, synced_at from public.daily_checkins where id = $1', [id])).rows[0]
+  assert.equal(row.feeling, 4)
+  assert.equal(row.food, 'on_track')
+  assert.ok(row.synced_at)
+  assert.equal((await as(USER_B, 'select id from public.daily_checkins')).rows.length, 0)
+  assert.equal((await as(USER_B, `update public.daily_checkins set feeling = 1 where id = $1`, [id])).affectedRows, 0)
+  await rejects(as(USER_B, `insert into public.daily_checkins (id, user_id, day, feeling) values (gen_random_uuid(), $1, '2026-12-03', 3)`, [USER_A]),
+    /row-level security/)
+  await rejects(as(null, 'select * from public.daily_checkins'), /permission denied/)
+  await rejects(as(USER_A, `insert into public.daily_checkins (id, user_id, day, feeling) values (gen_random_uuid(), $1, '2026-12-02', 3)`, [USER_A]),
+    /duplicate key/, 'one row per user and day')
+  await rejects(as(USER_A, `insert into public.daily_checkins (id, user_id, day, feeling) values (gen_random_uuid(), $1, '2026-12-04', 6)`, [USER_A]),
+    /check constraint/)
+  await rejects(as(USER_A, `insert into public.daily_checkins (id, user_id, day, feeling) values (gen_random_uuid(), $1, 'morgen', 3)`, [USER_A]),
+    /check constraint/)
+  await rejects(as(USER_A, `insert into public.daily_checkins (id, user_id, day, feeling, food) values (gen_random_uuid(), $1, '2026-12-05', 3, 'pizza')`, [USER_A]),
+    /check constraint/)
+})
+
+test('articles and the exercise library (German names) are public, read-only content', async () => {
+  const articles = await as(null, 'select slug, title from public.articles')
+  assert.ok(articles.rows.length >= 8)
+  const bench = await as(null, `select display_name, needs from public.exercises where id = 'e1000000-0000-4000-8000-000000000001'`)
+  assert.deepEqual(bench.rows[0], { display_name: 'Bankdrücken', needs: ['barbell', 'bench'] })
+  assert.ok((await as(null, 'select count(*)::int as n from public.exercises')).rows[0].n >= 62)
+  const archer = await as(null, `select display_name, needs from public.exercises where name = 'Archer Push-Up'`)
+  assert.deepEqual(archer.rows[0], { display_name: 'Archer-Liegestütz', needs: [] })
+  await rejects(as(USER_A, `update public.articles set title = 'x'`), /permission denied/)
+})
+
 test('anon cannot delete accounts; a user deletes only their own account', async () => {
   await rejects(as(null, 'select public.delete_my_account()'), /permission denied/)
   await as(USER_B, `insert into public.workout_sessions (id, user_id, started_at, focus) values (gen_random_uuid(), $1, now(), 'legs')`, [USER_B])

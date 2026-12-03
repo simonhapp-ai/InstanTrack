@@ -39,7 +39,7 @@ final class SyncEngineTests: XCTestCase {
 
         XCTAssertEqual(env.store.pendingCount(), 3)
         XCTAssertEqual(sync.status, .waiting(pending: 3))
-        XCTAssertEqual(sync.status.message, "Saved locally. Syncing later.")
+        XCTAssertEqual(sync.status.message, "Lokal gespeichert. Wird später synchronisiert.")
         XCTAssertEqual(env.repository.allSets().count, 1, "Logging worked offline")
 
         await remote.setOffline(false)

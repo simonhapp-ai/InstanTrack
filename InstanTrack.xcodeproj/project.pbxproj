@@ -185,8 +185,8 @@
 			dependencies = (
 			);
 			fileSystemSynchronizedGroups = (
-				AA0000000000000000000012 /* InstanTrackWidgets */,
 				AA0000000000000000000011 /* Shared */,
+				AA0000000000000000000012 /* InstanTrackWidgets */,
 			);
 			name = InstanTrackWidgetsExtension;
 			packageProductDependencies = (
@@ -240,9 +240,10 @@
 				};
 			};
 			buildConfigurationList = AA00000000000000000000A0 /* Build configuration list for PBXProject "InstanTrack" */;
-			developmentRegion = en;
+			developmentRegion = de;
 			hasScannedForEncodings = 0;
 			knownRegions = (
+				de,
 				en,
 				Base,
 			);
@@ -404,10 +405,13 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "Config/InstanTrack-Info.plist";
-				INFOPLIST_KEY_CFBundleDisplayName = "$(APP_DISPLAY_NAME)";
+				INFOPLIST_KEY_CFBundleDisplayName = InstanTrack;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.healthcare-fitness";
-				INFOPLIST_KEY_NSCameraUsageDescription = "The camera is used to scan food barcodes. Images are not stored.";
-				INFOPLIST_KEY_NSHealthShareUsageDescription = "Your steps, active energy and body weight are shown as context next to your training. Health data stays on this device and is never used for advertising.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Für Fotos deiner Trainingsgeräte (die App erkennt die Maschine) und – wenn du möchtest – dein Profilfoto. Fotos bleiben auf deinem Gerät; an die KI geht ein Gerätefoto nur, wenn du es erlaubst, Gesichter vorher unkenntlich.";
+				INFOPLIST_KEY_NSHealthShareUsageDescription = "InstanTrack zeigt deine Schritte und deinen Schlaf neben deinem Training an. Die Daten bleiben auf deinem Gerät und werden nie für Werbung genutzt.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Für das Sprach-Onboarding und zum Diktieren deiner Trainings. Die Aufnahme bleibt auf deinem Gerät.";
+				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Deine Sprache wird auf dem Gerät in Text umgewandelt – für dein Onboarding und diktierte Trainings. Audio wird nie hochgeladen.";
+				INFOPLIST_KEY_NSSupportsLiveActivities = YES;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -439,10 +443,13 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "Config/InstanTrack-Info.plist";
-				INFOPLIST_KEY_CFBundleDisplayName = "$(APP_DISPLAY_NAME)";
+				INFOPLIST_KEY_CFBundleDisplayName = InstanTrack;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.healthcare-fitness";
-				INFOPLIST_KEY_NSCameraUsageDescription = "The camera is used to scan food barcodes. Images are not stored.";
-				INFOPLIST_KEY_NSHealthShareUsageDescription = "Your steps, active energy and body weight are shown as context next to your training. Health data stays on this device and is never used for advertising.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Für Fotos deiner Trainingsgeräte (die App erkennt die Maschine) und – wenn du möchtest – dein Profilfoto. Fotos bleiben auf deinem Gerät; an die KI geht ein Gerätefoto nur, wenn du es erlaubst, Gesichter vorher unkenntlich.";
+				INFOPLIST_KEY_NSHealthShareUsageDescription = "InstanTrack zeigt deine Schritte und deinen Schlaf neben deinem Training an. Die Daten bleiben auf deinem Gerät und werden nie für Werbung genutzt.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Für das Sprach-Onboarding und zum Diktieren deiner Trainings. Die Aufnahme bleibt auf deinem Gerät.";
+				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Deine Sprache wird auf dem Gerät in Text umgewandelt – für dein Onboarding und diktierte Trainings. Audio wird nie hochgeladen.";
+				INFOPLIST_KEY_NSSupportsLiveActivities = YES;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;

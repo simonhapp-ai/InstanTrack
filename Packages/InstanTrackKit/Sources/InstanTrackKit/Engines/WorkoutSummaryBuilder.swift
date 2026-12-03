@@ -46,7 +46,7 @@ public enum WorkoutSummaryBuilder {
             let next = ProgressionEngine.suggestNextWeight(lastSets: item.performance.sets, exercise: item.exercise)
             return ExerciseProgressLine(
                 exerciseId: item.exercise.id,
-                exerciseName: item.exercise.name,
+                exerciseName: item.exercise.title,
                 topSet: item.performance.topSet.map { SetFormatter.set($0, exercise: item.exercise, unit: unit) } ?? "",
                 delta: delta,
                 nextTime: next?.text(unit: unit, exercise: item.exercise)
