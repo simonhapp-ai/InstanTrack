@@ -85,6 +85,12 @@ the app in Demo mode only. The app refuses `sb_secret_` keys at runtime.
 
 App name, bundle id, App Group and URL scheme live in `Config/Base.xcconfig` only.
 
+**Xcode Cloud (builds from `main` on GitHub):** `ci_scripts/ci_post_clone.sh` writes
+`Config/Local.xcconfig` from the workflow's environment variables – set `SUPABASE_URL`,
+`SUPABASE_PUBLISHABLE_KEY` (as secret; never the `sb_secret_` key – the script refuses it) and
+`INSTANTRACK_DEVELOPMENT_TEAM` in Xcode Cloud → Workflow → Environment. Without them the build
+works, but the app runs in Demo mode and an archive cannot be signed.
+
 ### 2. Supabase
 
 The project needs the migrations applied and the Edge Function deployed. With the
