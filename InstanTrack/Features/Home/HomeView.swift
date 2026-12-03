@@ -1,15 +1,15 @@
-import Charts
 import SwiftUI
 import InstanTrackKit
 
-/// Home: coach, today's workout (one tap on LOS – not on rest days, the coach says "Heute ist
-/// Pause"), "Deine Ernährung" (kcal ring + protein/carbs/fat), setup, strength, sleep.
-/// Toolbar left: food streak + 7-day trend; right: profile.
+/// "Heute": everything relevant at a glance. Top: streak, strength development, profile.
+/// Then "Hi …" with the coach bubble, today's workout with LOS (not on rest days – the coach says
+/// "Heute ist Pause"), the strength summary and the quiet "Dein Tag" box (sleep, food, steps,
+/// weight, feeling → regeneration).
 struct HomeView: View {
     @Environment(AppModel.self) private var model
     @Environment(SessionServices.self) private var session
     @Environment(WorkoutService.self) private var workout
-    @State private var sleep: [SleepNight] = []
+    @State private var sleepHours: Double?
     @State private var steps: Double?
     @State private var isSettingUpPlan = false
     @State private var setupSheet: SetupSheet?
@@ -21,29 +21,43 @@ struct HomeView: View {
     }
 
     var body: some View {
+        // While a workout runs (or its summary is open), Heute *is* the workout – no full-screen cover.
+        if workout.isActive || workout.lastSummary != nil {
+            ActiveWorkoutView()
+        } else {
+            dashboard
+        }
+    }
+
+    private var dashboard: some View {
         let _ = session.store.revision
         let stats = WeekStats.compute(repository: session.workoutRepository, catalog: workout.catalog)
         // This week as it will be trained (an adapted holiday week included).
         let plan = session.plans.currentPlan()?.forWeek(of: .now)
         let weeklyGoal = max(1, plan?.days.count ?? 3)
         let trend = stats.trend(history: workout.history, plannedPerWeek: plan?.days.count)
-        let foodStreak = session.foodStreak()
+        let streak = session.dailyStreak()
 
-        NavigationStack {
+        return NavigationStack {
+            ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     CoachCard(message: CoachEngine.home(coachContext(plan: plan, stats: stats, goal: weeklyGoal, trend: trend.trend)))
+
+                    if HomeLayout.showsTrainingCard(plan: plan, isWorkoutActive: workout.isActive) {
+                        TodayHeroCard(plan: plan, stats: stats, onSetup: { isSettingUpPlan = true })
+                    }
 
                     let openSteps = session.openFirstSteps(photos: model.photos)
                     if !openSteps.isEmpty {
                         FirstStepsCard(open: openSteps, onSelect: open)
                     }
 
-                    if HomeLayout.showsTrainingCard(plan: plan, isWorkoutActive: workout.isActive) {
-                        TodayHeroCard(plan: plan, stats: stats, onSetup: { isSettingUpPlan = true })
-                    }
+                    NavigationLink { StrengthProfileView() } label: { StrengthSummaryCard(plan: plan) }
+                        .buttonStyle(.plain)
 
-                    nutritionCard
+                    WellbeingCard(sleepHours: sleepHours, steps: steps, onConnectHealth: connectHealth)
+                        .id("dayCard")
 
                     if !isSetupDismissed, let missing = missingSetup {
                         SetupCard(missing: missing, onOpen: { setupSheet = $0 }) {
@@ -51,16 +65,20 @@ struct HomeView: View {
                         }
                     }
 
-                    NavigationLink { StrengthProfileView() } label: { StrengthSummaryCard(plan: plan) }
-                        .buttonStyle(.plain)
-
-                    sleepCard
-
                     SyncStatusLabel(status: session.sync.status)
                         .frame(maxWidth: .infinity)
                         .padding(.top, 4)
                 }
                 .padding()
+            }
+            .onAppear {
+                #if DEBUG
+                if model.scrollsToDayCard {
+                    model.scrollsToDayCard = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { proxy.scrollTo("dayCard", anchor: .top) }
+                }
+                #endif
+            }
             }
             .background(Theme.background)
             .navigationTitle(greeting)
@@ -68,17 +86,17 @@ struct HomeView: View {
                 if #available(iOS 26, *) {
                     // Own capsules instead of the shared glass pill, so nothing gets clipped.
                     ToolbarItem(placement: .topBarLeading) {
-                        FoodStreakBadge(streak: foodStreak) { model.isActivityCalendarPresented = true }
+                        StreakBadge(streak: streak) { model.isActivityCalendarPresented = true }
                     }
                     .sharedBackgroundVisibility(.hidden)
                     ToolbarItem(placement: .topBarLeading) {
-                        WeekTrendBadge(result: trend) { model.isWeekProgressPresented = true }
+                        StrengthTrendBadge(change: session.strengthTrend()) { model.selectedTab = .progress }
                     }
                     .sharedBackgroundVisibility(.hidden)
                 } else {
                     ToolbarItemGroup(placement: .topBarLeading) {
-                        FoodStreakBadge(streak: foodStreak) { model.isActivityCalendarPresented = true }
-                        WeekTrendBadge(result: trend) { model.isWeekProgressPresented = true }
+                        StreakBadge(streak: streak) { model.isActivityCalendarPresented = true }
+                        StrengthTrendBadge(change: session.strengthTrend()) { model.selectedTab = .progress }
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
@@ -117,7 +135,6 @@ struct HomeView: View {
     private func open(_ step: FirstStep) {
         switch step {
         case .workout: model.startTodaysWorkout()
-        case .food: model.isNutritionPresented = true
         case .bodyMap, .article: model.selectedTab = .understand
         case .photo: model.isProfilePresented = true
         }
@@ -151,80 +168,261 @@ struct HomeView: View {
         return missing.isEmpty ? nil : missing
     }
 
-    // MARK: Deine Ernährung
+    // MARK: Apple Health (steps + sleep, only shown here)
 
-    /// Today's food only (training lives in its own card): kcal ring + protein, carbs, fat.
-    private var nutritionCard: some View {
-        let totals = session.nutrition.dailyTotals(on: .now)
-        let goal = session.energyGoal()
-        return Card {
-            HStack {
-                SectionLabel("Deine Ernährung")
-                Spacer()
-                Button { model.isNutritionPresented = true } label: {
-                    HStack(spacing: 4) {
-                        Text("Essen eintragen")
-                        Image(systemName: "chevron.right").font(.caption.weight(.heavy))
-                    }
-                }
-                .buttonStyle(.chunky(.primary, size: .compact))
-                .firstStepBadge(!session.isDone(.food, photos: model.photos))
-            }
-            Button { model.isNutritionPresented = true } label: {
-                TodayNutritionHero(totals: totals, goal: goal, entryCount: totals.entryCount, showsHistoryLink: false)
-            }
-            .buttonStyle(.plain)
-            .accessibilityHint("Öffnet die Ernährung")
-        }
-    }
-
-    // MARK: Sleep
-
-    private var sleepCard: some View {
-        Card {
-            HStack {
-                Label("Schlaf", systemImage: "bed.double.fill").font(.subheadline.weight(.semibold))
-                Spacer()
-                if let steps {
-                    Label("\(Int(steps).formatted()) Schritte", systemImage: "figure.walk")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-            }
-            if !session.health.hasRequestedAuthorization {
-                Text("Verbinde Apple Health, um Schlaf und Schritte neben deinem Training zu sehen.")
-                    .font(.subheadline).foregroundStyle(.secondary)
-                Button("Apple Health verbinden") {
-                    Task {
-                        try? await session.health.requestAuthorization()
-                        session.analytics.track(.healthkitConnected)
-                        await loadHealth()
-                    }
-                }
-                .buttonStyle(.secondary)
-            } else if sleep.isEmpty {
-                Text("Noch keine Schlafdaten in Apple Health.").font(.subheadline).foregroundStyle(.secondary)
-            } else {
-                let average = sleep.map(\.hoursAsleep).reduce(0, +) / Double(sleep.count)
-                Text("Ø \(average.formatted(.number.precision(.fractionLength(1)))) h pro Nacht").font(.headline)
-                Chart(sleep) { night in
-                    BarMark(x: .value("Nacht", night.date, unit: .day), y: .value("Stunden", night.hoursAsleep))
-                        .foregroundStyle(Color.indigo.opacity(night.hoursAsleep >= 7 ? 1 : 0.5))
-                        .cornerRadius(3)
-                    RuleMark(y: .value("Ziel", 7)).foregroundStyle(.secondary.opacity(0.4)).lineStyle(StrokeStyle(dash: [4]))
-                }
-                .chartXAxis { AxisMarks(values: .stride(by: .day)) { _ in AxisValueLabel(format: .dateTime.weekday(.narrow)) } }
-                .chartYAxis(.hidden)
-                .frame(height: 90)
-                .accessibilityLabel("Schlaf der letzten 7 Nächte, Durchschnitt \(average.formatted(.number.precision(.fractionLength(1)))) Stunden")
-            }
+    private func connectHealth() {
+        Task {
+            try? await session.health.requestAuthorization()
+            session.analytics.track(.healthkitConnected)
+            await loadHealth()
         }
     }
 
     private func loadHealth() async {
         guard session.health.hasRequestedAuthorization else { return }
-        await session.energy.refreshHealthSteps(from: session.health)
         steps = await session.health.todaySteps()
-        sleep = await session.health.sleep(nights: 7)
+        let nights = await session.health.sleep(nights: 1)
+        sleepHours = nights.last.flatMap { $0.hoursAsleep > 0 ? $0.hoursAsleep : nil }
+    }
+}
+
+/// "Dein Tag": the quiet regeneration picture. Header: the coach in today's feeling colour inside a
+/// ring of the five signals (feeling, food, weight, steps, sleep), the feeling in big type, "x/5
+/// Signale", one bar per signal and the regeneration level (tap for the why). Below: four picture
+/// tiles – missing ones are dashed with "+ Eintragen". Food later fills itself from tracker apps.
+struct WellbeingCard: View {
+    let sleepHours: Double?
+    let steps: Double?
+    let onConnectHealth: () -> Void
+    @Environment(AppModel.self) private var model
+    @Environment(SessionServices.self) private var session
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isLoggingWeight = false
+    @State private var isLoggingSleep = false
+    @State private var showsWhy = false
+
+    private struct Signal: Identifiable {
+        let id: String
+        let color: Color
+        let isPresent: Bool
+    }
+
+    var body: some View {
+        let checkIn = session.checkIn()
+        let sleep = sleepHours ?? session.manualSleep()
+        let weight = session.latestBodyWeight
+        let healthConnected = session.health.hasRequestedAuthorization
+        let feelingColor = checkIn?.feeling.color ?? Theme.accent
+        let signals = [
+            Signal(id: "Gefühl", color: feelingColor, isPresent: checkIn != nil),
+            Signal(id: "Essen", color: Theme.accent, isPresent: checkIn?.food != nil),
+            Signal(id: "Gewicht", color: Theme.gold, isPresent: weight != nil),
+            Signal(id: "Schritte", color: Theme.training, isPresent: steps != nil),
+            Signal(id: "Schlaf", color: Theme.night, isPresent: sleep != nil),
+        ]
+        let present = signals.filter(\.isPresent).count
+        let level = Recovery.level(sleepHours: sleep, feeling: checkIn?.feeling, food: checkIn?.food,
+                                   hardSetsLast48h: session.hardSetsLast48h())
+        Card {
+            HStack(alignment: .center, spacing: 14) {
+                Button { model.isCheckInPresented = true } label: {
+                    ZStack(alignment: .bottomTrailing) {
+                        ProgressRing(value: Double(present), total: 5, color: feelingColor, lineWidth: 6) {
+                            CoachMark(mood: checkIn?.feeling == .strong ? .proud : (checkIn == nil ? .calm : .happy),
+                                      size: 50, tint: feelingColor)
+                        }
+                        .frame(width: 78, height: 78)
+                        Image(systemName: checkIn?.feeling.symbol ?? "questionmark")
+                            .font(.system(size: 13, weight: .black))
+                            .foregroundStyle(Color.black.opacity(0.78))
+                            .frame(width: 28, height: 28)
+                            .background(Circle().fill(Theme.gold))
+                            .background(Circle().fill(Theme.goldEdge).offset(y: 2))
+                            .offset(x: 4, y: 2)
+                    }
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(checkIn.map { "Gefühl heute: \($0.feeling.displayName). Ändern" } ?? "Wie geht's dir heute? Check-in")
+
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(alignment: .center) {
+                        SectionLabel("Dein Tag")
+                        Spacer(minLength: 6)
+                        Button {
+                            withAnimation(reduceMotion ? nil : Theme.Motion.standard) { showsWhy.toggle() }
+                        } label: {
+                            HStack(spacing: 4) {
+                                Text(level.shortName)
+                                Image(systemName: "chevron.down").font(.caption2.weight(.black))
+                                    .rotationEffect(.degrees(showsWhy ? 180 : 0))
+                            }
+                            .font(.caption.weight(.heavy)).foregroundStyle(.white)
+                            .padding(.horizontal, 10).padding(.vertical, 5)
+                            .background(Capsule().fill(level.color))
+                            .background(Capsule().fill(level.color.edge(0.3)).offset(y: 2))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Regeneration: \(level.displayName)")
+                        .accessibilityHint("Zeigt, woraus sich das ergibt")
+                    }
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(checkIn?.feeling.displayName ?? "Wie geht's dir?")
+                            .font(.title2.weight(.heavy)).lineLimit(1).minimumScaleFactor(0.7)
+                        Text("\(present)/5 Signale").font(.subheadline.weight(.heavy)).monospacedDigit()
+                            .foregroundStyle(feelingColor)
+                    }
+                    HStack(spacing: 5) {
+                        ForEach(signals) { signal in
+                            Group {
+                                if signal.isPresent {
+                                    Capsule().fill(signal.color)
+                                } else {
+                                    Capsule().strokeBorder(Theme.border, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
+                                }
+                            }
+                            .frame(height: 8)
+                            .accessibilityLabel("\(signal.id): \(signal.isPresent ? "da" : "fehlt")")
+                        }
+                    }
+                }
+            }
+
+            if showsWhy {
+                Text(why(sleep: sleep, checkIn: checkIn, level: level))
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+                Menu {
+                    ForEach(FoodStatus.allCases) { status in
+                        Button(status.displayName) { session.saveFood(status) }
+                    }
+                } label: {
+                    DayTile(symbol: "carrot.fill", tint: Theme.accent, accent: Theme.positive, title: "Essen",
+                            value: checkIn?.food?.displayName)
+                }
+                .buttonStyle(.plain)
+                Button { isLoggingWeight = true } label: {
+                    DayTile(symbol: "scalemass.fill", tint: Theme.gold, title: "Gewicht",
+                            value: weight.map(session.weightDisplay.bodyWeight))
+                }
+                .buttonStyle(.plain)
+                Button { if !healthConnected { onConnectHealth() } } label: {
+                    DayTile(symbol: "shoeprints.fill", tint: Theme.training, title: "Schritte",
+                            value: steps.map { Int($0).formatted() }, missingAction: healthConnected ? "Keine Daten" : "Verbinden")
+                }
+                .buttonStyle(.plain)
+                Button {
+                    if healthConnected || sleep != nil { isLoggingSleep = true } else { onConnectHealth() }
+                } label: {
+                    DayTile(symbol: "moon.stars.fill", tint: Theme.night, accent: Theme.gold, title: "Schlaf",
+                            value: sleep.map(hoursText), missingAction: healthConnected ? "Eintragen" : "Verbinden")
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .sheet(isPresented: $isLoggingWeight) { LogBodyWeightView().environment(session) }
+        .sheet(isPresented: $isLoggingSleep) { LogSleepView(initial: sleep ?? 7.5).environment(session) }
+    }
+
+    private func why(sleep: Double?, checkIn: DailyCheckIn?, level: Recovery.Level) -> String {
+        var parts: [String] = []
+        parts.append(sleep.map { "\(Recovery.Sleep(hours: $0).displayName) (\(hoursText($0)))" } ?? "Schlaf unbekannt")
+        parts.append(checkIn.map { "Gefühl: \($0.feeling.displayName)" } ?? "noch kein Check-in")
+        if let food = checkIn?.food { parts.append("Essen: \(food.displayName)") }
+        parts.append("\(session.hardSetsLast48h()) Sätze in 48 h")
+        return "\(level.displayName) – " + parts.joined(separator: " · ")
+    }
+
+    private func hoursText(_ hours: Double) -> String {
+        let minutes = Int((hours * 60).rounded())
+        return "\(minutes / 60):\(String(format: "%02d", minutes % 60)) h"
+    }
+}
+
+/// One signal of "Dein Tag" as a picture tile; missing ones are dashed with "+ Eintragen".
+struct DayTile: View {
+    let symbol: String
+    let tint: Color
+    var accent: Color?
+    let title: String
+    let value: String?
+    var missingAction = "Eintragen"
+
+    var body: some View {
+        HStack(spacing: 12) {
+            IconTile(symbol: symbol, tint: tint, accent: accent, size: 46)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                if let value {
+                    Text(value).font(.title3.weight(.heavy)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
+                } else {
+                    Text("+ \(missingAction)").font(.headline.weight(.heavy)).foregroundStyle(tint).lineLimit(1).minimumScaleFactor(0.7)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, minHeight: 78, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Theme.background))
+        .overlay {
+            if value == nil {
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .strokeBorder(Theme.borderEdge, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
+            } else {
+                RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Theme.border, lineWidth: 1.5)
+            }
+        }
+        .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(title): \(value ?? missingAction)")
+    }
+}
+
+/// Sleep typed by hand when Apple Health has none – stays on this device.
+struct LogSleepView: View {
+    let initial: Double
+    @Environment(SessionServices.self) private var session
+    @Environment(\.dismiss) private var dismiss
+    @State private var hours = 7.5
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 20) {
+                IconTile(symbol: "moon.stars.fill", tint: Theme.night, accent: Theme.gold, size: 72)
+                Text(String(format: "%.1f h", hours).replacingOccurrences(of: ".", with: ","))
+                    .font(.system(size: 48, weight: .heavy, design: .rounded)).monospacedDigit()
+                HStack(spacing: 12) {
+                    Button { hours = max(0, hours - 0.5) } label: { Image(systemName: "minus").frame(width: 56, height: 48) }
+                        .buttonStyle(.tile(corner: 14))
+                        .accessibilityLabel("Eine halbe Stunde weniger")
+                    Button { hours = min(16, hours + 0.5) } label: { Image(systemName: "plus").frame(width: 56, height: 48) }
+                        .buttonStyle(.tile(corner: 14))
+                        .accessibilityLabel("Eine halbe Stunde mehr")
+                }
+                .font(.title3.weight(.heavy))
+                Text("Bleibt auf diesem Gerät – wie deine Apple-Health-Daten.").font(.caption).foregroundStyle(.secondary)
+                Spacer()
+            }
+            .padding()
+            .frame(maxWidth: .infinity)
+            .background(Theme.background)
+            .navigationTitle("Schlaf letzte Nacht")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Sichern") {
+                        session.setManualSleep(hours)
+                        dismiss()
+                    }
+                }
+            }
+            .onAppear { hours = initial }
+        }
+        .presentationDetents([.medium])
     }
 }
 

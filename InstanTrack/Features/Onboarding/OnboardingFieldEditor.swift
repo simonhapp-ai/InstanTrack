@@ -291,7 +291,7 @@ struct BasicsFields: View {
                         range: 14...90, unit: "J.", start: 30)
                 compact("Größe", value: $draft.heightCm, range: 140...215, unit: "cm", start: 175)
             }
-            Text("Hilft, Startgewichte und Kalorien realistisch zu schätzen.").font(.caption).foregroundStyle(.secondary)
+            Text("Hilft, Startgewichte realistisch zu schätzen.").font(.caption).foregroundStyle(.secondary)
         }
     }
 

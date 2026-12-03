@@ -105,27 +105,9 @@ final class CoreLoopIntegrationTests: XCTestCase {
         XCTAssertEqual(service.lastPerformance(for: Lib.bench.id)?.sets.map { SetFormatter.set($0) }, ["80 × 10", "80 × 9", "75 × 10"])
         XCTAssertEqual(service.lastPerformance(for: Lib.latPulldown.id)?.sets.map { SetFormatter.set($0) }, ["65 × 10", "65 × 9", "60 × 11"])
         XCTAssertEqual(service.lastPerformance(for: Lib.legPress.id)?.sets.map { SetFormatter.set($0) }, ["180 × 10", "180 × 9", "170 × 11"])
-        let totals = LocalNutritionRepository(store: env.store).dailyTotals(on: .now)
-        XCTAssertEqual(totals.calories, 2350)
-        XCTAssertEqual(totals.protein, 165)
-        XCTAssertEqual(totals.carbs, 230)
-        XCTAssertEqual(totals.fat, 70)
-    }
-
-    func testNutritionLoggingFromProduct() throws {
-        let env = try TestEnvironment()
-        let nutrition = LocalNutritionRepository(store: env.store)
-        let product = nutrition.saveProduct(FoodProduct(
-            userId: env.userId, barcode: "4006381333931", name: "Skyr",
-            per100g: NutritionValues(calories: 63, protein: 11, carbs: 4, fat: nil), source: .openFoodFacts
-        ))
-        nutrition.addEntry(product: product, amount: 250, unit: "g", at: .now)
-
-        let totals = nutrition.dailyTotals(on: .now)
-        XCTAssertEqual(totals.calories, 157.5, accuracy: 0.01)
-        XCTAssertEqual(totals.protein, 27.5, accuracy: 0.01)
-        XCTAssertEqual(totals.entriesWithUnknownValues, 1, "Unknown fat stays unknown")
-        XCTAssertEqual(nutrition.recentProducts(limit: 5).map(\.id), [product.id])
-        XCTAssertEqual(nutrition.product(barcode: "4006381333931")?.id, product.id)
+        // The last days have check-ins (streak on "Heute"); today stays open for the prompt.
+        let checkIns = env.store.all(DailyCheckIn.self)
+        XCTAssertEqual(checkIns.count, 6)
+        XCTAssertFalse(checkIns.contains { $0.day == DailyCheckIn.dayKey(.now) })
     }
 }

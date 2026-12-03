@@ -79,7 +79,7 @@ struct ProfileView: View {
                     }
                 }
             } message: {
-                Text("Alle Trainings, Pläne, Ernährungs- und Gewichtsdaten werden dauerhaft gelöscht – auf diesem Gerät und in der Cloud. Das lässt sich nicht rückgängig machen.")
+                Text("Alle Trainings, Pläne, Check-ins und Gewichtsdaten werden dauerhaft gelöscht – auf diesem Gerät und in der Cloud. Das lässt sich nicht rückgängig machen.")
             }
         }
     }
@@ -126,10 +126,10 @@ struct ProfileView: View {
 
     private var numbers: some View {
         let workouts = session.workoutRepository.completedWorkouts().count
-        let streak = session.foodStreak().count
+        let streak = session.dailyStreak().count
         return HStack(spacing: 10) {
             number("\(workouts)", workouts == 1 ? "Training" : "Trainings", symbol: "dumbbell.fill", color: Theme.training)
-            number("\(streak)", "Tage Essen", symbol: "flame.fill", color: Theme.accent)
+            number("\(streak)", streak == 1 ? "Tag Streak" : "Tage Streak", symbol: "flame.fill", color: Theme.accent)
             number(workout.strengthProfile.level.displayName, "Kraftlevel", symbol: "bolt.fill", color: Theme.gold)
         }
     }
@@ -244,7 +244,6 @@ struct GoalEditView: View {
     @Environment(SessionServices.self) private var session
 
     var body: some View {
-        let goal = session.energyGoal()
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 CardSection("Programm") {
@@ -273,42 +272,10 @@ struct GoalEditView: View {
                                        unit: session.profile.units) { kg in
                         session.updateProfile { $0.targetWeightKg = kg }
                     }
-                    Text("Aus deinem Wunschgewicht berechnet die App Kalorien und Makros – ein Kalorienziel musst du nicht kennen.")
+                    Text("Dein Körpergewicht hilft bei realistischen Startgewichten für Körpergewichtsübungen.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
 
-                CardSection("Ernährungsziele") {
-                    CardRow(title: "Automatisch berechnen") {
-                        Toggle("Automatisch berechnen", isOn: Binding(
-                            get: { session.profile.calorieTarget == nil },
-                            set: { automatic in
-                                session.updateProfile { profile in
-                                    profile.calorieTarget = automatic ? nil : goal.calories
-                                    profile.proteinTarget = automatic ? nil : goal.protein
-                                }
-                            }
-                        ))
-                        .labelsHidden()
-                        .tint(Theme.accent)
-                    }
-                    if session.profile.calorieTarget == nil {
-                        CardRow(title: "Heute") { Text("\(goal.calories.formatted()) kcal").foregroundStyle(.secondary).monospacedDigit() }
-                        CardRow(title: "Eiweiß · Kohlenhydrate · Fett", showsDivider: false) {
-                            Text("\(goal.protein) · \(goal.carbs) · \(goal.fat) g").foregroundStyle(.secondary).monospacedDigit()
-                        }
-                    } else {
-                        IntegerField(label: "Kalorien", unit: "kcal", value: session.profile.calorieTarget, range: 1000...6000) { value in
-                            session.updateProfile { $0.calorieTarget = value }
-                        }
-                        IntegerField(label: "Eiweiß", unit: "g", value: session.profile.proteinTarget, range: 30...400) { value in
-                            session.updateProfile { $0.proteinTarget = value }
-                        }
-                    }
-                    Text(session.profile.calorieTarget == nil
-                         ? "Passt sich täglich an deine Schritte und dein Training an."
-                         : "Feste Zahlen ändern sich nicht mit deiner Bewegung.")
-                        .font(.footnote).foregroundStyle(.secondary)
-                }
             }
             .padding()
         }
@@ -452,6 +419,8 @@ struct SettingsListView: View {
     @Environment(SessionServices.self) private var session
     @AppStorage("reminder.enabled") private var reminderEnabled = false
     @AppStorage("reminder.hour") private var reminderHour = 18
+    /// Same key as `ExerciseChangeFlow.photoConsentKey` (false until the user allows it).
+    @AppStorage(ExerciseChangeFlow.photoConsentKey) private var aiMachinePhotos = false
     @State private var healthMessage: String?
     @State private var reminderMessage: String?
 
@@ -485,6 +454,16 @@ struct SettingsListView: View {
                     }
                     if let healthMessage { Text(healthMessage).font(.footnote).foregroundStyle(.secondary) }
                     Text("Gelesen werden nur Schritte und Schlaf. Die Daten bleiben auf deinem Gerät und werden nie für Werbung oder Analysen genutzt. Den Zugriff änderst du jederzeit in der Health-App.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+
+                CardSection("Maschinenfotos") {
+                    CardRow(title: "KI darf Fotos ansehen", showsDivider: false) {
+                        Toggle("KI darf Maschinenfotos ansehen", isOn: $aiMachinePhotos)
+                            .labelsHidden()
+                            .tint(Theme.accent)
+                    }
+                    Text("Nur wenn das Schild nicht reicht: Das Foto geht verkleinert und mit unkenntlichen Gesichtern an Google Gemini und wird nicht gespeichert. Aus: Erkannt wird nur auf deinem Gerät, an die KI geht höchstens der gelesene Text.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
 

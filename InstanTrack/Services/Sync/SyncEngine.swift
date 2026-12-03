@@ -176,6 +176,7 @@ final class SyncEngine {
         case .conversionPreference: return try decodeAndApply(ConversionPreference.self)
         case .trainingPlan: return try decodeAndApply(TrainingPlan.self)
         case .sportActivity: return try decodeAndApply(SportActivity.self)
+        case .dailyCheckIn: return try decodeAndApply(DailyCheckIn.self)
         }
     }
 

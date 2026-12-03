@@ -26,6 +26,11 @@ protocol GeminiService: AnyObject {
     func explain(_ question: String, articleTitles: [String]) async throws -> ExplainAnswer
     /// Spoken/typed onboarding text (≤ 500 characters) → validated profile. Text only – never audio.
     func parseOnboarding(_ text: String, exerciseKeys: [String]) async throws -> OnboardingProfile
+    /// Spoken change or machine-label text (≤ 500 characters, never audio or the photo) → one exercise key.
+    func exerciseChange(_ text: String, exerciseKeys: [String]) async throws -> ExerciseChangeAnswer
+    /// A machine photo – already scaled down with faces hidden (`PhotoPrivacy`) – plus the text read on
+    /// the device → one exercise key. Only after the user agreed to send photos.
+    func machinePhoto(_ jpeg: Data, labelText: String, exerciseKeys: [String]) async throws -> ExerciseChangeAnswer
 }
 
 /// Calls the `gemini-parser` Edge Function with the user's session.
@@ -94,6 +99,35 @@ final class SupabaseGeminiService: GeminiService {
         }
     }
 
+    func exerciseChange(_ text: String, exerciseKeys: [String]) async throws -> ExerciseChangeAnswer {
+        let keys = Array(exerciseKeys.prefix(80))
+        let data = try await invoke(GeminiParserRequest(task: .exerciseChange, input: Self.limit(text), candidates: keys))
+        do {
+            let answer = try GeminiResponseValidator.validateExerciseChange(data, allowedKeys: keys)
+            analytics.track(.geminiSuccess, ["task": GeminiTask.exerciseChange.rawValue])
+            return answer
+        } catch {
+            analytics.track(.geminiFailure, ["task": GeminiTask.exerciseChange.rawValue, "reason": "validation"])
+            throw Self.map(error)
+        }
+    }
+
+    func machinePhoto(_ jpeg: Data, labelText: String, exerciseKeys: [String]) async throws -> ExerciseChangeAnswer {
+        let keys = Array(exerciseKeys.prefix(80))
+        let text = labelText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let request = GeminiParserRequest(task: .machinePhoto, input: Self.limit(text.isEmpty ? "Kein lesbarer Text" : text),
+                                          candidates: keys, image: jpeg.base64EncodedString())
+        let data = try await invoke(request)
+        do {
+            let answer = try GeminiResponseValidator.validateMachinePhoto(data, allowedKeys: keys)
+            analytics.track(.geminiSuccess, ["task": GeminiTask.machinePhoto.rawValue])
+            return answer
+        } catch {
+            analytics.track(.geminiFailure, ["task": GeminiTask.machinePhoto.rawValue, "reason": "validation"])
+            throw Self.map(error)
+        }
+    }
+
     private func invoke(_ request: GeminiParserRequest) async throws -> Data {
         analytics.track(.geminiRequest, ["task": request.task.rawValue])
         do {
@@ -132,6 +166,10 @@ final class UnavailableGeminiService: GeminiService {
     }
     func explain(_ question: String, articleTitles: [String]) async throws -> ExplainAnswer { throw GeminiServiceError.unavailable }
     func parseOnboarding(_ text: String, exerciseKeys: [String]) async throws -> OnboardingProfile { throw GeminiServiceError.unavailable }
+    func exerciseChange(_ text: String, exerciseKeys: [String]) async throws -> ExerciseChangeAnswer { throw GeminiServiceError.unavailable }
+    func machinePhoto(_ jpeg: Data, labelText: String, exerciseKeys: [String]) async throws -> ExerciseChangeAnswer {
+        throw GeminiServiceError.unavailable
+    }
 }
 
 #if DEBUG
@@ -163,6 +201,17 @@ final class MockGeminiService: GeminiService {
     func parseOnboarding(_ text: String, exerciseKeys: [String]) async throws -> OnboardingProfile {
         if shouldFail { throw GeminiServiceError.unavailable }
         return OnboardingTextParser.parse(text)
+    }
+    var changeAnswer: ExerciseChangeAnswer?
+    func exerciseChange(_ text: String, exerciseKeys: [String]) async throws -> ExerciseChangeAnswer {
+        if shouldFail { throw GeminiServiceError.unavailable }
+        guard let changeAnswer, exerciseKeys.contains(changeAnswer.exerciseKey) else { throw GeminiServiceError.invalidResponse }
+        return changeAnswer
+    }
+    private(set) var sentPhotos: [Data] = []
+    func machinePhoto(_ jpeg: Data, labelText: String, exerciseKeys: [String]) async throws -> ExerciseChangeAnswer {
+        sentPhotos.append(jpeg)
+        return try await exerciseChange(labelText, exerciseKeys: exerciseKeys)
     }
 }
 #endif

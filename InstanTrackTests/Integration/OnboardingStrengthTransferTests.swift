@@ -28,7 +28,7 @@ final class OnboardingStrengthTransferTests: XCTestCase {
             user: AuthUser(id: UUID(), email: nil, isLocalOnly: true), context: ModelContext(container), supabase: nil,
             configuration: .preview, analytics: LocalProductAnalytics(), liveActivity: NoopLiveActivityController(),
             widgetPublisher: NoopWidgetSnapshotPublisher(), health: MockHealthDataService(),
-            foodLookup: OpenFoodFactsClient(), defaults: isolatedDefaults()
+            defaults: isolatedDefaults()
         )
         session.applyOnboarding(draft)
         let account = session.workout.strengthProfile

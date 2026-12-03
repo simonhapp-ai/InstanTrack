@@ -89,12 +89,9 @@ final class FirstRunTests: XCTestCase {
             user: AuthUser(id: UUID(), email: nil, isLocalOnly: true), context: ModelContext(try PersistenceController.makeContainer(inMemory: true)),
             supabase: nil, configuration: .preview, analytics: LocalProductAnalytics(), liveActivity: NoopLiveActivityController(),
             widgetPublisher: NoopWidgetSnapshotPublisher(), health: MockHealthDataService(),
-            foodLookup: OpenFoodFactsClient(), defaults: isolatedDefaults()
+            defaults: isolatedDefaults()
         )
         XCTAssertEqual(session.openFirstSteps(photos: photos), FirstStep.allCases)
-
-        session.nutrition.addQuickEntry(name: "Skyr", values: NutritionValues(calories: 120, protein: 20, carbs: 6, fat: 0), at: .now)
-        XCTAssertTrue(session.isDone(.food, photos: photos))
 
         session.markFirstStep(.article)
         session.markFirstStep(.bodyMap)

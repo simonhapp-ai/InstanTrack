@@ -11,7 +11,7 @@ final class OnboardingIntegrationTests: XCTestCase {
             user: user, context: ModelContext(container), supabase: nil, configuration: .preview,
             analytics: LocalProductAnalytics(), liveActivity: NoopLiveActivityController(),
             widgetPublisher: NoopWidgetSnapshotPublisher(), health: MockHealthDataService(),
-            foodLookup: OpenFoodFactsClient(), defaults: isolatedDefaults()
+            defaults: isolatedDefaults()
         )
     }
 
@@ -43,12 +43,6 @@ final class OnboardingIntegrationTests: XCTestCase {
         XCTAssertEqual(profile.experience, .oneToThreeYears)
         XCTAssertEqual(profile.strengthBenchmarks?.count, 1)
         XCTAssertEqual(profile.targetWeightKg, 86)
-        XCTAssertNil(profile.calorieTarget, "most people don't know a calorie target – the app computes it")
-        let goal = session.energyGoal()
-        XCTAssertFalse(goal.isManual)
-        XCTAssertEqual(goal.targets.direction, .gain)
-        XCTAssertEqual(goal.protein, 148, "1.8 g/kg while building")
-        XCTAssertGreaterThan(goal.calories, Int(goal.targets.burnedKcal), "a small surplus to build")
         XCTAssertNotNil(profile.onboardingCompletedAt)
         XCTAssertNotNil(profile.goalEndDate)
         XCTAssertEqual(session.latestBodyWeight, 82)

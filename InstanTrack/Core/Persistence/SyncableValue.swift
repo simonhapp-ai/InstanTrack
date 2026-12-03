@@ -88,3 +88,9 @@ extension SportActivity: SyncableValue {
     var ownerId: UUID { userId }
     var sortDate: Date { startedAt }
 }
+
+extension DailyCheckIn: SyncableValue {
+    static var entityType: SyncEntityType { .dailyCheckIn }
+    var ownerId: UUID { userId }
+    var sortDate: Date { date() ?? createdAt }
+}

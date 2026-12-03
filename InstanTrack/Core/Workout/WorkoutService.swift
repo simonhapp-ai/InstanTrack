@@ -29,6 +29,16 @@ struct WorkoutCelebration: Equatable, Sendable {
     var volumeComparison: String?
 }
 
+/// An exercise whose planned sets are all done – shown once as a short line on the next exercise.
+struct ExerciseFinish: Equatable, Sendable {
+    var entryId: UUID
+    var title: String
+    var sets: Int
+    var hadRecord: Bool
+    /// Where the workout went on (nil = nothing open any more).
+    var nextEntryId: UUID?
+}
+
 /// Single source of truth for the active workout.
 ///
 /// SwiftUI, the Live Activity, the widget and App Intents all go through this
@@ -70,6 +80,9 @@ final class WorkoutService {
     private(set) var records: [UUID: [PersonalRecord]] = [:]
     /// The set that just set a record – drives the short inline PR animation.
     private(set) var latestRecordSetId: UUID?
+    /// The exercise whose planned sets were just finished (and where the workout went on) – a short
+    /// "geschafft" line on the next exercise, never a pop-up.
+    private(set) var lastFinish: ExerciseFinish?
     /// Exercises whose first set was already calibrated in this workout.
     private(set) var calibratedEntries: Set<UUID> = []
     /// Planned workout the current session was started from, if any.
@@ -441,6 +454,38 @@ final class WorkoutService {
         publish()
     }
 
+    /// Applies an accepted change ("Änderung einsprechen" / "Maschine fotografieren"): switches the
+    /// exercise like "Wechseln" and takes over the weight/reps that were said – nothing invented.
+    @discardableResult
+    func applyChange(_ proposal: ExerciseChangeProposal) -> WorkoutExerciseEntry? {
+        guard let entry = switchExercise(to: proposal.exercise) else { return nil }
+        if let weight = proposal.weight, proposal.exercise.usesWeight { setWeight(weight) }
+        if let reps = proposal.reps { setReps(reps) }
+        return entry
+    }
+
+    /// Today's goal for the next set of an entry: the same set of the last workout plus one step
+    /// (nil without history – then the start is an estimate and labelled as such).
+    func setGoal(for entry: WorkoutExerciseEntry) -> SetGoal? {
+        guard let exercise = exercise(for: entry), let last = lastPerformance(for: exercise.id) else { return nil }
+        return SetGoalEngine.goal(setNumber: completedSets(for: entry.id).count + 1, lastSets: last.sets,
+                                  bestRecent: bestRecentSet(for: exercise.id), exercise: exercise,
+                                  repRange: plannedRepRange(for: exercise.id))
+    }
+
+    /// Puts the goal into the current set (one tap on the goal row).
+    func applyGoal(_ goal: SetGoal) {
+        setWeight(goal.weight)
+        setReps(goal.reps)
+    }
+
+    /// The next exercise of this workout that still has open sets (after the current one first).
+    var nextOpenEntry: WorkoutExerciseEntry? {
+        guard let current = currentEntry else { return nil }
+        let open = entries.filter { $0.id != current.id && completedSets(for: $0.id).count < $0.plannedSets }
+        return open.first { $0.position > current.position } ?? open.first
+    }
+
     /// Switches the current exercise. Own history of the target wins; otherwise
     /// the starting weight is estimated and clearly marked as such.
     @discardableResult
@@ -498,10 +543,9 @@ final class WorkoutService {
         return entry
     }
 
-    /// Goes to the next exercise in the workout, or adds the top suggestion.
+    /// Goes to the next exercise with open sets (then simply the next one), or adds the top suggestion.
     func advanceToNextExercise() {
-        if let current = currentEntry,
-           let next = entries.first(where: { $0.position > current.position }) {
+        if let next = nextOpenEntry ?? currentEntry.flatMap({ current in entries.first { $0.position > current.position } }) {
             select(entryId: next.id)
         } else if let suggestion = nextSuggestedExercise {
             addExercise(suggestion)
@@ -584,6 +628,8 @@ final class WorkoutService {
         guard let entry = currentEntry, let exercise = exercise(for: entry),
               let draft = drafts[entry.id], canComplete(entryId: entry.id) else { return nil }
         let done = completedSets(for: entry.id)
+        // Only the planned sets – more only via "Satz dazu" (no drop sets for now).
+        guard done.count < entry.plannedSets else { return nil }
         let now = clock()
         let log = repository.save(SetLog(
             userId: repository.userId,
@@ -610,10 +656,14 @@ final class WorkoutService {
                                                   repRange: plannedRepRange(for: exercise.id))
         next.rir = nil
         drafts[entry.id] = SetDraft(weight: next.weight, reps: next.reps, origin: .repeatPrevious)
-        if done.count + 1 > entry.plannedSets {
-            var updated = entry
-            updated.plannedSets = done.count + 1
-            updateEntry(repository.save(updated))
+        // The last planned set: straight on to the next open exercise (the rest keeps running there).
+        if done.count + 1 >= entry.plannedSets {
+            let next = nextOpenEntry
+            lastFinish = ExerciseFinish(entryId: entry.id, title: exercise.title, sets: done.count + 1,
+                                        hadRecord: !(records[entry.id] ?? []).isEmpty, nextEntryId: next?.id)
+            if let next { currentEntryId = next.id }
+        } else {
+            lastFinish = nil
         }
         analytics.track(.setCompleted, ["exercise": exercise.name])
         publish()
@@ -668,6 +718,19 @@ final class WorkoutService {
         if let first = entries.first { currentEntryId = first.id }
         publish()
         return started
+    }
+
+    /// Adds dictated exercises to the running workout (sets planned as said, first set pre-filled).
+    func addDictated(_ items: [DictatedExercise]) {
+        guard isActive else { return }
+        for item in items {
+            let reps = item.sets.first?.reps ?? item.exercise.targetReps
+            let planned = PlannedExercise(exerciseId: item.exercise.id, sets: max(1, item.sets.isEmpty ? 3 : item.sets.count),
+                                          repMin: reps, repMax: reps)
+            guard let entry = addExercise(item.exercise, planned: planned), let first = item.sets.first else { continue }
+            drafts[entry.id] = SetDraft(weight: first.weight ?? drafts[entry.id]?.weight ?? 0, reps: first.reps, origin: .manual)
+        }
+        publish()
     }
 
     // MARK: Calibration (new exercises)
@@ -743,10 +806,8 @@ final class WorkoutService {
         guard isActive else { return }
         switch action {
         case .completeSet:
-            // From the lock screen the check also moves on once the planned sets are done.
-            if completeSet() != nil, let entry = currentEntry, completedSets(for: entry.id).count >= entry.plannedSets {
-                advanceToNextExercise()
-            }
+            // Moves on by itself after the last planned set – the same as in the app.
+            completeSet()
         case .startRest:
             startRest()
         case .skipSet:
@@ -792,10 +853,11 @@ final class WorkoutService {
         } else {
             compare = ("Start", draft.origin == .conversion ? "umgerechnet" : "geschätzt")
         }
+        let isComplete = done >= entry.plannedSets
         return WorkoutActivityState(
             exerciseName: exercise.title,
-            setNumber: done + 1,
-            plannedSets: max(entry.plannedSets, done + 1),
+            setNumber: isComplete ? entry.plannedSets : done + 1,
+            plannedSets: max(entry.plannedSets, 1),
             lastPerformance: last,
             weightText: showsWeight ? weightDisplay.text(draft.weight) : "",
             unitSymbol: unit.symbol,
@@ -808,7 +870,7 @@ final class WorkoutService {
             stepText: weightDisplay.stepLabel(for: exercise),
             restStartedAt: rest?.start,
             restSeconds: rest?.seconds,
-            hint: progressionHint(for: exercise),
+            hint: isComplete ? "Alles geschafft" : progressionHint(for: exercise),
             plannedRestSeconds: restSeconds(for: exercise),
             compareLabel: compare.label,
             compareText: compare.text
@@ -835,6 +897,18 @@ final class WorkoutService {
         return (start, seconds)
     }
 
+    /// Where the rest timer of the set block starts: the latest set of this workout – also on the next
+    /// exercise after the automatic switch. Long after the rest (10 min) there is no rest any more.
+    func restAnchor(at date: Date? = nil) -> (since: Date, seconds: Int)? {
+        let now = date ?? clock()
+        guard let last = setsByEntry.values.flatMap({ $0 }).max(by: { $0.performedAt < $1.performedAt }),
+              let entry = entries.first(where: { $0.id == last.workoutExerciseId }),
+              let exercise = exercise(for: entry) else { return nil }
+        let seconds = restSeconds(for: exercise)
+        guard now.timeIntervalSince(last.performedAt) < TimeInterval(seconds + 600) else { return nil }
+        return (last.performedAt, seconds)
+    }
+
     /// Starts the planned rest now (lock screen "Pause").
     func startRest() {
         manualRestStart = clock()
@@ -843,12 +917,17 @@ final class WorkoutService {
 
     /// Skips the current set without logging it; after the last planned set, the next exercise.
     func skipSet() {
-        guard let entry = currentEntry else { return }
+        guard var entry = currentEntry else { return }
         let done = completedSets(for: entry.id).count
         if done + 1 < entry.plannedSets {
             removePlannedSet()
         } else {
-            advanceToNextExercise()
+            // The open last set is dropped; without any set the exercise stays open for later.
+            if done > 0, entry.plannedSets != done {
+                entry.plannedSets = done
+                updateEntry(repository.save(entry))
+            }
+            if let next = nextOpenEntry { currentEntryId = next.id }
         }
         publish()
     }
@@ -958,6 +1037,7 @@ final class WorkoutService {
         entries = []
         records = [:]
         latestRecordSetId = nil
+        lastFinish = nil
         setsByEntry = [:]
         currentEntryId = nil
         drafts = [:]

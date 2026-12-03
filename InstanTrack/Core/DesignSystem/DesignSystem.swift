@@ -17,8 +17,16 @@ enum Theme {
     static let goldEdge = dynamic(light: (0.88, 0.62, 0.0), dark: (0.84, 0.62, 0.0))
     static let negative = dynamic(light: (1.0, 0.29, 0.29), dark: (1.0, 0.38, 0.38))
     static let negativeEdge = dynamic(light: (0.82, 0.19, 0.19), dark: (0.78, 0.22, 0.22))
-    /// Training in the activity calendar (food is the brand orange).
+    /// Training (calendar, rings, sleep bar).
     static let training = dynamic(light: (0.11, 0.69, 0.96), dark: (0.25, 0.75, 1.0))
+    /// The five levels of the daily check-in: krank … kraftvoll.
+    static let feelingSick = dynamic(light: (0.66, 0.07, 0.10), dark: (0.80, 0.18, 0.20))
+    static let feelingDrained = dynamic(light: (0.95, 0.33, 0.13), dark: (1.0, 0.42, 0.22))
+    static let feelingTired = dynamic(light: (0.96, 0.75, 0.0), dark: (1.0, 0.80, 0.12))
+    static let feelingNormal = dynamic(light: (0.35, 0.78, 0.0), dark: (0.40, 0.82, 0.12))
+    static let feelingStrong = dynamic(light: (0.05, 0.52, 0.22), dark: (0.15, 0.66, 0.32))
+    /// Sleep (night blue) in "Dein Tag".
+    static let night = dynamic(light: (0.36, 0.38, 0.92), dark: (0.52, 0.55, 1.0))
     static let trainingEdge = dynamic(light: (0.08, 0.55, 0.78), dark: (0.15, 0.55, 0.80))
 
     /// Outlines and the edge of neutral controls.
@@ -40,6 +48,8 @@ enum Theme {
     static let bodyBase = dynamic(light: (0.915, 0.92, 0.935), dark: (0.20, 0.205, 0.225))
     static let bodyOutline = dynamic(light: (0.70, 0.71, 0.74), dark: (0.40, 0.41, 0.44))
     static let inactiveMuscle = Color.secondary.opacity(0.18)
+    /// Bold "ink" outline of the comic-style exercise graphic (same family as `bodyOutline`, darker).
+    static let bodyInk = dynamic(light: (0.33, 0.34, 0.38), dark: (0.62, 0.63, 0.67))
 
     /// Central animation curves – screens use these instead of inventing their own.
     enum Motion {
@@ -502,5 +512,76 @@ extension View {
             .background(Theme.background)
             .tint(Theme.accent)
             .listRowSeparatorTint(Theme.border)
+    }
+}
+
+extension Color {
+    /// The same colour, darker – the 3D edge under a face (works for dynamic light/dark colours).
+    /// `nonisolated` + `@Sendable` like `Theme.dynamic`: SwiftUI resolves colours on its render thread,
+    /// a main-actor provider would trip Swift 6's isolation check and crash the app.
+    nonisolated func edge(_ amount: CGFloat = 0.25) -> Color {
+        let source = UIColor(self)
+        let provider: @Sendable (UITraitCollection) -> UIColor = { traits in
+            let base = source.resolvedColor(with: traits)
+            var hue: CGFloat = 0, saturation: CGFloat = 0, brightness: CGFloat = 0, alpha: CGFloat = 0
+            guard base.getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: &alpha) else { return base }
+            return UIColor(hue: hue, saturation: min(1, saturation * 1.05), brightness: brightness * (1 - amount), alpha: alpha)
+        }
+        return Color(uiColor: UIColor(dynamicProvider: provider))
+    }
+}
+
+/// A colourful 3D icon (Duolingo/Yazio): a soft tinted face on a darker edge, a big SF Symbol
+/// "extruded" by a darker copy underneath and a small highlight. Flat colours only.
+/// Design rules: docs/design-prinzipien.md (§ Icons).
+struct IconTile: View {
+    let symbol: String
+    let tint: Color
+    /// Second colour for two-layer symbols (moon + stars, carrot + leaves).
+    var accent: Color?
+    var size: CGFloat = 48
+    /// Small equipment badge bottom right (e.g. "gearshape.fill" for a machine).
+    var badge: String?
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        let corner = size * 0.3
+        let dark = colorScheme == .dark
+        ZStack {
+            // Edge: in dark mode brighter and more saturated, otherwise it disappears on black.
+            RoundedRectangle(cornerRadius: corner, style: .continuous)
+                .fill(dark ? tint.opacity(0.55) : tint.edge(0.45).opacity(0.55))
+                .offset(y: size * 0.07)
+            RoundedRectangle(cornerRadius: corner, style: .continuous).fill(Theme.cardBackground)
+            RoundedRectangle(cornerRadius: corner, style: .continuous).fill(tint.opacity(dark ? 0.34 : 0.2))
+            if dark {
+                RoundedRectangle(cornerRadius: corner, style: .continuous).strokeBorder(tint.opacity(0.5), lineWidth: 1)
+            }
+            Capsule().fill(.white.opacity(dark ? 0.28 : 0.35))
+                .frame(width: size * 0.32, height: size * 0.09)
+                .offset(x: -size * 0.18, y: -size * 0.33)
+            symbolImage.foregroundStyle(dark ? Color.black.opacity(0.55) : tint.edge(0.4)).offset(y: size * 0.045)
+            symbolImage
+                .symbolRenderingMode(accent == nil ? .monochrome : .palette)
+                .foregroundStyle(tint, accent ?? tint)
+        }
+        .frame(width: size, height: size)
+        .overlay(alignment: .bottomTrailing) {
+            if let badge {
+                Image(systemName: badge)
+                    .font(.system(size: size * 0.2, weight: .heavy))
+                    .foregroundStyle(.white)
+                    .frame(width: size * 0.36, height: size * 0.36)
+                    .background(Circle().fill(tint.edge(0.2)))
+                    .overlay(Circle().strokeBorder(Theme.cardBackground, lineWidth: max(1.5, size * 0.04)))
+                    .offset(x: size * 0.08, y: size * 0.08)
+            }
+        }
+        .padding(.bottom, size * 0.07)
+        .accessibilityHidden(true)
+    }
+
+    private var symbolImage: some View {
+        Image(systemName: symbol).font(.system(size: size * 0.5, weight: .bold))
     }
 }

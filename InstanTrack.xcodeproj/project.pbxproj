@@ -407,7 +407,7 @@
 				INFOPLIST_FILE = "Config/InstanTrack-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = InstanTrack;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.healthcare-fitness";
-				INFOPLIST_KEY_NSCameraUsageDescription = "Für Barcodes beim Essen eintragen und – wenn du möchtest – dein Profilfoto. Barcode-Bilder werden nicht gespeichert, dein Foto bleibt auf deinem Gerät.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Für Fotos deiner Trainingsgeräte (die App erkennt die Maschine) und – wenn du möchtest – dein Profilfoto. Fotos bleiben auf deinem Gerät; an die KI geht ein Gerätefoto nur, wenn du es erlaubst, Gesichter vorher unkenntlich.";
 				INFOPLIST_KEY_NSHealthShareUsageDescription = "InstanTrack zeigt deine Schritte und deinen Schlaf neben deinem Training an. Die Daten bleiben auf deinem Gerät und werden nie für Werbung genutzt.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Für das Sprach-Onboarding und zum Diktieren deiner Trainings. Die Aufnahme bleibt auf deinem Gerät.";
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Deine Sprache wird auf dem Gerät in Text umgewandelt – für dein Onboarding und diktierte Trainings. Audio wird nie hochgeladen.";
@@ -445,7 +445,7 @@
 				INFOPLIST_FILE = "Config/InstanTrack-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = InstanTrack;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.healthcare-fitness";
-				INFOPLIST_KEY_NSCameraUsageDescription = "Für Barcodes beim Essen eintragen und – wenn du möchtest – dein Profilfoto. Barcode-Bilder werden nicht gespeichert, dein Foto bleibt auf deinem Gerät.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Für Fotos deiner Trainingsgeräte (die App erkennt die Maschine) und – wenn du möchtest – dein Profilfoto. Fotos bleiben auf deinem Gerät; an die KI geht ein Gerätefoto nur, wenn du es erlaubst, Gesichter vorher unkenntlich.";
 				INFOPLIST_KEY_NSHealthShareUsageDescription = "InstanTrack zeigt deine Schritte und deinen Schlaf neben deinem Training an. Die Daten bleiben auf deinem Gerät und werden nie für Werbung genutzt.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Für das Sprach-Onboarding und zum Diktieren deiner Trainings. Die Aufnahme bleibt auf deinem Gerät.";
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Deine Sprache wird auf dem Gerät in Text umgewandelt – für dein Onboarding und diktierte Trainings. Audio wird nie hochgeladen.";

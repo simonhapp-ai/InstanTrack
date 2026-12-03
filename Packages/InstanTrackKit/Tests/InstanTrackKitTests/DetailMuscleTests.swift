@@ -28,3 +28,29 @@ final class DetailMuscleTests: XCTestCase {
         XCTAssertTrue((DetailMuscle.midChest.percent(profile: profile)...DetailMuscle.upperChest.percent(profile: profile)).contains(chest))
     }
 }
+
+final class TrainedMuscleTests: XCTestCase {
+    private func lib(_ name: String) -> ExerciseDefinition { ExerciseLibrary.exercise(named: name)! }
+
+    func testExerciseGraphicShowsTheFineMusclesOfTheMovement() {
+        let incline = DetailMuscle.trained(by: lib("Incline Bench Press"))
+        XCTAssertEqual(incline.main, [.upperChest])
+        XCTAssertEqual(DetailMuscle.side(showing: incline.main), .front)
+
+        let reverseFly = DetailMuscle.trained(by: ExerciseLibrary.exercises.first { $0.movementPattern == .rearDeltFly }!)
+        XCTAssertTrue(reverseFly.main.contains(.rearDelts))
+        XCTAssertEqual(DetailMuscle.side(showing: reverseFly.main), .back, "Rear delts are seen from behind")
+
+        let pulldown = DetailMuscle.trained(by: lib("Lat Pulldown"))
+        XCTAssertEqual(pulldown.main, [.lats])
+        XCTAssertTrue(pulldown.helpers.contains(.biceps))
+        XCTAssertTrue(pulldown.helpers.isDisjoint(with: pulldown.main))
+
+        let bench = DetailMuscle.trained(by: lib("Bench Press"))
+        XCTAssertFalse(bench.helpers.contains(.rearDelts), "Pressing never lights the rear delts")
+
+        let row = DetailMuscle.trained(by: lib("Seated Cable Row"))
+        XCTAssertEqual(row.main, [.midBack, .lats], "rows: mid back and lats, not the upper traps")
+        XCTAssertTrue(row.helpers.contains(.biceps))
+    }
+}

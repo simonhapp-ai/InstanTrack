@@ -146,6 +146,9 @@ final class SpeechOnboardingService {
         let engine = AVAudioEngine()
         let input = engine.inputNode
         let format = input.outputFormat(forBus: 0)
+        // No usable input (no microphone, a call, a broken route): installTap would raise an
+        // Objective-C exception and kill the app – fail softly instead.
+        guard format.sampleRate > 0, format.channelCount > 0 else { throw SpeechAudioError.noInput }
         input.installTap(onBus: 0, bufferSize: 1024, format: format,
                          block: Self.makeTap(requests: requests) { [weak self] level in
                              Task { @MainActor in self?.push(level: level) }
@@ -258,3 +261,5 @@ nonisolated final class RequestBox: @unchecked Sendable {
         lock.withLock { request }?.endAudio()
     }
 }
+
+enum SpeechAudioError: Error { case noInput }

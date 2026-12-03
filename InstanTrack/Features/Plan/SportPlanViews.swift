@@ -390,7 +390,7 @@ struct SportFinishSheet: View {
                     CardSection("Wie anstrengend?") {
                         SegmentTiles(options: Self.efforts, title: Self.effortName, selection: $effort)
                     }
-                    Text("Wird zuerst auf dem Gerät gespeichert und zählt für Kalender und Kalorienziel.")
+                    Text("Wird zuerst auf dem Gerät gespeichert und zählt für deine Serie und die Woche.")
                         .font(.caption).foregroundStyle(.secondary).padding(.horizontal, 4)
                 }
                 .padding()

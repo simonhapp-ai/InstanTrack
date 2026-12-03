@@ -236,6 +236,17 @@ test('sport sessions (runs, Hyrox) sync in app format and keep sessions in plan 
   assert.deepEqual(plans.json[0].disciplines, ['running'])
 })
 
+test('daily check-ins upsert in app format (one row per day)', async () => {
+  const a = users.a.upperId
+  const row = { id: id(), user_id: a, day: '2026-12-02', feeling: 4, food: null, deleted_at: null, created_at: iso(now), updated_at: iso(now) }
+  const first = await upsert(users.a, 'daily_checkins', row)
+  assert.ok([200, 201, 204].includes(first.status), `checkin: ${first.status} ${JSON.stringify(first.json)}`)
+  const later = new Date(now.getTime() + 2000)
+  await upsert(users.a, 'daily_checkins', { ...row, feeling: 2, food: 'on_track', updated_at: iso(later) })
+  const { json } = await rest(users.a, `daily_checkins?select=feeling,food&id=eq.${row.id}`)
+  assert.deepEqual(json[0], { feeling: 2, food: 'on_track' })
+})
+
 test('articles and German exercise names are public content', async () => {
   const response = await fetch(`${URL_}/rest/v1/articles?select=slug,title`, { headers: { apikey: PUBLISHABLE } })
   assert.equal(response.status, 200)
@@ -250,7 +261,7 @@ test('articles and German exercise names are public content', async () => {
 
 test('user B sees none of user A\'s rows', async () => {
   for (const table of ['workout_sessions', 'workout_exercises', 'set_logs', 'food_products', 'food_entries',
-    'body_weight_entries', 'user_conversion_preferences', 'sync_metadata', 'training_plans', 'sport_activities']) {
+    'body_weight_entries', 'user_conversion_preferences', 'sync_metadata', 'training_plans', 'sport_activities', 'daily_checkins']) {
     const { status, json } = await rest(users.b, `${table}?select=id`)
     assert.equal(status, 200, table)
     assert.equal(json.length, 0, `${table} leaked to user B`)
@@ -325,7 +336,7 @@ test('delete_my_account removes the user and all of their data', async () => {
     assert.equal((await admin(`users/${users[key].id}`)).status, 404)
   }
   for (const table of ['workout_sessions', 'set_logs', 'food_entries', 'profiles', 'sync_conflicts', 'training_plans',
-    'sport_activities']) {
+    'sport_activities', 'daily_checkins']) {
     const column = table === 'profiles' ? 'id' : 'user_id'
     const rows = await serviceSelect(`${table}?select=${column}&${column}=in.(${users.a.id},${users.b.id})`)
     assert.deepEqual(rows, [], `${table} still has rows of deleted users`)

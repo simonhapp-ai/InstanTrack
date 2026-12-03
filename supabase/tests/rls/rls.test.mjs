@@ -261,6 +261,30 @@ test('sport activities (runs, rides, Hyrox) are private, validated and synced', 
   await as(USER_A, `update public.sport_activities set deleted_at = now(), updated_at = now() where id = $1`, [run])
 })
 
+test('daily check-ins are private, one per day and validated', async () => {
+  const id = 'aa000000-0000-4000-8000-0000000000e1'
+  await as(USER_A, `insert into public.daily_checkins (id, user_id, day, feeling, food) values ($1, $2, '2026-12-02', 3, null)`, [id, USER_A])
+  await as(USER_A, `insert into public.daily_checkins (id, user_id, day, feeling, food, updated_at) values ($1, $2, '2026-12-02', 4, 'on_track', now() + interval '1 second')
+    on conflict (id) do update set feeling = excluded.feeling, food = excluded.food, updated_at = excluded.updated_at`, [id, USER_A])
+  const row = (await as(USER_A, 'select feeling, food, synced_at from public.daily_checkins where id = $1', [id])).rows[0]
+  assert.equal(row.feeling, 4)
+  assert.equal(row.food, 'on_track')
+  assert.ok(row.synced_at)
+  assert.equal((await as(USER_B, 'select id from public.daily_checkins')).rows.length, 0)
+  assert.equal((await as(USER_B, `update public.daily_checkins set feeling = 1 where id = $1`, [id])).affectedRows, 0)
+  await rejects(as(USER_B, `insert into public.daily_checkins (id, user_id, day, feeling) values (gen_random_uuid(), $1, '2026-12-03', 3)`, [USER_A]),
+    /row-level security/)
+  await rejects(as(null, 'select * from public.daily_checkins'), /permission denied/)
+  await rejects(as(USER_A, `insert into public.daily_checkins (id, user_id, day, feeling) values (gen_random_uuid(), $1, '2026-12-02', 3)`, [USER_A]),
+    /duplicate key/, 'one row per user and day')
+  await rejects(as(USER_A, `insert into public.daily_checkins (id, user_id, day, feeling) values (gen_random_uuid(), $1, '2026-12-04', 6)`, [USER_A]),
+    /check constraint/)
+  await rejects(as(USER_A, `insert into public.daily_checkins (id, user_id, day, feeling) values (gen_random_uuid(), $1, 'morgen', 3)`, [USER_A]),
+    /check constraint/)
+  await rejects(as(USER_A, `insert into public.daily_checkins (id, user_id, day, feeling, food) values (gen_random_uuid(), $1, '2026-12-05', 3, 'pizza')`, [USER_A]),
+    /check constraint/)
+})
+
 test('articles and the exercise library (German names) are public, read-only content', async () => {
   const articles = await as(null, 'select slug, title from public.articles')
   assert.ok(articles.rows.length >= 8)

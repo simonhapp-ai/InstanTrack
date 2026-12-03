@@ -322,11 +322,19 @@ struct DetailFigure: View {
     let selected: DetailMuscle?
     /// Muscles outside the zone in focus are dimmed.
     var focus: Set<DetailMuscle>?
+    /// `.comic`: the exercise graphic – bold ink outlines around the body and every muscle (same colours).
+    var style: Style = .map
+
+    enum Style { case map, comic }
+
+    private var outlineWidth: CGFloat { style == .comic ? 4 : 3 }
+    private var muscleStroke: CGFloat { style == .comic ? 1.5 : 0.8 }
+    private var ink: Color { style == .comic ? Theme.bodyInk : Theme.bodyOutline }
 
     var body: some View {
         ZStack {
             ForEach(Array(AthleteGeometry.silhouetteParts.enumerated()), id: \.offset) { _, part in
-                DesignShape(path: part).stroke(Theme.bodyOutline, lineWidth: 3)
+                DesignShape(path: part).stroke(ink, style: StrokeStyle(lineWidth: outlineWidth, lineJoin: .round))
             }
             ForEach(Array(AthleteGeometry.silhouetteParts.enumerated()), id: \.offset) { _, part in
                 DesignShape(path: part).fill(Theme.bodyBase)
@@ -338,10 +346,11 @@ struct DetailFigure: View {
                     .fill(isSelected ? Theme.accent : color(muscle))
                     .opacity(isDimmed ? 0.35 : 1)
                     .overlay(DesignShape(path: AthleteGeometry.path(muscle, side: side))
-                        .stroke(isSelected ? Theme.accentEdge : Theme.bodyOutline.opacity(0.55), lineWidth: isSelected ? 2.2 : 0.8))
+                        .stroke(isSelected ? Theme.accentEdge : ink.opacity(style == .comic ? 0.85 : 0.55),
+                                style: StrokeStyle(lineWidth: isSelected ? 2.2 : muscleStroke, lineJoin: .round)))
             }
             DesignShape(path: AthleteGeometry.muscleLines(side))
-                .stroke(Theme.bodyOutline.opacity(0.7), style: StrokeStyle(lineWidth: 0.9, lineCap: .round))
+                .stroke(ink.opacity(0.7), style: StrokeStyle(lineWidth: style == .comic ? 1.3 : 0.9, lineCap: .round))
         }
     }
 }

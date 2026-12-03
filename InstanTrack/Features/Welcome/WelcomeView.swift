@@ -68,7 +68,7 @@ struct WelcomeView: View {
             Button("Datenschutzerklärung lesen") { isReading = true }
             Button("Ablehnen", role: .cancel) { declined = true }
         } message: {
-            Text("\(model.configuration.appName) speichert deine Trainings-, Ernährungs- und Körperdaten zuerst nur auf deinem Gerät. Mit Konto werden sie geschützt synchronisiert. Keine Werbung, kein Tracking.\n\nStimmst du der Verarbeitung gemäß der Datenschutzerklärung zu?")
+            Text("\(model.configuration.appName) speichert deine Trainings- und Körperdaten und dein tägliches Befinden zuerst nur auf deinem Gerät. Mit Konto werden sie geschützt synchronisiert. Keine Werbung, kein Tracking.\n\nStimmst du der Verarbeitung gemäß der Datenschutzerklärung zu?")
         }
         .sheet(isPresented: $isReading, onDismiss: { isAskingConsent = true }) {
             NavigationStack { PrivacyPolicyView().doneButton() }
@@ -212,28 +212,26 @@ struct WelcomeView: View {
 /// The controller details must be filled in before a public release.
 enum PrivacyPolicy {
     /// Bump to ask everybody again after a material change.
-    static let version = "1.0"
-    static let date = "1. Dezember 2026"
+    static let version = "1.2"
+    static let date = "3. Dezember 2026"
     static let controller = "[Name und Anschrift des Anbieters eintragen] · Kontakt: [E-Mail-Adresse eintragen]"
 
     static let sections: [(title: String, text: String)] = [
         ("Verantwortlich", controller),
         ("Lokal zuerst",
-         "Alles, was du einträgst, wird zuerst auf deinem Gerät gespeichert. Ohne Konto verlassen deine Trainings-, Ernährungs- und Körperdaten dein Gerät nicht."),
+         "Alles, was du einträgst, wird zuerst auf deinem Gerät gespeichert. Ohne Konto verlassen deine Trainings- und Körperdaten und dein Befinden dein Gerät nicht."),
         ("Konto und Synchronisierung",
-         "Mit einem Konto (E-Mail, „Mit Apple anmelden“ oder Google) speichern wir Trainings, Pläne, Ernährung, Körpergewicht und Profilangaben zusätzlich in einer Datenbank bei unserem Hosting-Anbieter Supabase. Zugriffsregeln (Row Level Security) sorgen dafür, dass nur du deine Daten lesen kannst. Von Apple oder Google erhalten wir nur, was du freigibst – in der Regel E-Mail und Name."),
+         "Mit einem Konto (E-Mail, „Mit Apple anmelden“ oder Google) speichern wir Trainings, Pläne, Körpergewicht, deinen täglichen Check-in und Profilangaben zusätzlich in einer Datenbank bei unserem Hosting-Anbieter Supabase. Zugriffsregeln (Row Level Security) sorgen dafür, dass nur du deine Daten lesen kannst. Von Apple oder Google erhalten wir nur, was du freigibst – in der Regel E-Mail und Name."),
         ("Gesundheitsbezogene Daten",
-         "Training, Körpergewicht und Ernährung können Gesundheitsdaten sein. Wir verarbeiten sie nur, weil du hier zustimmst, und nur, um dir die Funktionen der App zu bieten. Du kannst die Zustimmung jederzeit widerrufen, indem du dein Konto löschst."),
+         "Training, Körpergewicht, Verletzungen und dein täglicher Check-in (wie es dir geht, z. B. „krank“, und wie das Essen lief) können Gesundheitsdaten sein. Wir verarbeiten sie nur, weil du hier zustimmst, und nur, um dir die Funktionen der App zu bieten. Du kannst die Zustimmung jederzeit widerrufen, indem du dein Konto löschst."),
         ("Apple Health",
          "Gelesen werden nur Schritte und Schlaf – nur auf deinem Gerät. Diese Werte werden nie hochgeladen und nie für Werbung oder Analysen genutzt."),
         ("Mikrofon und Sprache",
-         "Beim Sprach-Onboarding wandelt die Spracherkennung von Apple deine Sprache in Text um – auf dem Gerät, wenn es das unterstützt, sonst über Apples Dienst. Wir speichern keine Aufnahmen. Verwendet wird nur der erkannte Text (höchstens 500 Zeichen)."),
+         "Beim Sprach-Onboarding und beim Diktieren von Trainings wandelt die Spracherkennung von Apple deine Sprache in Text um – auf dem Gerät, wenn es das unterstützt, sonst über Apples Dienst. Wir speichern keine Aufnahmen. Verwendet wird nur der erkannte Text (höchstens 500 Zeichen)."),
         ("KI-Funktionen",
-         "Wenn du mit Konto KI-Funktionen nutzt (Essen beschreiben, Fragen, Sprach-Onboarding), schicken wir nur deinen Text über unseren Server an Google Gemini. Die KI entscheidet nie über deine Trainingsdaten oder Nährwerte; alles wird geprüft und bleibt änderbar."),
+         "Wenn du mit Konto KI-Funktionen nutzt (Fragen, Sprach-Onboarding, eine Übung per Sprache ändern), schicken wir deinen Text über unseren Server an Google Gemini. Die KI entscheidet nie über deine Trainingsdaten; alles wird geprüft, als Vorschlag gezeigt und bleibt änderbar."),
         ("Kamera und Fotos",
-         "Die Kamera nutzt die App für Barcodes und – wenn du möchtest – für dein Profilfoto. Barcode-Bilder werden nicht gespeichert. Dein Profilfoto bleibt auf deinem Gerät. Wählst du ein Bild aus deinen Fotos, sieht die App nur dieses eine Bild."),
-        ("Lebensmittel-Datenbank",
-         "Beim Scannen oder Suchen fragt die App Open Food Facts (openfoodfacts.org) nach dem Barcode oder Suchbegriff – ohne deine persönlichen Daten."),
+         "Die Kamera nutzt die App nur, wenn du möchtest – für dein Profilfoto und für Fotos von Trainingsmaschinen. Beide bleiben auf deinem Gerät. Den Namen einer Maschine liest die App auf dem Gerät vom Foto ab. Nur wenn das nicht reicht und du es erlaubt hast (jederzeit im Profil änderbar), geht eine verkleinerte Kopie ohne Metadaten an Google Gemini; Gesichter werden vorher auf deinem Gerät unkenntlich gemacht. Wir speichern diese Kopie nicht. Wählst du ein Bild aus deinen Fotos, sieht die App nur dieses eine Bild."),
         ("Keine Werbung, kein Tracking",
          "Keine Werbung, keine Analyse- oder Tracking-Dienste von Drittanbietern."),
         ("Löschen",

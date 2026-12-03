@@ -6,6 +6,8 @@ import {
   extractCandidateText,
   responseSchema,
   validateAlternativesResult,
+  validateExerciseChangeResult,
+  validateMachinePhotoResult,
   validateExplainResult,
   validateFoodResult,
   validateOnboardingResult,
@@ -244,4 +246,42 @@ test('onboarding_profile results keep valid facts and drop implausible ones', ()
   assert.equal(validateOnboardingResult({ goal: 'wings' }, keys).ok, false)
   assert.equal(validateOnboardingResult('nope', keys).ok, false)
   assert.equal(validateOnboardingResult({ benchmarks: [{ exercise_key: 'Squat', weight_kg: 100 }] }, keys).ok, true, 'reps default to 1')
+})
+
+test('exercise_change needs the exercise keys and keeps only offered ones', () => {
+  assert.equal(validateRequest({ task: 'exercise_change', input: 'Chest Press' }).ok, false)
+  const parsed = validateRequest({ task: 'exercise_change', input: ' LIFE FITNESS CHEST PRESS ', candidates: ['Machine Chest Press', 'Bench Press'] })
+  assert.equal(parsed.ok, true)
+  if (parsed.ok) {
+    assert.equal(parsed.value.input, 'LIFE FITNESS CHEST PRESS')
+    const schema = responseSchema(parsed.value) as { properties: { exercise_key: { enum: string[] } } }
+    assert.deepEqual(schema.properties.exercise_key.enum, ['Machine Chest Press', 'Bench Press'])
+  }
+  const keys = ['Machine Chest Press', 'Bench Press']
+  const good = validateExerciseChangeResult({ exercise_key: 'machine chest press', weight_kg: 50, reps: 10, setup: 'Life Fitness' }, keys)
+  assert.deepEqual(good, { ok: true, value: { exercise_key: 'Machine Chest Press', weight_kg: 50, reps: 10, setup: 'Life Fitness' } })
+  // Implausible numbers and long setup texts are dropped, never guessed.
+  const trimmed = validateExerciseChangeResult({ exercise_key: 'Bench Press', weight_kg: 900, reps: 3.5, setup: 'x'.repeat(80) }, keys)
+  assert.deepEqual(trimmed, { ok: true, value: { exercise_key: 'Bench Press' } })
+  assert.equal(validateExerciseChangeResult({ exercise_key: 'Pec Deck' }, keys).ok, false)
+  assert.equal(validateExerciseChangeResult({}, keys).ok, false)
+})
+
+test('machine_photo needs a base64 JPEG, keys and returns no training values', () => {
+  const keys = ['Machine Chest Press', 'Leg Press']
+  const jpeg = '/9j/4AAQSkZJRgABAQ' + 'A'.repeat(100)
+  assert.equal(validateRequest({ task: 'exercise_change', input: 'x', candidates: keys, image: jpeg }).ok, false, 'image only for photos')
+  assert.equal(validateRequest({ task: 'machine_photo', input: 'x', candidates: keys }).ok, false, 'photo required')
+  assert.equal(validateRequest({ task: 'machine_photo', input: 'x', candidates: keys, image: 'iVBORw0KGgo=' }).ok, false, 'PNG rejected')
+  assert.equal(validateRequest({ task: 'machine_photo', input: 'x', candidates: keys, image: '/9j/<script>' }).ok, false, 'not base64')
+  assert.equal(validateRequest({ task: 'machine_photo', input: 'x', candidates: keys, image: '/9j/' + 'A'.repeat(600_000) }).ok, false, 'too large')
+  const parsed = validateRequest({ task: 'machine_photo', input: 'CHEST PRESS', candidates: keys, image: jpeg })
+  assert.equal(parsed.ok, true)
+  if (parsed.ok) {
+    const schema = responseSchema(parsed.value) as { properties: Record<string, unknown> }
+    assert.deepEqual(Object.keys(schema.properties).sort(), ['confidence', 'exercise_key', 'setup'])
+  }
+  const result = validateMachinePhotoResult({ exercise_key: 'leg press', confidence: 0.8, weight_kg: 100, reps: 10, setup: 'Panatta' }, keys)
+  assert.deepEqual(result, { ok: true, value: { exercise_key: 'Leg Press', confidence: 0.8, setup: 'Panatta' } })
+  assert.equal(validateMachinePhotoResult({ exercise_key: 'Leg Press' }, keys).ok, false, 'confidence required')
 })

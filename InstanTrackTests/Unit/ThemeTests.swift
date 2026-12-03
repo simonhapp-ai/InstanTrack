@@ -9,7 +9,10 @@ final class ThemeTests: XCTestCase {
     func testDynamicColorsResolveOffTheMainThread() {
         let colors = [Theme.accentEdge, Theme.accentSoft, Theme.positive, Theme.positiveEdge, Theme.gold, Theme.goldEdge,
                       Theme.negative, Theme.negativeEdge, Theme.border, Theme.borderEdge, Theme.track,
-                      Theme.cardBackground, Theme.background, Theme.ink].map { UIColor($0) }
+                      Theme.cardBackground, Theme.background, Theme.ink,
+                      // 3D edges of icons and keys (crashed on 3 Dec 2026 when the provider was main-actor bound).
+                      Theme.accent.edge(0.4), Theme.training.edge(), Theme.positive.opacity(0.5).edge(0.2),
+                      Theme.bodyInk, Theme.bodyBase].map { UIColor($0) }
         let resolved = expectation(description: "resolved off main")
         DispatchQueue.global(qos: .userInitiated).async {
             for color in colors {

@@ -2,16 +2,15 @@ import SwiftUI
 import InstanTrackKit
 
 /// The first things to try. Until done, each one carries a red "!" wherever it can be started
-/// (LOS, "Essen eintragen", a muscle, an article, the profile) and in the Home checklist.
+/// (LOS, a muscle, an article, the profile) and in the Heute checklist.
 enum FirstStep: String, CaseIterable, Identifiable {
-    case workout, food, bodyMap, article, photo
+    case workout, bodyMap, article, photo
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .workout: "Starte dein erstes Training"
-        case .food: "Trag dein erstes Essen ein"
         case .bodyMap: "Tippe auf einen Muskel"
         case .article: "Lies einen Beitrag"
         case .photo: "Füg ein Profilfoto hinzu"
@@ -21,7 +20,6 @@ enum FirstStep: String, CaseIterable, Identifiable {
     var detail: String {
         switch self {
         case .workout: "Ein Tipp auf LOS – alles ist vorbereitet."
-        case .food: "Tippen, scannen oder einfach beschreiben."
         case .bodyMap: "Sieh, wie stark du bist und womit du startest."
         case .article: "Kurz erklärt: wie Muskeln wachsen und mehr."
         case .photo: "Damit es dein Profil wird."
@@ -31,7 +29,6 @@ enum FirstStep: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .workout: "bolt.fill"
-        case .food: "fork.knife"
         case .bodyMap: "figure.arms.open"
         case .article: "book.fill"
         case .photo: "person.crop.circle.fill"
@@ -42,13 +39,12 @@ enum FirstStep: String, CaseIterable, Identifiable {
 extension SessionServices {
     private func firstStepKey(_ step: FirstStep) -> String { "firstSteps.\(user.id.uuidString).\(step.rawValue)" }
 
-    /// Done from real data where possible (a workout, a food entry, a photo), else a flag.
+    /// Done from real data where possible (a workout, a photo), else a flag.
     func isDone(_ step: FirstStep, photos: ProfilePhotoStore) -> Bool {
         let _ = store.revision
         let _ = firstStepsRevision
         switch step {
         case .workout: return workout.isActive || !workoutRepository.completedWorkouts().isEmpty
-        case .food: return !nutrition.loggedDays(since: .distantPast).isEmpty
         case .photo: return photos.hasPhoto(for: user.id)
         case .bodyMap, .article: return defaults.bool(forKey: firstStepKey(step))
         }

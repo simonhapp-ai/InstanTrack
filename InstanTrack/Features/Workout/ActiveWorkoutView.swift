@@ -1,7 +1,8 @@
 import SwiftUI
 import InstanTrackKit
 
-/// The workout screen. Priority: exercise → last performance → current set → complete.
+/// The workout screen – shown by the Heute tab while a workout runs (no full-screen cover; the tabs
+/// stay). Three blocks: exercise → set (last time + today) → next exercise.
 struct ActiveWorkoutView: View {
     @Environment(AppModel.self) private var model
     @Environment(SessionServices.self) private var session
@@ -14,7 +15,6 @@ struct ActiveWorkoutView: View {
             if let summary = workout.lastSummary, !workout.isActive {
                 WorkoutSummaryView(summary: summary, celebration: workout.lastCelebration) {
                     workout.dismissSummary()
-                    model.isWorkoutPresented = false
                     model.selectedTab = .home
                 }
             } else if workout.isActive {
@@ -24,8 +24,6 @@ struct ActiveWorkoutView: View {
                         .navigationBarTitleDisplayMode(.inline)
                         .toolbar { toolbar }
                 }
-            } else {
-                Color.clear.onAppear { model.isWorkoutPresented = false }
             }
         }
         .sheet(isPresented: $isPickingExercise) {
@@ -40,7 +38,6 @@ struct ActiveWorkoutView: View {
     private var content: some View {
         if let entry = workout.currentEntry, let exercise = workout.exercise(for: entry) {
             ExerciseLogView(entry: entry, exercise: exercise)
-                .safeAreaInset(edge: .bottom) { exerciseBar }
         } else {
             SuggestedExercisesList { workout.addExercise($0) } onMore: { isPickingExercise = true }
         }
@@ -48,14 +45,7 @@ struct ActiveWorkoutView: View {
 
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
-        ToolbarItem(placement: .topBarLeading) {
-            Button {
-                model.isWorkoutPresented = false
-            } label: {
-                Image(systemName: "chevron.down")
-            }
-            .accessibilityLabel("Training minimieren")
-        }
+        StreakToolbarItem(streak: session.dailyStreak()) { model.isActivityCalendarPresented = true }
         ToolbarItem(placement: .principal) {
             WorkoutTimerView()
         }
@@ -66,11 +56,8 @@ struct ActiveWorkoutView: View {
                     .fontWeight(.semibold)
                     .accessibilityHint("Speichert \(workout.totalCompletedSets) Sätze und zeigt die Zusammenfassung")
             } else {
-                Button("Abbrechen") {
-                    workout.discardWorkout()
-                    model.isWorkoutPresented = false
-                }
-                .accessibilityHint("Noch keine Sätze – das Training wird verworfen")
+                Button("Abbrechen") { workout.discardWorkout() }
+                    .accessibilityHint("Noch keine Sätze – das Training wird verworfen")
             }
         }
         ToolbarItem(placement: .topBarTrailing) {
@@ -81,67 +68,9 @@ struct ActiveWorkoutView: View {
             }
             .accessibilityLabel("Weitere Optionen")
             .confirmationDialog("Training verwerfen?", isPresented: $isConfirmingFinish, titleVisibility: .visible) {
-                Button("Verwerfen", role: .destructive) {
-                    workout.discardWorkout()
-                    model.isWorkoutPresented = false
-                }
+                Button("Verwerfen", role: .destructive) { workout.discardWorkout() }
             } message: {
                 Text("\(workout.totalCompletedSets) Sätze werden gelöscht.")
-            }
-        }
-    }
-
-    /// Exercises in this workout + one-tap "next" suggestion.
-    private var exerciseBar: some View {
-        ScrollViewReader { proxy in
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(workout.entries) { entry in
-                        let isCurrent = entry.id == workout.currentEntryId
-                        let count = workout.completedSets(for: entry.id).count
-                        Button {
-                            workout.select(entryId: entry.id)
-                        } label: {
-                            HStack(spacing: 6) {
-                                Text(workout.exercise(for: entry)?.title ?? "Übung").lineLimit(1)
-                                if count > 0 {
-                                    Text("\(count)").font(.caption.weight(.bold)).monospacedDigit()
-                                        .padding(.horizontal, 6).padding(.vertical, 2)
-                                        .background(.thinMaterial, in: Capsule())
-                                }
-                            }
-                            .font(.subheadline.weight(.bold))
-                            .padding(.horizontal, 14).frame(minHeight: 41)
-                        }
-                        .buttonStyle(.chunky(isCurrent ? .primary : .neutral))
-                        .id(entry.id)
-                        .accessibilityLabel("\(workout.exercise(for: entry)?.title ?? "Übung"), \(count) Sätze")
-                        .accessibilityAddTraits(isCurrent ? .isSelected : [])
-                    }
-                    if let next = workout.nextSuggestedExercise {
-                        Button {
-                            workout.addExercise(next)
-                        } label: {
-                            Label("Nächste: \(next.title)", systemImage: "arrow.right")
-                                .font(.subheadline.weight(.bold))
-                                .padding(.horizontal, 14).frame(minHeight: 41)
-                        }
-                        .buttonStyle(.tile())
-                    }
-                    Button {
-                        isPickingExercise = true
-                    } label: {
-                        Image(systemName: "plus").font(.subheadline.weight(.heavy)).frame(width: 41, height: 41)
-                    }
-                    .buttonStyle(.tile())
-                    .accessibilityLabel("Übung hinzufügen")
-                }
-                .padding(.horizontal)
-                .padding(.vertical, 8)
-            }
-            .background(.bar)
-            .onChange(of: workout.currentEntryId) { _, id in
-                if let id { withAnimation { proxy.scrollTo(id, anchor: .center) } }
             }
         }
     }

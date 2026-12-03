@@ -1,0 +1,7 @@
+// Copy to Config/Local.xcconfig (git-ignored) and fill in.
+// NEVER put the secret / service-role key here – it would end up in the app binary.
+// "//" starts a comment in xcconfig files, hence the $() trick in the URL.
+
+SUPABASE_URL = https:/$()/YOUR-PROJECT-REF.supabase.co
+SUPABASE_PUBLISHABLE_KEY = sb_publishable_xxx
+INSTANTRACK_DEVELOPMENT_TEAM = YOURTEAMID

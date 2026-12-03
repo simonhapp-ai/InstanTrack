@@ -106,9 +106,10 @@ public enum DetailMuscle: String, CaseIterable, Sendable, Hashable, Identifiable
         case .quads: [.squat, .kneeExtension, .lunge]
         case .adductors: [.squat, .lunge]
         case .shins, .calves: [.calfRaise]
-        case .upperTraps: [.hinge, .horizontalPull]
+        // Rows: mid back and lats do the work – the upper traps only hold (hinge, shrugs).
+        case .upperTraps: [.hinge]
         case .midBack: [.horizontalPull, .rearDeltFly]
-        case .lats: [.verticalPull]
+        case .lats: [.verticalPull, .horizontalPull]
         case .lowerBack: [.hinge]
         case .glutes: [.hipExtension, .hinge, .lunge]
         case .hamstrings: [.hinge, .kneeFlexion]
@@ -153,6 +154,29 @@ public enum DetailMuscle: String, CaseIterable, Sendable, Hashable, Identifiable
             return score
         }
         return Array(matching.sorted { score($0) > score($1) || (score($0) == score($1) && $0.name < $1.name) }.prefix(3))
+    }
+
+    /// The fine muscles an exercise trains – for the exercise graphic in the workout.
+    /// Main: the muscles of its main group that this movement trains most (reverse flys → rear delts,
+    /// incline press → upper chest); a group without a matching muscle shows its first one.
+    /// Helpers: the same for the secondary groups, plus forearms/adductors when the movement uses them.
+    public static func trained(by exercise: ExerciseDefinition) -> (main: Set<DetailMuscle>, helpers: Set<DetailMuscle>) {
+        func muscles(of group: MuscleGroup) -> Set<DetailMuscle> {
+            let inGroup = allCases.filter { $0.group == group }
+            let matching = inGroup.filter { $0.patterns.contains(exercise.movementPattern) }
+            if !matching.isEmpty { return Set(matching) }
+            return Set(inGroup.prefix(1))
+        }
+        let main = muscles(of: exercise.muscleGroup)
+        var helpers = Set(exercise.secondaryMuscles.filter { $0 != exercise.muscleGroup }.flatMap { muscles(of: $0) })
+        helpers.formUnion(allCases.filter { $0.group == nil && $0.patterns.contains(exercise.movementPattern) })
+        return (main, helpers.subtracting(main))
+    }
+
+    /// The side that shows most of the main muscles.
+    public static func side(showing muscles: Set<DetailMuscle>) -> BodyMapSide {
+        let back = muscles.filter { $0.preferredSide == .back }.count
+        return back > muscles.count - back ? .back : .front
     }
 
     /// The muscle that is drawn as `region` on the overview (coarse regions → their fine muscles).

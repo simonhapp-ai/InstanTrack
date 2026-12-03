@@ -15,6 +15,7 @@ public enum SyncEntityType: String, Codable, CaseIterable, Sendable {
     case conversionPreference = "user_conversion_preferences"
     case trainingPlan = "training_plans"
     case sportActivity = "sport_activities"
+    case dailyCheckIn = "daily_checkins"
 
     public var tableName: String { rawValue }
 }
@@ -77,6 +78,10 @@ public protocol SupabaseRow: Codable {
 }
 
 extension UserProfile: SupabaseRow {
+    public static var tableColumns: [String] { CodingKeys.allCases.map(\.stringValue) }
+}
+
+extension DailyCheckIn: SupabaseRow {
     public static var tableColumns: [String] { CodingKeys.allCases.map(\.stringValue) }
 }
 

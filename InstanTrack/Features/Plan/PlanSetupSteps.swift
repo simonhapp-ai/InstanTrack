@@ -219,7 +219,8 @@ struct PlannedExerciseRow: View {
     @Environment(SessionServices.self) private var session
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline) {
+        HStack(alignment: .center, spacing: 10) {
+            ExerciseThumb(exercise: exercise, size: 40)
             VStack(alignment: .leading, spacing: 1) {
                 Text(exercise.title).font(.subheadline)
                 Text("\(planned.sets) × \(planned.repMin)–\(planned.repMax)\(exercise.unitType == .duration ? " s" : "")"

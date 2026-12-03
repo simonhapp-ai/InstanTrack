@@ -3,6 +3,12 @@
 Product thesis: *You train. We remember everything.* The app must feel like a fast personal
 training assistant, never like a database.
 
+**MVP scope (since 2 Dec 2026):** flexible, simple training tracking with a clean structure and the
+strength profile. **No calorie tracking in this app** – it becomes a separate app of the Instan series.
+The full version with the calorie tracker is archived (`Archiv/InstanTrack-mit-Ernaehrung`, git tag
+`archiv/mit-ernaehrung`); the Supabase food tables stay but the app no longer shows them. Sleep, steps,
+food and feeling only appear condensed in the "Dein Tag" box on Heute – never as their own feature.
+
 ## Non-negotiables
 
 1. **Local first.** A set is saved to SwiftData before anything else. Never `await` the network
@@ -65,20 +71,58 @@ training assistant, never like a database.
   `.primary`, `.secondary`, `.success`, `.chunky(…)`, `.tile(selected:)`, `.chunkyCircle()`;
   progress via `ChunkyProgressBar`/`ProgressRing`. No ad-hoc button backgrounds. Animation curves come
   from `Theme.Motion` (`standard`, `focus`, `flip`, `step`), colours/radii from `Theme` – no local magic numbers.
-* **Tasteful, non-blocking gamification.** Allowed: food and training streaks, daily macro/volume
+* **Tasteful, non-blocking gamification.** Allowed: the daily streak (training or check-in), volume
   progress rings, subtle PR celebrations (short glow + haptic on a new best), milestone cards in
-  the workout summary, the coach/mascot on resting/overview screens (Home, Nutrition – never in
-  the set logger). Forbidden: blocking popups during a workout, extra mandatory taps, cluttered
+  the workout summary, the coach/mascot on resting/overview screens (Heute – never in the set logger). Forbidden: blocking popups during a workout, extra mandatory taps, cluttered
   screens. Streak/trend/PR logic is deterministic and lives in `InstanTrackKit`.
 
-## Energy & calendar
+## Heute, check-in & streak
 
-* Calories/macros come from `EnergyTargetEngine` (InstanTrackKit) via `EnergyService` / `session.energyGoal(on:)`:
-  desired body weight → direction and pace, plus that day's steps (Health, or typed – typed wins), training
-  minutes from finished workouts (≤ 180/day) and extra activity. `profile.calorieTarget` set = manual mode.
-  Never read `profile.calorieTarget` directly in views – always go through `energyGoal`.
-* Colour rule: **food = orange (`Theme.accent`), training = blue (`Theme.training`)** – calendar dots, rings, stats.
-  Macro tags: protein green, carbs gold, fat orange (`MacroTag.color`).
+* Tab "Heute" (was Home): top bar streak (`StreakBadge` → `StreakCalendarView`; in toolbars via `StreakToolbarItem`
+  – its own `.toolbarKey` capsule, never inside the iOS 26 glass pill), strength development
+  (`StrengthTrendBadge`, `session.strengthTrend()` – 4-week change of trained families) and the profile; then
+  "Hi …" + coach bubble, today's training with LOS, the strength summary and **"Dein Tag"** (`WellbeingCard`, after
+  the user's mockup): the coach in today's feeling colour inside a ring of the five signals (feeling, food, weight,
+  steps, sleep), the feeling big + "x/5 Signale", one bar per signal (missing = dashed), the `Recovery.level` capsule
+  (tap = why), and a 2×2 grid of `DayTile`s (missing ones dashed with "+ Eintragen"/"+ Verbinden"). Sleep can be typed
+  by hand when Health has none (`LogSleepView`, device only).
+* Icons: colourful 3D `IconTile`s (soft tinted face, darker edge, SF Symbol "extruded" by a darker copy, small
+  highlight – flat colours only, stronger edge/extrusion in dark mode) instead of plain glyphs; colours from `Theme`
+  (`Theme.night` for sleep). Exercises use `ExerciseIcon` (figure by movement, colour by muscle group, equipment
+  badge) unless the user has a photo. No generic/AI-looking icon sets. Rules: `docs/design-prinzipien.md`.
+* **Daily check-in** (`DailyCheckInView`) on the first open of a day (`AppModel.promptCheckInIfNeeded`, never
+  over a workout/intro/sheet, once per day): big colour slider with five levels (`Feeling`: krank dark red ·
+  sehr schlapp orange-red · bisschen müde yellow · normal green · kraftvoll dark green, `Theme.feeling*`) and an
+  optional food status (`FoodStatus`). Synced to `daily_checkins` (one row per user and day, id from user + day).
+* **Daily streak** (`DailyStreak`, Kit): a planned training day counts once the training is fully logged
+  (`TrainingCompletion`: every planned exercise – or the one switched to – with all planned sets); "krank" makes it
+  a rest day; free days count with the check-in (or any training). Today open never breaks it.
+* **While a workout runs, Heute *is* the workout** (`HomeView` shows `ActiveWorkoutView`, no full-screen cover;
+  the tabs stay). `AppModel.isWorkoutPresented` only means "switch to Heute". Three blocks only
+  (`ExerciseLogView`): **Übung** (`ExerciseFocusCard`: name, "wo" + setup, plain explanation, the comic
+  `MuscleGroupGraphic` of the fine muscles the movement trains; keys Wechseln · Einsprechen · Fotografieren),
+  **Satz** (`SetCard`: "Satz n von m" + dots, the same set last time, `SetGoal` "Neuer PR-Vorschlag"/"Ziel heute"
+  – tap to take –, steppers with "Vorher", "Satz n abschließen", rest/calibration; extras in "…"), **Nächste Übung**
+  (`NextExerciseCard`: next open entry, overview menu, "+ Übung", dictation).
+* **Only the planned sets.** `WorkoutService.completeSet` refuses a set beyond `plannedSets`; after the last one the
+  workout moves on to `nextOpenEntry` by itself (also from the lock screen), the next exercise shows "✓ X geschafft"
+  (`lastFinish`) and the rest keeps running there (`restAnchor`). Nothing open → it stays, "Alles geschafft · Beenden"
+  (no auto-added suggestion). One more set only explicitly via "…" → "Satz dazu". No drop sets for now.
+* Wechseln shows the alternatives **in the block** as a grid that fills the width and grows downwards
+  (`AlternativesGrid`, up to 8 + "Alle Übungen").
+* Voice/photo change (`ExerciseChangeFlow`): on the device first (`ExerciseChangeMatcher.fromSpeech` /
+  `MachineLabelReader` (Vision OCR) + `fromLabel`). Voice: only when that finds nothing one Gemini call
+  `exercise_change` with **text only** (never audio). Photo: "Fotografieren" turns the block into a live camera field
+  (`MachinePhotoField` + `MachineCamera`, "Aus Fotos" fallback); the photo goes to Gemini (`machine_photo`) **only with
+  consent** (`ExerciseChangeFlow.photoConsentKey`, asked once inside the block, toggle in Einstellungen →
+  Maschinenfotos) and only prepared by `PhotoPrivacy` (faces pixelated + blurred, ≤ 1 024 px, JPEG ≤ 380 KB, no
+  metadata); without consent only the read text. A photo answer never sets weight/reps, confidence < 0.5 is dropped.
+  The key must come from the library. Always a proposal in the block, nothing changes before "Übernehmen"
+  (`WorkoutService.applyChange`; said weight/reps win). Bump `PrivacyPolicy.version` when this changes (now 1.2).
+  Exercise photos and setup notes ("Life Fitness · Sitz 4") live in `ExercisePhotoStore` – **on the device**, one per
+  exercise, also shown in the plan.
+* Food will later come from the nutrition app / other trackers via an API; until then only the check-in status.
+* Colour rule: training = blue (`Theme.training`), brand orange for actions and the streak.
 
 ## Plans & adapted weeks
 
@@ -121,7 +165,7 @@ training assistant, never like a database.
 
 ## Navigation (from the UI sketch)
 
-Tabs: Home · Plan · Verstehen · Fortschritt. Home toolbar: food + 7-day progress (left), profile
+Tabs: Heute · Plan · Verstehen · Fortschritt. Heute toolbar: streak + strength development (left), profile
 (right). Settings live in the profile. The body map (`MuscleMapView` + `BodyMapShapes.swift`) is a native
 2D vector athlete in SwiftUI (no SceneKit) with **21 fine muscles** (`DetailMuscle`: upper/mid/lower chest,
 front/side/rear delts, traps, mid back, lats, lower back, forearms …) in **9 grid areas** (`BodyZone`).
@@ -155,10 +199,9 @@ the chevron goes one level up, a tap beside the body goes back to the whole body
 
 * Screens are `ScrollView` + `CardSection`/`CardRow`, choices are `SegmentTiles`/`TileChoice`/`ChoiceChip`.
   Remaining `List`/`Form` screens use `.themedList()` until they are rebuilt.
-* Food search uses the new Open Food Facts search (`search.openfoodfacts.org`); hits without nutrition values
-  load them by barcode on tap.
 
-Debug screenshots without tapping: launch with `-uiPreview home|plan|understand|progress|profile|week|nutrition|nutrition-history|calendar|workout|onboarding|week-adjust|week-adjust-preview|plan-adapted|plan-sports|plan-setup|sport-session|welcome|login|intro-<plan|understand|progress>|entry`
+
+Debug screenshots without tapping: launch with `-uiPreview home|plan|understand|progress|profile|week|checkin|calendar|workout|workout-next|workout-advance|workout-switch|workout-listening|workout-camera|workout-consent|workout-proposal|workout-notfound|onboarding|week-adjust|week-adjust-preview|plan-adapted|plan-sports|plan-setup|sport-session|welcome|login|intro-<plan|understand|progress>|entry|home-day`
 (onboarding stages: `onboarding-tap|anchors|voice|voicedemo|confirm|final|photo|account`, `tap` starts on the sport step; body map: `understand[-<zone>[-<muscle>]]`, e.g. `understand-chest-upperChest`; profile pages: `profile-goal|personal|settings`).
 After every UI change render the affected previews in light **and** dark mode and look at them.
 

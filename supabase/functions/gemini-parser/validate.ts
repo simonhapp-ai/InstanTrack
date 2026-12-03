@@ -1,7 +1,7 @@
 // Pure validation + prompt logic for the gemini-parser function.
 // No runtime imports, so it runs under Deno (Edge Functions) and Node (tests).
 
-export const TASKS = ['food_parse', 'exercise_alternatives', 'explain', 'onboarding_profile'] as const
+export const TASKS = ['food_parse', 'exercise_alternatives', 'explain', 'onboarding_profile', 'exercise_change', 'machine_photo'] as const
 export type Task = (typeof TASKS)[number]
 
 export const FOOD_UNITS = ['g', 'ml', 'piece', 'slice', 'serving'] as const
@@ -18,12 +18,20 @@ export const LIMITS = {
   maxQuestionLength: 300,
   maxAnswerLength: 1500,
   maxRelated: 3,
+  maxSetupLength: 60,
+  /** Base64 of a JPEG ≤ ~380 KB (scaled down, faces hidden on the device). */
+  maxImageBase64: 520_000,
+  /** Whole request body for text-only tasks / with a photo. */
+  maxTextBody: 8_192,
+  maxPhotoBody: 560_000,
 }
 
 export interface ParserRequest {
   task: Task
   input: string
   candidates?: string[]
+  /** Only for machine_photo: base64 JPEG. */
+  image?: string
 }
 
 export interface FoodItem {
@@ -66,6 +74,16 @@ export interface OnboardingResult {
   benchmarks?: OnboardingBenchmark[]
 }
 
+/** Changing the running exercise: spoken text or the OCR text of a machine label → one exercise. */
+export interface ExerciseChangeResult {
+  exercise_key: string
+  weight_kg?: number
+  reps?: number
+  setup?: string
+  /** machine_photo only: how sure the model is that the photo shows this exercise's equipment. */
+  confidence?: number
+}
+
 export type Result<T> = { ok: true; value: T } | { ok: false; error: string }
 
 const ok = <T>(value: T): Result<T> => ({ ok: true, value })
@@ -78,11 +96,12 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 /** Validates and normalises the request body. Anything unexpected is rejected. */
 export function validateRequest(body: unknown): Result<ParserRequest> {
   if (!isRecord(body)) return fail('Body must be a JSON object.')
-  const allowedKeys = new Set(['task', 'input', 'candidates'])
+  const allowedKeys = new Set(['task', 'input', 'candidates', 'image'])
   for (const key of Object.keys(body)) {
     if (!allowedKeys.has(key)) return fail(`Unknown field "${key}".`)
   }
-  const { task, input, candidates } = body
+  const { task, input, candidates, image } = body
+  if (image !== undefined && task !== 'machine_photo') return fail('"image" is only allowed for machine_photo.')
   if (typeof task !== 'string' || !(TASKS as readonly string[]).includes(task)) {
     return fail(`"task" must be one of: ${TASKS.join(', ')}.`)
   }
@@ -121,6 +140,28 @@ export function validateRequest(body: unknown): Result<ParserRequest> {
     return ok({ task: 'onboarding_profile', input: trimmed, candidates: keys })
   }
 
+  if (task === 'exercise_change' || task === 'machine_photo') {
+    // candidates = the exercise keys the app can track (stable English names).
+    if (!Array.isArray(candidates) || candidates.length === 0 || candidates.length > LIMITS.maxCandidates) {
+      return fail(`"candidates" must be 1–${LIMITS.maxCandidates} exercise keys for ${task}.`)
+    }
+    const keys: string[] = []
+    for (const candidate of candidates) {
+      if (typeof candidate !== 'string' || candidate.trim().length === 0 || candidate.length > LIMITS.maxCandidateLength) {
+        return fail('Invalid exercise key.')
+      }
+      if (!keys.includes(candidate.trim())) keys.push(candidate.trim())
+    }
+    if (task === 'machine_photo') {
+      if (typeof image !== 'string' || image.length === 0) return fail('"image" (base64 JPEG) is required for machine_photo.')
+      if (image.length > LIMITS.maxImageBase64) return fail('"image" is too large.')
+      if (!/^[A-Za-z0-9+/]+={0,2}$/.test(image)) return fail('"image" must be base64.')
+      if (!image.startsWith('/9j/')) return fail('"image" must be a JPEG.')
+      return ok({ task: 'machine_photo', input: trimmed, candidates: keys, image })
+    }
+    return ok({ task: 'exercise_change', input: trimmed, candidates: keys })
+  }
+
   if (task === 'exercise_alternatives') {
     if (!Array.isArray(candidates) || candidates.length === 0) {
       return fail('"candidates" must be a non-empty array for exercise_alternatives.')
@@ -141,6 +182,29 @@ export function validateRequest(body: unknown): Result<ParserRequest> {
 
 /** Structured-output schema passed to Gemini (OpenAPI subset). */
 export function responseSchema(request: ParserRequest): Record<string, unknown> {
+  if (request.task === 'machine_photo') {
+    return {
+      type: 'OBJECT',
+      properties: {
+        exercise_key: { type: 'STRING', enum: request.candidates ?? [] },
+        setup: { type: 'STRING' },
+        confidence: { type: 'NUMBER' },
+      },
+      required: ['exercise_key', 'confidence'],
+    }
+  }
+  if (request.task === 'exercise_change') {
+    return {
+      type: 'OBJECT',
+      properties: {
+        exercise_key: { type: 'STRING', enum: request.candidates ?? [] },
+        weight_kg: { type: 'NUMBER' },
+        reps: { type: 'INTEGER' },
+        setup: { type: 'STRING' },
+      },
+      required: ['exercise_key'],
+    }
+  }
   if (request.task === 'onboarding_profile') {
     const exerciseKey: Record<string, unknown> = { type: 'STRING' }
     if (request.candidates && request.candidates.length > 0) exerciseKey.enum = request.candidates
@@ -218,6 +282,23 @@ export function responseSchema(request: ParserRequest): Record<string, unknown> 
 }
 
 export function systemInstruction(task: Task): string {
+  if (task === 'machine_photo') {
+    return [
+      'Du siehst das Foto einer Trainingsmaschine oder eines Trainings-Setups im Fitnessstudio (Gesichter sind unkenntlich gemacht).',
+      'Wähle genau EINE Übung, exercise_key exakt aus der Liste – die, die man an diesem Gerät typischerweise macht.',
+      'confidence: 0 bis 1, wie sicher das Gerät zu dieser Übung passt; unter 0.5, wenn kein passendes Gerät zu sehen ist.',
+      'setup: Hersteller/Modell nur, wenn es auf dem Foto lesbar ist (höchstens 60 Zeichen). Nichts erfinden, keine Gewichte, keine Personen beschreiben.',
+    ].join(' ')
+  }
+  if (task === 'exercise_change') {
+    return [
+      'Jemand ändert im laufenden Krafttraining die Übung. Der Text ist gesprochen (Spracherkennung, Deutsch)',
+      'oder die erkannte Schrift auf dem Schild einer Trainingsmaschine (OCR, oft Englisch, Herstellername).',
+      'Wähle genau EINE Übung, exercise_key exakt aus der Liste – die, die gemeint ist oder zur Maschine passt.',
+      'weight_kg und reps nur, wenn ausdrücklich genannt. setup: Hersteller/Modell oder eine genannte Einstellung',
+      '(z. B. "Life Fitness", "Sitz 4") – höchstens 60 Zeichen, nur was im Text steht. Nichts erfinden.',
+    ].join(' ')
+  }
   if (task === 'onboarding_profile') {
     return [
       'Du liest eine kurze, gesprochene Selbstvorstellung für eine Krafttrainings-App (Deutsch, Spracherkennung, evtl. Tippfehler).',
@@ -261,6 +342,10 @@ export function systemInstruction(task: Task): string {
 
 export function userPrompt(request: ParserRequest): string {
   if (request.task === 'food_parse') return request.input
+  if (request.task === 'exercise_change') return `${request.input}\n\nÜbungen: ${(request.candidates ?? []).join(' | ')}`
+  if (request.task === 'machine_photo') {
+    return `Erkannter Text auf dem Foto: ${request.input}\n\nÜbungen: ${(request.candidates ?? []).join(' | ')}`
+  }
   if (request.task === 'onboarding_profile') {
     const keys = request.candidates ?? []
     return keys.length > 0 ? `${request.input}\n\nÜbungen: ${keys.join(' | ')}` : request.input
@@ -353,6 +438,33 @@ export function validateOnboardingResult(raw: unknown, exerciseKeys: string[]): 
   if (benchmarks.length > 0) out.benchmarks = benchmarks
   for (const key of Object.keys(out) as (keyof OnboardingResult)[]) if (out[key] === undefined) delete out[key]
   if (Object.keys(out).length === 0) return fail('No onboarding facts found.')
+  return ok(out)
+}
+
+/** Validates an exercise change: the key must be offered, numbers plausible, setup short (else dropped). */
+export function validateExerciseChangeResult(raw: unknown, exerciseKeys: string[]): Result<ExerciseChangeResult> {
+  if (!isRecord(raw) || typeof raw.exercise_key !== 'string') return fail('Missing "exercise_key".')
+  const allowed = new Map(exerciseKeys.map((key) => [key.toLowerCase(), key]))
+  const key = allowed.get(raw.exercise_key.trim().toLowerCase())
+  if (!key) return fail('Unknown exercise.')
+  const out: ExerciseChangeResult = { exercise_key: key }
+  const kg = toNumber(raw.weight_kg)
+  if (kg !== null && kg >= 0 && kg <= 500) out.weight_kg = kg
+  const reps = toNumber(raw.reps)
+  if (reps !== null && Number.isInteger(reps) && reps >= 1 && reps <= 50) out.reps = reps
+  const setup = typeof raw.setup === 'string' ? raw.setup.trim() : ''
+  if (setup.length > 0 && setup.length <= LIMITS.maxSetupLength) out.setup = setup
+  return ok(out)
+}
+
+/** Validates a machine photo answer: like exercise_change, but never weights/reps, and a confidence is required. */
+export function validateMachinePhotoResult(raw: unknown, exerciseKeys: string[]): Result<ExerciseChangeResult> {
+  const base = validateExerciseChangeResult(raw, exerciseKeys)
+  if (!base.ok) return base
+  const confidence = isRecord(raw) ? toNumber(raw.confidence) : null
+  if (confidence === null || confidence < 0 || confidence > 1) return fail('Missing "confidence".')
+  const out: ExerciseChangeResult = { exercise_key: base.value.exercise_key, confidence }
+  if (base.value.setup) out.setup = base.value.setup
   return ok(out)
 }
 

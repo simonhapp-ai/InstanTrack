@@ -104,9 +104,9 @@ struct ProfilePhotoPicker: View {
         if let cameraMessage { return cameraMessage }
         if !CameraAccess.isAvailable { return "Auf diesem Gerät gibt es keine Kamera – wähle ein Foto aus." }
         return switch CameraAccess.status {
-        case .authorized: "Erlaubt – für Profilfoto und Barcodes."
+        case .authorized: "Erlaubt – für Profilfoto und Fotos deiner Trainingsgeräte."
         case .denied, .restricted: "Nicht erlaubt – änderbar in den iOS-Einstellungen."
-        default: "Wird gefragt, wenn du ein Foto aufnimmst. Auch für Barcodes beim Essen."
+        default: "Wird gefragt, wenn du ein Foto aufnimmst – fürs Profilfoto oder dein Trainingsgerät."
         }
     }
 
@@ -133,15 +133,17 @@ struct ProfilePhotoPicker: View {
     }
 }
 
-/// The system camera (front camera, square crop by the system editor).
+/// The system camera: front camera with a square crop for the avatar, the back camera without
+/// cropping for machines and exercise setups.
 struct CameraCapture: UIViewControllerRepresentable {
+    var front = true
     let onFinish: (UIImage?) -> Void
 
     func makeUIViewController(context: Context) -> UIImagePickerController {
         let picker = UIImagePickerController()
         picker.sourceType = .camera
-        if UIImagePickerController.isCameraDeviceAvailable(.front) { picker.cameraDevice = .front }
-        picker.allowsEditing = true
+        if front, UIImagePickerController.isCameraDeviceAvailable(.front) { picker.cameraDevice = .front }
+        picker.allowsEditing = front
         picker.delegate = context.coordinator
         return picker
     }

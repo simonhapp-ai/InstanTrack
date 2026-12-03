@@ -13,7 +13,7 @@ final class SportPlanIntegrationTests: XCTestCase {
             user: AuthUser(id: UUID(), email: nil, isLocalOnly: true), context: ModelContext(container), supabase: nil,
             configuration: .preview, analytics: LocalProductAnalytics(), liveActivity: NoopLiveActivityController(),
             widgetPublisher: NoopWidgetSnapshotPublisher(), health: MockHealthDataService(),
-            foodLookup: OpenFoodFactsClient(), defaults: isolatedDefaults()
+            defaults: isolatedDefaults()
         )
         session.updateProfile { $0.experience = .oneToThreeYears }
         return session
@@ -44,13 +44,13 @@ final class SportPlanIntegrationTests: XCTestCase {
         XCTAssertEqual(session.plans.plans().filter(\.isActive).count, 1)
     }
 
-    func testLoggedRunCountsForEnergyCalendarAndWeek() throws {
+    func testLoggedRunCountsForTheStreakAndWeek() throws {
         let session = try makeSession()
         let plan = session.createPlan(from: PlanRequest(
             location: .gym, equipment: AvailableEquipment.typicalGym, weekdays: [1, 3, 5], sessionMinutes: 45,
             experience: .oneToThreeYears, goal: .maintenance, disciplines: [.running]))
         let planned = try XCTUnwrap(plan.days.first?.workout)
-        XCTAssertEqual(session.trainingMinutes(on: .now), 0)
+        XCTAssertFalse(session.streakDay().trainedAny)
 
         // Shortly after midnight would still be "today".
         let start = Calendar.current.startOfDay(for: .now).addingTimeInterval(60)
@@ -58,13 +58,13 @@ final class SportPlanIntegrationTests: XCTestCase {
             userId: session.user.id, discipline: .running, title: planned.title, startedAt: start, durationSeconds: 1_800,
             distanceMeters: 5_200, effort: 3, plannedWorkoutId: planned.id, blocksCompleted: 1, blocksPlanned: 1))
 
-        XCTAssertEqual(session.trainingMinutes(on: .now), 30, accuracy: 0.01)
+        XCTAssertTrue(session.streakDay().trainedAny)
         XCTAssertTrue(session.trainedWeekdays().contains(TrainingPlan.weekday(of: .now)))
         XCTAssertEqual(session.workout.sportActivities().count, 1)
         XCTAssertEqual(session.workout.lastSportActivity(for: planned)?.distanceMeters, 5_200)
         XCTAssertEqual(session.workout.lastSportActivity(for: planned)?.paceText, "5:46 min/km")
-        let today = session.activityCalendar(month: .now).first { Calendar.current.isDateInToday($0.date) }
-        XCTAssertEqual(today?.training, .done)
+        // A free day with a run counts for the streak.
+        if session.plans.currentPlan()?.day(on: .now) == nil { XCTAssertTrue(session.streakDay().counts) }
     }
 
     func testSportSessionsSyncAndAMissingTableDoesNotBlockTheRest() async throws {

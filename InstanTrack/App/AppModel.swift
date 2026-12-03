@@ -25,25 +25,31 @@ final class AppModel {
     /// Shows the sign-in screen instead of the onboarding (returning users).
     var wantsSignIn = false
     var selectedTab: AppTab = .home
-    var isWorkoutPresented = false
+    /// The workout lives in the Heute tab: "presenting" it means switching there. Reading it says
+    /// whether the user is looking at the running workout right now.
+    var isWorkoutPresented: Bool {
+        get { selectedTab == .home && (session?.workout.isActive ?? false) }
+        set { if newValue { selectedTab = .home } }
+    }
     /// A run / ride / Hyrox session from the plan (blocks instead of sets).
     var sportSession: PlannedWorkout?
     var isStartWorkoutPresented = false
     /// "Eintragen": build a training yourself – dictated or picked – and save or start it.
     var isEntryPresented = false
     var isProfilePresented = false
-    var isNutritionPresented = false
     var isWeekProgressPresented = false
-    /// Month view behind the streak badge (food + training per day).
+    /// Month view behind the streak badge (which days counted).
     var isActivityCalendarPresented = false
-    /// `-uiPreview nutrition-history` opens the food history directly (screenshots only).
-    var opensFoodHistory = false
+    /// The daily check-in ("Wie geht's dir heute?") – first open of a day.
+    var isCheckInPresented = false
     /// Re-running the onboarding for an existing account (from the profile).
     var isOnboardingReplayPresented = false
     /// One-time explanation of a tab (Plan, Verstehen, Fortschritt) on its first visit.
     var tabIntro: TabIntro?
     /// Screenshots don't show the one-time tab intros (except `-uiPreview intro-<tab>`).
     @ObservationIgnored private var suppressesIntros = false
+    /// Screenshots don't get the daily check-in either (except `-uiPreview checkin`).
+    @ObservationIgnored private var suppressesCheckIn = false
     #if DEBUG
     /// `-uiPreview onboarding-<stage>` opens the quick onboarding at that stage (screenshots only).
     var onboardingPreviewStage: String?
@@ -54,6 +60,8 @@ final class AppModel {
     var weekAdjustPreview: (text: String, scrolls: Bool)?
     /// `-uiPreview plan-setup`: the plan setup opens on "Was willst du trainieren?".
     var opensPlanSetup = false
+    /// `-uiPreview home-day`: Heute scrolled to "Dein Tag" with a check-in (screenshots only).
+    var scrollsToDayCard = false
     /// `-uiPreview entry`: the "Eintragen" sheet with a dictated training (screenshots only).
     var entryPreviewText: String?
     /// `-uiPreview profile-goal|personal|settings`: the profile with that page open.
@@ -69,7 +77,6 @@ final class AppModel {
     @ObservationIgnored private let liveActivity: LiveActivityControlling
     @ObservationIgnored private let widgetPublisher: WidgetSnapshotPublishing
     @ObservationIgnored let health: HealthDataService
-    @ObservationIgnored private let foodLookup: FoodLookupService
     @ObservationIgnored private var launchTask: Task<Void, Never>?
     @ObservationIgnored private let defaults: UserDefaults
     /// Profile photos on this device (onboarding photo waits until an account starts).
@@ -116,7 +123,6 @@ final class AppModel {
         self.liveActivity = LiveActivityController(analytics: analytics)
         self.widgetPublisher = WidgetSnapshotPublisher()
         self.health = HealthKitService(defaults: defaults)
-        self.foodLookup = OpenFoodFactsClient(configuration: configuration.openFoodFacts)
 
         // Live Activity / widget buttons run App Intents in this process and land here.
         WorkoutIntentBridge.handler = { [weak self] action in
@@ -138,11 +144,12 @@ final class AppModel {
 
     func launch() async {
         #if DEBUG
-        // Screenshot/QA helper: `-uiPreview home|plan|understand|progress|profile|week|nutrition|workout|onboarding`.
+        // Screenshot/QA helper: `-uiPreview home|plan|understand|progress|profile|week|checkin|workout|onboarding`.
         if let screen = defaults.string(forKey: "uiPreview") {
             // Screenshots skip the consent screen (not stored), except the welcome screen itself.
             hasAcceptedPrivacy = screen != "welcome"
             suppressesIntros = !screen.hasPrefix("intro-")
+            suppressesCheckIn = screen != "checkin"
             if screen == "welcome" { replaysIntroAnimation = true; phase = .signedOut; return }
             if screen == "login" { hasCompletedOnboarding = true; wantsSignIn = true; phase = .signedOut; return }
             applyPreview(screen)
@@ -236,6 +243,7 @@ final class AppModel {
             session.store.eraseAllLocalData()
         }
         photos.remove(for: session.user.id)
+        session.exercisePhotos.removeAll()
         widgetPublisher.publish(.inactive)
         liveActivity.end(finalState: nil)
         resetPresentation()
@@ -245,10 +253,22 @@ final class AppModel {
     private func resetPresentation() {
         isWorkoutPresented = false
         isProfilePresented = false
-        isNutritionPresented = false
         isWeekProgressPresented = false
         isActivityCalendarPresented = false
         selectedTab = .home
+    }
+
+    // MARK: Daily check-in
+
+    /// First open of a day: ask how the user feels – once a day, never over a workout, an intro
+    /// or another sheet. Dismissing it is fine; the Heute box keeps the entry point.
+    func promptCheckInIfNeeded(now: Date = .now) {
+        guard !suppressesCheckIn, let session, session.needsCheckIn(now: now), !isWorkoutPresented, sportSession == nil,
+              tabIntro == nil, !isProfilePresented, !isEntryPresented, !isStartWorkoutPresented, !isCheckInPresented else { return }
+        let key = "checkin.prompted.\(session.user.id.uuidString).\(DailyCheckIn.dayKey(now))"
+        guard !defaults.bool(forKey: key) else { return }
+        defaults.set(true, forKey: key)
+        isCheckInPresented = true
     }
 
     // MARK: Tab intros
@@ -328,8 +348,7 @@ final class AppModel {
             analytics: analytics,
             liveActivity: liveActivity,
             widgetPublisher: widgetPublisher,
-            health: health,
-            foodLookup: foodLookup
+            health: health
         )
         phase = .signedIn(session)
         photos.adoptPending(for: user.id)
@@ -344,6 +363,22 @@ final class AppModel {
     }
 
     #if DEBUG
+    /// `-uiPreview workout-listening|workout-camera|workout-consent|workout-proposal|workout-notfound`: the exercise block's change states
+    /// (`workout-next` scrolls to "Nächste Übung", `workout-switch` opens the alternatives).
+    static func previewChangePhase(for exercise: ExerciseDefinition) -> ExerciseChangeFlow.Phase? {
+        switch UserDefaults.standard.string(forKey: "uiPreview") {
+        case "workout-listening": return .listening
+        case "workout-camera": return .camera
+        case "workout-consent": return .photoConsent
+        case "workout-proposal":
+            guard let target = ExerciseLibrary.exercise(named: "Machine Chest Press") else { return nil }
+            return .proposal(ExerciseChangeProposal(exercise: target, weight: 50, reps: 10, setup: "Life Fitness · Sitz 4", source: .label))
+        case "workout-notfound":
+            return .notFound("Die Maschine kenne ich noch nicht. Sprich ein, was du machst – das Foto bleibt dabei.")
+        default: return nil
+        }
+    }
+
     private func applyPreview(_ screen: String) {
         if screen.hasPrefix("onboarding") {
             hasCompletedOnboarding = false
@@ -353,7 +388,7 @@ final class AppModel {
         }
         activate(localAuth.startDemo())
         // A workout left over from a `-uiPreview workout` run would cover every other screen.
-        if screen != "workout", let workout = session?.workout {
+        if !screen.hasPrefix("workout"), let workout = session?.workout {
             for _ in 0..<10 {
                 if !workout.isActive { workout.restoreActiveWorkout() }
                 guard workout.isActive else { break }
@@ -375,10 +410,13 @@ final class AppModel {
             profilePreviewPage = String(name.dropFirst("profile-".count))
             isProfilePresented = true
         case "week": isWeekProgressPresented = true
-        case "nutrition": isNutritionPresented = true
-        case "nutrition-history":
-            opensFoodHistory = true
-            isNutritionPresented = true
+        case "checkin": isCheckInPresented = true
+        case "home-day":
+            if let session {
+                session.saveCheckIn(feeling: .strong, food: .onTrack)
+                session.setManualSleep(7.5)
+            }
+            scrollsToDayCard = true
         case "calendar": isActivityCalendarPresented = true
         case "intro-plan": selectedTab = .plan; tabIntro = TabIntro.intro(for: .plan)
         case "intro-understand": selectedTab = .understand; tabIntro = TabIntro.intro(for: .understand)
@@ -387,6 +425,13 @@ final class AppModel {
             selectedTab = .plan
             preparePlanScenario(applyHoliday: screen == "plan-adapted", scrolls: screen == "week-adjust-preview")
         case "workout": startTodaysWorkout()
+        case "workout-advance":
+            // The planned sets of the first exercise done → the workout has moved on by itself.
+            startTodaysWorkout()
+            if let workout = session?.workout, let entry = workout.currentEntry {
+                for _ in 0..<entry.plannedSets where workout.currentEntryId == entry.id { workout.completeSet() }
+            }
+        case let name where name.hasPrefix("workout-"): startTodaysWorkout()
         case "entry":
             entryPreviewText = "Bankdrücken 3 mal 10 mit 80, dann Latzug 3 mal 12 mit 55 und Seitheben 3 Sätze 12 Wiederholungen 10 kg"
             isEntryPresented = true

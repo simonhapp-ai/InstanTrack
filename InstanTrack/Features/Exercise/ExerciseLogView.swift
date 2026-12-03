@@ -1,9 +1,12 @@
 import SwiftUI
 import InstanTrackKit
 
-/// The most important screen: what you did last time, and one tap to log today's set.
-/// Order: exercise → last time + suggestion → today's set → one big "done" button.
-/// Everything else (switching, quick input, history) sits below and never blocks logging.
+/// The most important screen – three blocks, nothing else:
+/// 1. **Übung**: what you train and where, the trained muscles on the athlete; below it three keys
+///    (Wechseln · Einsprechen · Fotografieren). The same block shows a voice/photo change in place.
+/// 2. **Satz**: last time and today in one – the same set of the last workout, today's goal and one
+///    big "abschließen" button.
+/// 3. **Nächste Übung**.
 struct ExerciseLogView: View {
     let entry: WorkoutExerciseEntry
     let exercise: ExerciseDefinition
@@ -11,308 +14,52 @@ struct ExerciseLogView: View {
     @Environment(WorkoutService.self) private var workout
     @Environment(SessionServices.self) private var session
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var isShowingAlternatives = false
-    @State private var isShowingAllAlternatives = false
-    @State private var isShowingHistory = false
-    @State private var quickInput = ""
-    @State private var quickInputFailed = false
-    @State private var isConfirmingRemove = false
-
-    private var display: WeightDisplay { workout.weightDisplay }
-    private var done: [SetLog] { workout.completedSets(for: entry.id) }
-    private var draft: SetDraft { workout.draft(for: entry.id) ?? SetDraft(weight: 0, reps: exercise.targetReps, origin: .empty) }
-    private var currentSetNumber: Int { done.count + 1 }
-    private var plannedSets: Int { max(entry.plannedSets, currentSetNumber) }
-    private var record: PersonalRecord? { workout.records[entry.id]?.last }
+    @State private var flow = ExerciseChangeFlow()
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                header
-                if isShowingAlternatives {
-                    InlineAlternativesStrip(current: exercise) { isShowingAllAlternatives = true }
-                        .transition(.move(edge: .top).combined(with: .opacity))
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    ExerciseFocusCard(entry: entry, exercise: exercise, flow: flow).id("top")
+                    SetCard(entry: entry, exercise: exercise)
+                    NextExerciseCard().id("next")
                 }
-                if let suggestion = workout.startingSuggestions[entry.id], suggestion.isEstimate, done.isEmpty {
-                    ConversionBanner(suggestion: suggestion, exercise: exercise)
-                }
-                LastPerformanceCard(exercise: exercise, currentSetNumber: currentSetNumber)
-                todayCard
-                if !done.isEmpty { completedSetsCard }
-                quickTools
-                secondaryActions
+                .padding()
+                .animation(reduceMotion ? nil : Theme.Motion.step, value: entry.id)
             }
-            .padding()
+            // After the last planned set the workout moves on by itself – show the new exercise from the top.
+            .onChange(of: entry.id) { _, _ in
+                withAnimation(reduceMotion ? nil : Theme.Motion.step) { proxy.scrollTo("top", anchor: .top) }
+            }
+            .onAppear {
+                #if DEBUG
+                if UserDefaults.standard.string(forKey: "uiPreview") == "workout-next" {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1) { proxy.scrollTo("next", anchor: .bottom) }
+                }
+                #endif
+            }
         }
         .scrollDismissesKeyboard(.interactively)
-        .sensoryFeedback(.success, trigger: done.count)
+        .sensoryFeedback(.success, trigger: workout.totalCompletedSets) { old, new in new > old }
         .sensoryFeedback(.impact(weight: .heavy, intensity: 1), trigger: workout.latestRecordSetId) { _, new in new != nil }
-        .onChange(of: entry.id) { _, _ in isShowingAlternatives = false }
-        .sheet(isPresented: $isShowingAllAlternatives) {
-            SwitchExerciseView(current: exercise)
-        }
-        .sheet(isPresented: $isShowingHistory) {
-            NavigationStack { ExerciseHistoryView(exercise: exercise).doneButton() }
-        }
+        .onChange(of: entry.id) { _, _ in flow.cancel() }
+        .onDisappear { flow.cancel() }
         .toolbar {
             ToolbarItemGroup(placement: .keyboard) {
                 Spacer()
                 Button("Fertig") { hideKeyboard() }
             }
         }
-    }
-
-    // MARK: Sections
-
-    private var header: some View {
-        HStack(alignment: .top) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(exercise.title).font(.title.bold())
-                HStack(spacing: 8) {
-                    Text("\(exercise.muscleGroup.displayName) · \(exercise.equipment.displayName)")
-                        .font(.subheadline).foregroundStyle(.secondary)
-                    if let record {
-                        PRBadge(record: record)
-                            .id(workout.latestRecordSetId)
-                            .transition(reduceMotion ? .opacity : .scale(scale: 0.4).combined(with: .opacity))
-                    }
-                }
-                .animation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.55), value: workout.latestRecordSetId)
-            }
-            Spacer()
-            Button {
-                withAnimation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.85)) {
-                    isShowingAlternatives.toggle()
-                }
-            } label: {
-                Label("Wechseln", systemImage: isShowingAlternatives ? "xmark" : "arrow.left.arrow.right")
-            }
-            .buttonStyle(.secondary)
-            .accessibilityHint("Zeigt Alternativen mit umgerechnetem Startgewicht")
+        .onAppear {
+            #if DEBUG
+            if let phase = AppModel.previewChangePhase(for: exercise) { flow.preview(phase) }
+            #endif
         }
     }
+}
 
-    private var todayCard: some View {
-        Card {
-            HStack {
-                SectionLabel("Heute")
-                Spacer()
-                Text("Satz \(currentSetNumber) von \(plannedSets)")
-                    .font(.subheadline.weight(.semibold)).monospacedDigit()
-            }
-
-            HStack(spacing: 12) {
-                if exercise.usesWeight {
-                    valueStepper(
-                        label: weightLabel,
-                        field: EditableNumber(
-                            value: display.unit.fromKilograms(draft.weight),
-                            format: { SetFormatter.weight(display.unit.toKilograms($0), unit: display.unit) },
-                            parse: { Double($0.replacingOccurrences(of: ",", with: ".")) },
-                            onCommit: { workout.setWeight(display.unit.toKilograms($0)) },
-                            keyboard: .decimalPad,
-                            accessibilityLabel: "Gewicht in \(display.unit.symbol)"
-                        ),
-                        minus: { workout.adjustWeight(steps: -1) },
-                        plus: { workout.adjustWeight(steps: 1) },
-                        stepLabel: display.stepLabel(for: exercise)
-                    )
-                }
-                valueStepper(
-                    label: exercise.unitType == .duration ? "Sekunden" : "Wdh.",
-                    field: EditableNumber(
-                        value: Double(draft.reps),
-                        format: { String(Int($0)) },
-                        parse: { Int($0).map(Double.init) },
-                        onCommit: { workout.setReps(Int($0)) },
-                        keyboard: .numberPad,
-                        accessibilityLabel: exercise.unitType == .duration ? "Sekunden" : "Wiederholungen"
-                    ),
-                    minus: { workout.adjustReps(by: exercise.unitType == .duration ? -5 : -1) },
-                    plus: { workout.adjustReps(by: exercise.unitType == .duration ? 5 : 1) },
-                    stepLabel: exercise.unitType == .duration ? "5" : "1"
-                )
-            }
-
-            // One tap: the prepared set is exactly what the button says.
-            Button {
-                hideKeyboard()
-                workout.completeSet()
-            } label: {
-                HStack {
-                    Image(systemName: "checkmark")
-                    Text("Satz \(currentSetNumber)")
-                    Text("·").foregroundStyle(.white.opacity(0.7))
-                    Text(draftText).monospacedDigit()
-                }
-            }
-            .buttonStyle(.primary)
-            .disabled(!workout.canComplete(entryId: entry.id))
-            .accessibilityLabel("Satz \(currentSetNumber) fertig: \(draftText)")
-            .accessibilityHint("Speichert den Satz auf diesem Gerät")
-
-            if !workout.canComplete(entryId: entry.id), exercise.usesWeight, draft.weight == 0 {
-                Text("Trag ein Gewicht ein, um den Satz zu speichern.").font(.caption).foregroundStyle(.secondary)
-            }
-
-            if workout.needsCalibration(entryId: entry.id) {
-                CalibrationKeys { reserve in
-                    withAnimation(reduceMotion ? nil : Theme.Motion.standard) { workout.calibrate(entryId: entry.id, reserve: reserve) }
-                }
-                .transition(.opacity.combined(with: .move(edge: .top)))
-            }
-
-            if let lastSet = done.last {
-                RestTimerLabel(since: lastSet.performedAt, target: workout.restSeconds(for: exercise),
-                               nextSet: currentSetNumber)
-            }
-        }
-    }
-
-    /// Repeat, small weight steps and free text – below the main action, never in the way.
-    private var quickTools: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    Button("Wiederholen", systemImage: "arrow.counterclockwise") { workout.repeatLastSet() }
-                        .accessibilityHint("Übernimmt den vorherigen Satz")
-                    if exercise.usesWeight && exercise.incrementKg > 0 {
-                        Button("−\(display.stepLabel(for: exercise))") { workout.adjustWeight(steps: -1) }
-                            .accessibilityLabel("Minus \(display.stepLabel(for: exercise)) \(display.unit.symbol)")
-                        Button("+\(display.stepLabel(for: exercise))") { workout.adjustWeight(steps: 1) }
-                            .accessibilityLabel("Plus \(display.stepLabel(for: exercise)) \(display.unit.symbol)")
-                        if display.unit == .kg && exercise.incrementKg > 1 {
-                            Button("−1") { workout.adjustWeight(byKilograms: -1) }
-                                .accessibilityLabel("Minus 1 kg")
-                            Button("+1") { workout.adjustWeight(byKilograms: 1) }
-                                .accessibilityLabel("Plus 1 kg")
-                        }
-                    }
-                }
-                .buttonStyle(.secondary)
-            }
-            HStack {
-                Image(systemName: "keyboard").foregroundStyle(.secondary).accessibilityHidden(true)
-                TextField("Tippen, z. B. 80 x 10", text: $quickInput)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .submitLabel(.done)
-                    .onSubmit {
-                        quickInputFailed = !workout.applyQuickInput(quickInput)
-                        if !quickInputFailed { quickInput = "" }
-                    }
-                    .accessibilityLabel("Schnelleingabe, Gewicht mal Wiederholungen")
-            }
-            .font(.subheadline)
-            .padding(12)
-            .cardSurface(corner: 14)
-            if quickInputFailed {
-                Text("Versuch es mit z. B. 80 x 10.").font(.caption).foregroundStyle(.secondary)
-            }
-        }
-    }
-
-    private var completedSetsCard: some View {
-        Card {
-            SectionLabel("Heute erledigt")
-            ForEach(done) { set in
-                HStack {
-                    Text("\(set.setNumber)").font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
-                        .frame(width: 24, alignment: .leading)
-                    Text(display.set(set.asLoggedSet, exercise: exercise)).font(.body.weight(.medium)).monospacedDigit()
-                    if set.id == workout.latestRecordSetId, let record {
-                        PRBadge(record: record, compact: true)
-                    }
-                    Spacer()
-                    Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.positive).accessibilityHidden(true)
-                    Menu {
-                        Button("Satz löschen", systemImage: "trash", role: .destructive) { workout.deleteSet(set.id) }
-                    } label: {
-                        Image(systemName: "ellipsis").frame(width: 44, height: 32)
-                    }
-                    .accessibilityLabel("Optionen für Satz \(set.setNumber)")
-                }
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel("Satz \(set.setNumber): \(display.set(set.asLoggedSet, exercise: exercise)), erledigt")
-            }
-        }
-    }
-
-    private var secondaryActions: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                Button("Satz dazu", systemImage: "plus") { workout.addPlannedSet() }
-                Button("Satz weg", systemImage: "minus") {
-                    if done.count >= entry.plannedSets { workout.removeLastSet() } else { workout.removePlannedSet() }
-                }
-                .disabled(done.isEmpty && entry.plannedSets <= 1)
-                Button("Verlauf", systemImage: "clock") { isShowingHistory = true }
-            }
-            .buttonStyle(.secondary)
-
-            Button("Übung aus dem Training entfernen", role: .destructive) {
-                if done.isEmpty { workout.removeEntry(entry.id) } else { isConfirmingRemove = true }
-            }
-            .font(.footnote)
-            .confirmationDialog("\(exercise.title) entfernen?", isPresented: $isConfirmingRemove, titleVisibility: .visible) {
-                Button("Entfernen", role: .destructive) { workout.removeEntry(entry.id) }
-            } message: {
-                Text("\(done.count) eingetragene Sätze werden aus diesem Training entfernt.")
-            }
-
-            if !exercise.instructions.isEmpty {
-                DisclosureGroup("So geht's") {
-                    Text(exercise.instructions).font(.subheadline).foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .font(.subheadline)
-            }
-        }
-    }
-
-    // MARK: Helpers
-
-    private var weightLabel: String {
-        switch exercise.loadType {
-        case .perHand: "\(display.unit.symbol) / Hand"
-        case .bodyweight: "+\(display.unit.symbol)"
-        case .assistance: "\(display.unit.symbol) Hilfe"
-        case .total: display.unit.symbol
-        }
-    }
-
-    private var draftText: String {
-        if exercise.unitType == .duration { return "\(draft.reps) s" }
-        if exercise.usesWeight, draft.weight > 0 { return "\(display.load(draft.weight, exercise: exercise)) × \(draft.reps)" }
-        return "\(draft.reps) Wdh."
-    }
-
-    private func valueStepper(label: String, field: EditableNumber, minus: @escaping () -> Void,
-                              plus: @escaping () -> Void, stepLabel: String) -> some View {
-        VStack(spacing: 4) {
-            HStack(spacing: 4) {
-                Button(action: minus) {
-                    Image(systemName: "minus").font(.headline.weight(.heavy)).foregroundStyle(Theme.accent).frame(width: 40, height: 40)
-                }
-                .buttonStyle(.tile(corner: 12))
-                .accessibilityLabel("\(label) um \(stepLabel) verringern")
-                field.frame(maxWidth: .infinity)
-                Button(action: plus) {
-                    Image(systemName: "plus").font(.headline.weight(.heavy)).foregroundStyle(Theme.accent).frame(width: 40, height: 40)
-                }
-                .buttonStyle(.tile(corner: 12))
-                .accessibilityLabel("\(label) um \(stepLabel) erhöhen")
-            }
-            Text(label).font(.caption.weight(.bold)).foregroundStyle(.secondary)
-        }
-        .padding(.vertical, 8).padding(.horizontal, 6)
-        .frame(maxWidth: .infinity)
-        .background(Theme.background, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-    }
-
-    private func hideKeyboard() {
-        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-    }
+func hideKeyboard() {
+    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
 }
 
 /// Small gold/orange "PR" capsule – appears inline, never blocks.
@@ -329,48 +76,6 @@ struct PRBadge: View {
         .padding(.horizontal, 8).padding(.vertical, 3)
         .chunky(.gold, shape: Capsule(), lip: 2)
         .accessibilityLabel(record.title)
-    }
-}
-
-/// "Gerät besetzt?" – the closest alternatives with their converted start, one tap to switch.
-struct InlineAlternativesStrip: View {
-    let current: ExerciseDefinition
-    let onMore: () -> Void
-    @Environment(WorkoutService.self) private var workout
-
-    var body: some View {
-        let display = workout.weightDisplay
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Gerät besetzt? Tippe auf eine Alternative.").font(.caption).foregroundStyle(.secondary)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(workout.alternatives(for: current).prefix(5)) { alternative in
-                        let suggestion = workout.startingSuggestion(forSwitchTo: alternative)
-                        Button {
-                            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
-                                _ = workout.switchExercise(to: alternative)
-                            }
-                        } label: {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(alternative.title).font(.subheadline.weight(.semibold)).lineLimit(1)
-                                Text(StartText.text(suggestion, exercise: alternative, display: display))
-                                    .font(.caption.weight(.semibold)).monospacedDigit()
-                                    .foregroundStyle(suggestion.isEstimate ? Theme.accent : Theme.positive)
-                            }
-                            .padding(.horizontal, 12).padding(.vertical, 8)
-                            .frame(minHeight: 41)
-                        }
-                        .buttonStyle(.tile())
-                        .accessibilityLabel("Zu \(alternative.title) wechseln, Start \(StartText.text(suggestion, exercise: alternative, display: display))")
-                    }
-                    Button(action: onMore) {
-                        Label("Mehr", systemImage: "ellipsis").font(.subheadline.weight(.bold))
-                            .padding(.horizontal, 12).frame(minHeight: 41)
-                    }
-                    .buttonStyle(.tile())
-                }
-            }
-        }
     }
 }
 
@@ -403,7 +108,7 @@ struct EditableNumber: View {
             .onChange(of: focused) { _, isFocused in
                 if isFocused {
                     text = format(value)
-                } else if let parsed = parse(text), parsed >= 0 {
+                } else if let parsed = parse(text), parsed.isFinite, parsed >= 0, parsed < 10_000 {
                     onCommit(parsed)
                 } else {
                     text = format(value)
@@ -486,52 +191,6 @@ struct ConversionBanner: View {
             return "Noch kein Verlauf für diese Übung – geschätzt aus deinem Kraftprofil (\(reference?.title ?? "Referenz")-Niveau ≈ \(level), \(source.displayName)). Tippe aufs Gewicht, um es zu ändern."
         case .ownHistory, .none:
             return nil
-        }
-    }
-}
-
-/// "LAST TIME" – visible without any navigation.
-struct LastPerformanceCard: View {
-    let exercise: ExerciseDefinition
-    let currentSetNumber: Int
-    @Environment(WorkoutService.self) private var workout
-
-    var body: some View {
-        let display = workout.weightDisplay
-        Card {
-            if let last = workout.lastPerformance(for: exercise.id) {
-                HStack {
-                    SectionLabel("Letztes Mal")
-                    Spacer()
-                    Text(DateText.day(last.date)).font(.subheadline).foregroundStyle(.secondary)
-                }
-                FlowSets(sets: last.sets, exercise: exercise, highlight: currentSetNumber, display: display)
-                HStack(spacing: 16) {
-                    if let best = workout.bestRecentSet(for: exercise.id) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Bester Satz zuletzt").font(.caption).foregroundStyle(.secondary)
-                            Text(display.set(best, exercise: exercise)).font(.subheadline.weight(.semibold)).monospacedDigit()
-                        }
-                    }
-                    if let suggestion = workout.progression(for: exercise) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Heute empfohlen").font(.caption).foregroundStyle(.secondary)
-                            Text(suggestion.text(unit: display.unit, exercise: exercise))
-                                .font(.subheadline.weight(.semibold)).monospacedDigit()
-                                .foregroundStyle(Theme.accent)
-                        }
-                    }
-                }
-                .accessibilityElement(children: .combine)
-                if let suggestion = workout.progression(for: exercise) {
-                    Label(suggestion.reasonText(unit: display.unit), systemImage: suggestion.reason == .increaseWeight ? "arrow.up.circle.fill" : "info.circle")
-                        .font(.caption).foregroundStyle(suggestion.reason == .increaseWeight ? Theme.positive : .secondary)
-                }
-            } else {
-                SectionLabel("Letztes Mal")
-                Text("Noch keine frühere Leistung.").font(.headline)
-                Text("Wir merken uns diese Übung fürs nächste Mal.").font(.subheadline).foregroundStyle(.secondary)
-            }
         }
     }
 }

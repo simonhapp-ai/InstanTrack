@@ -44,7 +44,10 @@ struct TrainingEntryView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { speech.stop(); dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Sichern", action: save).disabled(validItems.isEmpty)
+                    Button(workout.isActive ? "Hinzufügen" : "Sichern") {
+                        if workout.isActive { addToWorkout() } else { save() }
+                    }
+                    .disabled(workout.isActive ? blocks.isEmpty : validItems.isEmpty)
                 }
             }
             .sheet(isPresented: $isPicking) {
@@ -151,17 +154,19 @@ struct TrainingEntryView: View {
             }
             .accessibilityLabel("\(exercise.title) entfernen")
         } content: {
-            ForEach(Array(block.wrappedValue.sets.enumerated()), id: \.offset) { index, _ in
+            // The row reads its own copy of the set: indexing into the array while "Letzten weg"
+            // animates the last row out would read past the end and crash.
+            ForEach(Array(block.wrappedValue.sets.enumerated()), id: \.offset) { index, set in
                 HStack(spacing: 8) {
                     Text("Satz \(index + 1)").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
                         .frame(width: 56, alignment: .leading)
                     if exercise.usesWeight {
-                        stepper(text: block.wrappedValue.sets[index].weight.map { display.load($0, exercise: exercise) } ?? "–",
+                        stepper(text: set.weight.map { display.load($0, exercise: exercise) } ?? "–",
                                 label: "Gewicht Satz \(index + 1)",
                                 minus: { change(block, index) { $0.weight = max(0, ($0.weight ?? 0) - exercise.weightStep) } },
                                 plus: { change(block, index) { $0.weight = ($0.weight ?? 0) + exercise.weightStep } })
                     }
-                    stepper(text: "\(block.wrappedValue.sets[index].reps) \(exercise.unitType == .duration ? "s" : "Wdh.")",
+                    stepper(text: "\(set.reps) \(exercise.unitType == .duration ? "s" : "Wdh.")",
                             label: "Wiederholungen Satz \(index + 1)",
                             minus: { change(block, index) { $0.reps = max(1, $0.reps - (exercise.unitType == .duration ? 5 : 1)) } },
                             plus: { change(block, index) { $0.reps += exercise.unitType == .duration ? 5 : 1 } })
@@ -207,7 +212,21 @@ struct TrainingEntryView: View {
 
     // MARK: Save or start
 
-    private var actions: some View {
+    @ViewBuilder private var actions: some View {
+        if workout.isActive {
+            // During a workout: the dictated exercises join it, nothing is saved separately.
+            VStack(alignment: .leading, spacing: 8) {
+                Button { addToWorkout() } label: { Label("Zum Training hinzufügen", systemImage: "plus") }
+                    .buttonStyle(.primary)
+                Text("Die Übungen kommen in dein laufendes Training – mit genau diesen Sätzen als Vorschlag.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        } else {
+            entryActions
+        }
+    }
+
+    private var entryActions: some View {
         VStack(alignment: .leading, spacing: 12) {
             CardSection("Wann?") {
                 CardRow(title: "Datum", showsDivider: false) {
@@ -241,6 +260,12 @@ struct TrainingEntryView: View {
     private func save() {
         speech.stop()
         workout.logManualWorkout(validItems, on: date)
+        dismiss()
+    }
+
+    private func addToWorkout() {
+        speech.stop()
+        workout.addDictated(blocks.map { DictatedExercise(exercise: $0.exercise, sets: $0.sets) })
         dismiss()
     }
 

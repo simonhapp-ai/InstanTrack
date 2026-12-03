@@ -32,9 +32,10 @@ struct RootView: View {
     }
 }
 
-/// Home · Plan · Verstehen · Fortschritt – as in the UI sketch.
+/// Heute · Plan · Verstehen · Fortschritt – as in the UI sketch.
 struct MainTabView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(SessionServices.self) private var session
     @Environment(WorkoutService.self) private var workout
 
@@ -42,7 +43,7 @@ struct MainTabView: View {
         @Bindable var model = model
         TabView(selection: $model.selectedTab) {
             HomeView()
-                .tabItem { Label("Home", systemImage: "house") }
+                .tabItem { Label("Heute", systemImage: "sun.max.fill") }
                 .tag(AppTab.home)
             PlanView()
                 .tabItem { Label("Plan", systemImage: "calendar") }
@@ -66,17 +67,21 @@ struct MainTabView: View {
         .sheet(isPresented: $model.isProfilePresented) {
             ProfileView().environment(session).environment(workout)
         }
-        .sheet(isPresented: $model.isNutritionPresented) {
-            NavigationStack { NutritionView(opensHistory: model.opensFoodHistory).doneButton() }.environment(session)
+        .sheet(isPresented: $model.isCheckInPresented) {
+            DailyCheckInView().environment(session)
         }
         .sheet(isPresented: $model.isActivityCalendarPresented) {
-            ActivityCalendarView().environment(session)
+            StreakCalendarView().environment(session)
+        }
+        .task {
+            try? await Task.sleep(for: .milliseconds(700))
+            model.promptCheckInIfNeeded()
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { model.promptCheckInIfNeeded() }
         }
         .sheet(isPresented: $model.isWeekProgressPresented) {
             WeekProgressView().environment(session).environment(workout)
-        }
-        .fullScreenCover(isPresented: $model.isWorkoutPresented) {
-            ActiveWorkoutView().environment(session).environment(workout)
         }
         .sheet(isPresented: $model.isEntryPresented) {
             TrainingEntryView().environment(session).environment(workout)

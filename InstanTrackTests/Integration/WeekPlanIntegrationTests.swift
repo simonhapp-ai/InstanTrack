@@ -13,7 +13,7 @@ final class WeekPlanIntegrationTests: XCTestCase {
             user: AuthUser(id: UUID(), email: nil, isLocalOnly: true), context: ModelContext(container), supabase: nil,
             configuration: .preview, analytics: LocalProductAnalytics(), liveActivity: NoopLiveActivityController(),
             widgetPublisher: NoopWidgetSnapshotPublisher(), health: MockHealthDataService(),
-            foodLookup: OpenFoodFactsClient(), defaults: isolatedDefaults()
+            defaults: isolatedDefaults()
         )
         session.updateProfile { profile in
             profile.experience = .oneToThreeYears

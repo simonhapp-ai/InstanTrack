@@ -319,7 +319,7 @@ struct BodyWeightGoalFields: View {
                     .accessibilityHidden(true)
                 weightField("Wunsch", value: $draft.targetWeightKg)
             }
-            Text("Daraus berechnet die App deine Kalorien und Makros – passend zu Schritten und Training.")
+            Text("Hilft bei realistischen Startgewichten und zeigt dir später deinen Weg zum Wunschgewicht.")
                 .font(.caption).foregroundStyle(.secondary)
         }
     }

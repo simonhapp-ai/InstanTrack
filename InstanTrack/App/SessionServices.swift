@@ -12,15 +12,14 @@ final class SessionServices {
     let user: AuthUser
     let store: LocalStore
     let workoutRepository: LocalWorkoutRepository
-    let nutrition: NutritionRepository
     let profiles: ProfileRepository
     let plans: PlanRepository
     let workout: WorkoutService
     let sync: SyncEngine
     let articles: ArticleStore
-    let energy: EnergyService
+    /// Photos of exercises / machines – on this device only.
+    let exercisePhotos: ExercisePhotoStore
     @ObservationIgnored let gemini: GeminiService
-    @ObservationIgnored let foodLookup: FoodLookupService
     @ObservationIgnored let health: HealthDataService
     @ObservationIgnored let analytics: ProductAnalytics
     @ObservationIgnored let reminders = ReminderScheduler()
@@ -39,14 +38,12 @@ final class SessionServices {
         liveActivity: LiveActivityControlling,
         widgetPublisher: WidgetSnapshotPublishing,
         health: HealthDataService,
-        foodLookup: FoodLookupService,
         defaults: UserDefaults = .standard
     ) {
         let cloud = supabase != nil && !user.isLocalOnly
         let store = LocalStore(context: context, userId: user.id, isSyncEnabled: cloud)
         if user.hasSampleData {
             DemoDataSeeder.seedIfNeeded(store: store, defaults: defaults)
-            DemoDataSeeder.seedFoodHistoryIfNeeded(store: store, defaults: defaults)
         }
 
         let profiles = ProfileRepository(store: store)
@@ -58,12 +55,10 @@ final class SessionServices {
         self.workoutRepository = repository
         self.profiles = profiles
         self.plans = PlanRepository(store: store)
-        self.nutrition = LocalNutritionRepository(store: store)
         self.articles = ArticleStore(client: supabase)
-        self.energy = EnergyService(userId: user.id, defaults: defaults)
+        self.exercisePhotos = ExercisePhotoStore(userId: user.id)
         self.analytics = analytics
         self.health = health
-        self.foodLookup = foodLookup
         self.profile = profiles.profile()
         self.defaults = defaults
         self.sync = SyncEngine(store: store, remote: cloud ? supabase.map { SupabaseSyncClient(client: $0) } : nil, defaults: defaults)
@@ -114,43 +109,118 @@ final class SessionServices {
         workout.refreshStrengthProfile()
     }
 
-    /// Days in a row with logged food (today still open doesn't break it).
-    func foodStreak(now: Date = .now) -> Streak {
-        let since = Calendar.current.date(byAdding: .day, value: -400, to: now) ?? now
-        return StreakCalculator.dailyStreak(days: nutrition.loggedDays(since: since), today: now)
+    // MARK: Daily check-in, streak and regeneration
+
+    /// Today's (or any day's) check-in.
+    func checkIn(on day: Date = .now) -> DailyCheckIn? {
+        let _ = store.revision
+        return store.value(DailyCheckIn.self, id: DailyCheckIn.id(userId: user.id, day: DailyCheckIn.dayKey(day)))
     }
 
-    /// Today's (or any day's) calorie + macro goal: desired weight, steps and training.
-    func energyGoal(on day: Date = .now) -> EnergyService.Goal {
-        energy.goal(on: day, profile: profile, bodyWeight: latestBodyWeight, trainingMinutes: trainingMinutes(on: day))
+    /// The first open of a day asks how the user feels – never during a workout.
+    func needsCheckIn(now: Date = .now) -> Bool { checkIn(on: now) == nil && !workout.isActive }
+
+    /// Saves the check-in (one row per day; a second answer updates it). Local first, synced.
+    @discardableResult
+    func saveCheckIn(feeling: Feeling, food: FoodStatus? = nil, on day: Date = .now) -> DailyCheckIn {
+        var entry = checkIn(on: day) ?? DailyCheckIn(userId: user.id, day: day, feeling: feeling)
+        entry.feeling = feeling
+        if let food { entry.food = food }
+        return store.save(entry)
     }
 
-    /// Minutes of finished workouts on that day (counts towards the calorie goal).
-    func trainingMinutes(on day: Date) -> Double {
+    /// "Essen heute" from the Heute box (a check-in must exist; otherwise it is created as "normal").
+    @discardableResult
+    func saveFood(_ food: FoodStatus, on day: Date = .now) -> DailyCheckIn {
+        var entry = checkIn(on: day) ?? DailyCheckIn(userId: user.id, day: day, feeling: .normal)
+        entry.food = food
+        return store.save(entry)
+    }
+
+    /// Days in a row that counted: planned training fully logged (or "krank"), free days with the
+    /// check-in. An open today doesn't break it.
+    func dailyStreak(now: Date = .now) -> Streak {
+        let data = streakData()
+        return DailyStreak.streak(today: now) { data.day($0) }
+    }
+
+    /// How today stands for the streak (planned? trained fully? checked in?).
+    func streakDay(_ day: Date = .now) -> DailyStreak.Day { streakData().day(day) }
+
+    private func streakData() -> StreakData {
         let _ = store.revision
         let calendar = Calendar.current
-        let workouts = workoutRepository.completedWorkouts().filter { calendar.isDate($0.startedAt, inSameDayAs: day) }
-        let activities = workoutRepository.sportActivities().filter { calendar.isDate($0.startedAt, inSameDayAs: day) }
-        return EnergyService.trainingMinutesByDay(workouts, activities: activities, calendar: calendar)[calendar.startOfDay(for: day)] ?? 0
+        return StreakData(
+            calendar: calendar,
+            plan: plans.currentPlan(),
+            sessions: Dictionary(grouping: workoutRepository.completedWorkouts()) { calendar.startOfDay(for: $0.startedAt) },
+            activities: Dictionary(grouping: workoutRepository.sportActivities()) { calendar.startOfDay(for: $0.startedAt) },
+            checkIns: Dictionary(store.all(DailyCheckIn.self).compactMap { item in item.date(calendar: calendar).map { ($0, item) } },
+                                 uniquingKeysWith: { first, _ in first }),
+            entries: Dictionary(grouping: workoutRepository.allEntries(), by: \.workoutId),
+            sets: Dictionary(grouping: workoutRepository.allSets().filter(\.completed), by: \.workoutExerciseId)
+        )
     }
 
-    /// The month view behind the streak badge: orange = food, blue = training.
-    func activityCalendar(month: Date, now: Date = .now) -> [CalendarDay] {
-        let calendar = Calendar.current
-        guard let interval = calendar.dateInterval(of: .month, for: month) else { return [] }
-        let workouts = workoutRepository.completedWorkouts().filter { $0.startedAt >= interval.start && $0.startedAt < interval.end }
-        let activities = workoutRepository.sportActivities().filter { $0.startedAt >= interval.start && $0.startedAt < interval.end }
-        let minutes = EnergyService.trainingMinutesByDay(workouts, activities: activities, calendar: calendar)
-        let plan = plans.currentPlan()
-        let food = nutrition.daySummaries(since: interval.start)
-        let weight = latestBodyWeight
-        let profile = profile
-        return ActivityCalendar.build(
-            month: month, food: food,
-            target: { day in Double(self.energy.goal(on: day, profile: profile, bodyWeight: weight, trainingMinutes: minutes[day] ?? 0).calories) },
-            trainedDays: Set(minutes.keys), isPlanned: { day in plan?.day(on: day, calendar: calendar) != nil },
-            today: now, calendar: calendar
-        )
+    /// Everything the streak needs, read once (a long streak would otherwise fetch per day).
+    struct StreakData {
+        let calendar: Calendar
+        let plan: TrainingPlan?
+        let sessions: [Date: [WorkoutSession]]
+        let activities: [Date: [SportActivity]]
+        let checkIns: [Date: DailyCheckIn]
+        let entries: [UUID: [WorkoutExerciseEntry]]
+        let sets: [UUID: [SetLog]]
+
+        func day(_ date: Date) -> DailyStreak.Day {
+            let start = calendar.startOfDay(for: date)
+            let planned = plan?.day(on: start, calendar: calendar)?.workout
+            let daySessions = sessions[start] ?? []
+            let dayActivities = activities[start] ?? []
+            var full = false
+            if let planned {
+                if planned.isSession {
+                    full = dayActivities.contains { ($0.blocksCompleted ?? 0) >= ($0.blocksPlanned ?? 0) }
+                } else {
+                    let logged = daySessions.flatMap { entries[$0.id] ?? [] }.map { entry in
+                        TrainingCompletion.Logged(exerciseId: entry.resolvedExerciseId, sourceExerciseId: entry.sourceExerciseId,
+                                                  sets: sets[entry.id]?.count ?? 0)
+                    }
+                    full = TrainingCompletion.isComplete(planned: planned, logged: logged)
+                }
+            }
+            return DailyStreak.Day(planned: planned != nil, trainedFully: full,
+                                   trainedAny: !daySessions.isEmpty || !dayActivities.isEmpty,
+                                   feeling: checkIns[start]?.feeling)
+        }
+    }
+
+    /// Sleep typed by hand when Apple Health has none (hours, this device only – like Health data).
+    func manualSleep(on day: Date = .now) -> Double? {
+        let _ = store.revision
+        let value = defaults.double(forKey: manualSleepKey(day))
+        return value > 0 ? value : nil
+    }
+
+    func setManualSleep(_ hours: Double?, on day: Date = .now) {
+        if let hours, hours > 0 { defaults.set(min(hours, 16), forKey: manualSleepKey(day)) } else { defaults.removeObject(forKey: manualSleepKey(day)) }
+        firstStepsRevision += 1
+    }
+
+    private func manualSleepKey(_ day: Date) -> String { "sleep.manual.\(user.id.uuidString).\(DailyCheckIn.dayKey(day))" }
+
+    /// Hard sets in the last 48 hours (for the regeneration hint).
+    func hardSetsLast48h(now: Date = .now) -> Int {
+        let since = now.addingTimeInterval(-48 * 3600)
+        return workoutRepository.allSets().filter { $0.completed && $0.performedAt >= since }.count
+    }
+
+    /// "Kraftentwicklung" in the Heute bar: change of the trained families over the last 4 weeks.
+    func strengthTrend(now: Date = .now) -> Double? {
+        let inputs = strengthInputs
+        return StrengthTrend.change(library: workout.catalog.all, performances: workout.history, benchmarks: inputs.benchmarks,
+                                    endurance: inputs.endurance, bodyWeight: inputs.bodyWeight, sex: inputs.sex,
+                                    experience: inputs.experience, age: inputs.age, now: now)
     }
 
     // MARK: Adapted weeks (holiday, travel, little time) – the goals stay

@@ -74,16 +74,18 @@ struct CoachMark: View {
     enum Mood { case happy, proud, calm }
     var mood: Mood = .happy
     var size: CGFloat = 48
+    /// Body colour – the brand orange, or the colour of today's feeling in "Dein Tag".
+    var tint: Color = Theme.accent
 
     var body: some View {
         ZStack {
             // Body: flat brand orange on a darker edge – the same 3D language as the buttons.
             RoundedRectangle(cornerRadius: size * 0.42, style: .continuous)
-                .fill(Theme.accentEdge)
+                .fill(tint == Theme.accent ? Theme.accentEdge : tint.edge(0.3))
                 .frame(width: size, height: size * 0.92)
                 .offset(y: size * 0.06)
             RoundedRectangle(cornerRadius: size * 0.42, style: .continuous)
-                .fill(Theme.accent)
+                .fill(tint)
                 .frame(width: size, height: size * 0.92)
             // Headband – a hint of sport.
             Capsule().fill(.white.opacity(0.92))
@@ -181,28 +183,106 @@ struct CoachCard: View {
 
 // MARK: - Toolbar badges
 
-/// 🔥 food streak: lit once something is logged today, outlined while today is still open.
-struct FoodStreakBadge: View {
+/// 🔥 daily streak: lit once today counts (training fully logged or the check-in), outlined while open.
+struct StreakBadge: View {
     let streak: Streak
     let action: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 4) {
-                Image(systemName: "flame.fill")
-                    .symbolEffect(.bounce, value: reduceMotion ? false : streak.isCurrentDone)
-                Text("\(streak.count)").monospacedDigit()
+            HStack(spacing: 5) {
+                // The flame "extruded" like the 3D icons: a darker copy just below. Grey while today is open.
+                ZStack {
+                    Image(systemName: "flame.fill").foregroundStyle(flameEdge).offset(y: 1.5)
+                    Image(systemName: "flame.fill").foregroundStyle(flame)
+                }
+                .font(.system(size: 17, weight: .black))
+                .symbolEffect(.bounce, value: reduceMotion ? false : streak.isCurrentDone)
+                Text("\(streak.count)")
+                    .font(.system(.headline, design: .rounded).weight(.black)).monospacedDigit()
+                    .foregroundStyle(streak.isCurrentDone ? Theme.accent : Color.primary)
             }
-            .font(.subheadline.weight(.heavy))
             .fixedSize()
-            .padding(.horizontal, 10)
-            .frame(minWidth: 44, minHeight: 32)
         }
-        .buttonStyle(.chunky(streak.isCurrentDone ? .primary : .neutral))
-        .accessibilityLabel("Essens-Serie: \(streak.count) \(streak.count == 1 ? "Tag" : "Tage")")
+        .buttonStyle(.toolbarKey)
+        .accessibilityLabel("Serie: \(streak.count) \(streak.count == 1 ? "Tag" : "Tage")")
         .accessibilityValue(streak.isCurrentDone ? "Heute gezählt" : "Heute noch offen")
-        .accessibilityHint("Öffnet deinen Monat: Essen und Training pro Tag")
+        .accessibilityHint("Öffnet deinen Monat")
+    }
+
+    private var flame: Color { streak.isCurrentDone ? Theme.accent : Theme.border }
+    private var flameEdge: Color { streak.isCurrentDone ? Theme.accentEdge : Theme.borderEdge }
+}
+
+/// The streak key top left as its own capsule – inside the shared glass pill of the iOS 26 toolbar the
+/// 3D key gets clipped and tinted.
+struct StreakToolbarItem: ToolbarContent {
+    let streak: Streak
+    let action: () -> Void
+
+    var body: some ToolbarContent {
+        if #available(iOS 26, *) {
+            ToolbarItem(placement: .topBarLeading) { StreakBadge(streak: streak, action: action) }
+                .sharedBackgroundVisibility(.hidden)
+        } else {
+            ToolbarItem(placement: .topBarLeading) { StreakBadge(streak: streak, action: action) }
+        }
+    }
+}
+
+/// Small capsule key for the top bar (streak, strength trend): neutral face, outline, darker edge.
+struct ToolbarKeyStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .padding(.horizontal, 12)
+            .frame(minWidth: 44, minHeight: 34)
+            .contentShape(Capsule())
+            .chunky(.neutral, shape: Capsule(), pressed: configuration.isPressed, lip: 3)
+            // The toolbar proposes less width than the content needs – the key keeps its own size.
+            .fixedSize()
+            .sensoryFeedback(.impact(weight: .light, intensity: 0.7), trigger: configuration.isPressed) { _, new in new }
+    }
+}
+
+extension ButtonStyle where Self == ToolbarKeyStyle {
+    static var toolbarKey: ToolbarKeyStyle { ToolbarKeyStyle() }
+}
+
+/// "Kraftentwicklung": how much stronger the trained families got in the last 4 weeks.
+struct StrengthTrendBadge: View {
+    let change: Double?
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                Image(systemName: symbol).font(.subheadline.weight(.black)).foregroundStyle(tint)
+                Text(text).font(.system(.subheadline, design: .rounded).weight(.heavy)).monospacedDigit()
+                    .foregroundStyle(change == nil ? Color.primary : tint)
+            }
+            .fixedSize()
+        }
+        .buttonStyle(.toolbarKey)
+        .accessibilityLabel("Kraftentwicklung")
+        .accessibilityValue(change.map { "\($0 >= 0 ? "plus" : "minus") \(Int((abs($0) * 100).rounded())) Prozent in 4 Wochen" } ?? "noch keine Daten")
+        .accessibilityHint("Öffnet deinen Fortschritt")
+    }
+
+    private var symbol: String {
+        guard let change else { return "chart.line.uptrend.xyaxis" }
+        return change > 0.005 ? "arrow.up.right" : (change < -0.005 ? "arrow.down.right" : "arrow.right")
+    }
+
+    private var text: String {
+        guard let change else { return "Kraft" }
+        let percent = Int((change * 100).rounded())
+        return percent == 0 ? "±0 %" : "\(percent > 0 ? "+" : "")\(percent) %"
+    }
+
+    private var tint: Color {
+        guard let change else { return Theme.training }
+        return change > 0.005 ? Theme.positive.edge(0.12) : (change < -0.03 ? Theme.negative : Color.secondary)
     }
 }
 
