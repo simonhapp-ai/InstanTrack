@@ -33,8 +33,8 @@ food and feeling only appear condensed in the "Dein Tag" box on Heute – never 
 
 ## Security
 
-* iOS app: Supabase URL + **publishable** key only (from `Config/Local.xcconfig`, git-ignored; Xcode Cloud
-  writes it in `ci_scripts/ci_post_clone.sh` from workflow env vars – `main` is the branch it builds).
+* iOS app: Supabase URL + **publishable** key only (in `Config/Base.xcconfig` so Xcode builds `main` from
+  git; `Config/Local.xcconfig`, git-ignored, may override).
   Never put `sb_secret_…`/service-role keys or `GEMINI_API_KEY` into Swift, Info.plist, the
   widget, logs or git. `.env` files are git-ignored; `SecurityScanTests` scans the repo.
 * Every user table has RLS (`auth.uid() = user_id`) – add policies + RLS tests for new tables.

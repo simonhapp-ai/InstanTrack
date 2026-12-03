@@ -6,12 +6,13 @@ APP_BUNDLE_ID = com.simonhapp.instantrack
 APP_GROUP_ID = group.com.simonhapp.instantrack
 APP_URL_SCHEME = instantrack
 
-// Set your Apple team in Config/Local.xcconfig to run on a device.
-INSTANTRACK_DEVELOPMENT_TEAM =
+// Apple team (not secret). Config/Local.xcconfig may override it.
+INSTANTRACK_DEVELOPMENT_TEAM = HA5SX636NC
 
 // Supabase client configuration. Only the *publishable* key may be used in the app.
-// Empty values run the app in local Demo mode. Real values go into Config/Local.xcconfig (git-ignored).
-SUPABASE_URL =
-SUPABASE_PUBLISHABLE_KEY =
+// The publishable key is meant to be public (RLS protects the data) – so Xcode builds straight from git.
+// NEVER the sb_secret_/service-role key. Config/Local.xcconfig (git-ignored) may override for development.
+SUPABASE_URL = https:/$()/kyckcyfekujozyerofrd.supabase.co
+SUPABASE_PUBLISHABLE_KEY = sb_publishable_lLXt8z6j_p4gtQ4-4-SVHg_TyQ2iGXS
 
 #include? "Local.xcconfig"
