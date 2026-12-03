@@ -80,7 +80,7 @@ export default {
           : request.task === 'explain'
             ? validateExplainResult(raw, request.candidates ?? [])
             : request.task === 'onboarding_profile'
-              ? validateOnboardingResult(raw, request.candidates ?? [])
+              ? validateOnboardingResult(raw, request.candidates ?? [], request.input)
               : request.task === 'exercise_change'
                 ? validateExerciseChangeResult(raw, request.candidates ?? [])
                 : request.task === 'machine_photo'

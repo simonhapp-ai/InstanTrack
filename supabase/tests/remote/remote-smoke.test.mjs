@@ -327,6 +327,57 @@ test('gemini-parser accepts the signed-in user and validates input', async () =>
   }
 })
 
+// A 32 × 32 grey JPEG – a stand-in for a machine photo, nothing personal on it.
+const GREY_JPEG = '/9j/4AAQSkZJRgABAQAASABIAAD/4QBMRXhpZgAATU0AKgAAAAgAAYdpAAQAAAABAAAAGgAAAAAAA6ABAAMAAAABAAEAAKACAAQAAAABAAAAIKADAAQAAAABAAAAIAAAAAD/7QA4UGhvdG9zaG9wIDMuMAA4QklNBAQAAAAAAAA4QklNBCUAAAAAABDUHYzZjwCyBOmACZjs+EJ+/8AAEQgAIAAgAwEiAAIRAQMRAf/EAB8AAAEFAQEBAQEBAAAAAAAAAAABAgMEBQYHCAkKC//EALUQAAIBAwMCBAMFBQQEAAABfQECAwAEEQUSITFBBhNRYQcicRQygZGhCCNCscEVUtHwJDNicoIJChYXGBkaJSYnKCkqNDU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6g4SFhoeIiYqSk5SVlpeYmZqio6Slpqeoqaqys7S1tre4ubrCw8TFxsfIycrS09TV1tfY2drh4uPk5ebn6Onq8fLz9PX29/j5+v/EAB8BAAMBAQEBAQEBAQEAAAAAAAABAgMEBQYHCAkKC//EALURAAIBAgQEAwQHBQQEAAECdwABAgMRBAUhMQYSQVEHYXETIjKBCBRCkaGxwQkjM1LwFWJy0QoWJDThJfEXGBkaJicoKSo1Njc4OTpDREVGR0hJSlNUVVZXWFlaY2RlZmdoaWpzdHV2d3h5eoKDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uLj5OXm5+jp6vLz9PX29/j5+v/bAEMABAQEBAQEBgQEBgkGBgYJDAkJCQkMDwwMDAwMDxIPDw8PDw8SEhISEhISEhUVFRUVFRkZGRkZHBwcHBwcHBwcHP/bAEMBBAUFBwcHDAcHDB0UEBQdHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHf/dAAQAAv/aAAwDAQACEQMRAD8AKKKKACiiigD/0CiiigAooooA/9k='
+
+test('gemini-parser: onboarding, exercise change and machine photo stay inside the library', async () => {
+  const call = (body) => fetch(`${URL_}/functions/v1/gemini-parser`, {
+    method: 'POST',
+    headers: { apikey: PUBLISHABLE, Authorization: `Bearer ${users.a.token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  const keys = ['Leg Press', 'Bench Press', 'Lat Pulldown', 'Seated Cable Row']
+  // Accepted outcomes besides 200: no key / quota (503, 429) or an answer the server rejected (502) – never a crash.
+  const graceful = (status) => [429, 502, 503].includes(status)
+
+  // Input rules of the new tasks (no AI call).
+  assert.equal((await call({ task: 'exercise_change', input: 'Beinpresse', candidates: keys, image: GREY_JPEG })).status, 400, 'image only for machine_photo')
+  assert.equal((await call({ task: 'machine_photo', input: 'x', candidates: keys, image: 'iVBORw0KGgo=' })).status, 400, 'JPEG only')
+  assert.equal((await call({ task: 'machine_photo', input: 'x', candidates: keys })).status, 400, 'photo required')
+  assert.equal((await call({ task: 'exercise_change', input: 'Beinpresse', candidates: [] })).status, 400, 'keys required')
+
+  const change = await call({ task: 'exercise_change', input: 'Ich mache jetzt Beinpresse, Sitz 4, mit 120 Kilo', candidates: keys })
+  const changed = await change.json()
+  console.log(`  exercise_change: HTTP ${change.status}, ${JSON.stringify(changed.result ?? changed.error)}`)
+  if (change.status === 200) {
+    assert.ok(keys.includes(changed.result.exercise_key), 'key from the list only')
+  } else {
+    assert.ok(graceful(change.status), `exercise_change: ${change.status}`)
+  }
+
+  const photo = await call({ task: 'machine_photo', input: 'Kein lesbarer Text', candidates: keys, image: GREY_JPEG })
+  const seen = await photo.json()
+  console.log(`  machine_photo: HTTP ${photo.status}, ${JSON.stringify(seen.result ?? seen.error)}`)
+  if (photo.status === 200) {
+    assert.ok(keys.includes(seen.result.exercise_key), 'key from the list only')
+    assert.ok(seen.result.confidence >= 0 && seen.result.confidence <= 1, 'confidence 0–1')
+    assert.ok(!('weight' in seen.result) && !('reps' in seen.result), 'a photo never sets weight or reps')
+  } else {
+    assert.ok(graceful(photo.status), `machine_photo: ${photo.status}`)
+  }
+
+  const onboarding = await call({ task: 'onboarding_profile', input: 'Ich bin 30, wiege 80 Kilo und mache Bankdrücken mit 80 kg 8 mal', candidates: keys })
+  const profile = await onboarding.json()
+  console.log(`  onboarding_profile: HTTP ${onboarding.status}, ${JSON.stringify(profile.result ?? profile.error).slice(0, 200)}`)
+  if (onboarding.status === 200) {
+    for (const field of ['goal', 'experience_level', 'training_location', 'days_per_week']) {
+      assert.ok(!(field in profile.result), `"${field}" was never said – no guess`)
+    }
+  } else {
+    assert.ok(graceful(onboarding.status), `onboarding_profile: ${onboarding.status}`)
+  }
+})
+
 // ---- account deletion (also the cleanup) -------------------------------------
 
 test('delete_my_account removes the user and all of their data', async () => {

@@ -402,8 +402,36 @@ export function validateExplainResult(raw: unknown, titles: string[]): Result<Ex
 }
 
 /** Validates the onboarding profile: implausible fields are dropped (never guessed). */
-export function validateOnboardingResult(raw: unknown, exerciseKeys: string[]): Result<OnboardingResult> {
+/**
+ * Words that show a field was actually talked about. The model sometimes guesses despite the prompt
+ * (live: "Ich bin 30, wiege 80 Kilo …" came back with goal, experience, gym and 1 day a week) – a guess
+ * would fill a gap in the profile as if it had been said, so fields without evidence are dropped.
+ */
+const ONBOARDING_EVIDENCE: Partial<Record<keyof OnboardingResult, RegExp>> = {
+  goal: /muskel|aufbau|masse|kraft(?!training|sport|übung)|kräftig|stärker|staerker|stark werden|\bfit\b|fitter|gesund|abnehm|abspeck|definier|ausdauer|kondition|in form|strength|muscle/,
+  experience_level: /seit|anfänger|anfaenger|einsteiger|\bneu\b|neuling|fortgeschritten|erfahren|profi|lange dabei|wiedereinstieg|beginner|advanced|jahren? (training|trainier|dabei)/,
+  training_location: /gym|studio|halle|zuhause|zu hause|daheim|home|keller|garage|wohnzimmer|draußen|draussen|im park|verein/,
+  days_per_week: /woche|wöchentlich|woechentlich|täglich|taeglich|jeden tag|\btage?\b/,
+  age: /jahre? alt|\balt\b|alter|\bbin \d{2}\b|\d{2} jahre/,
+  body_weight_kg: /wieg|gewicht|kilo schwer|kg schwer/,
+  injuries: /schmerz|verletz|zwick|problem|\bweh\b|kaputt|operiert|\bop\b|entzünd|entzuend|gereizt|bandscheib|empfindlich|vorsicht/,
+}
+
+const NUMBER_WORDS = ['null', 'eins', 'zwei', 'drei', 'vier', 'fünf', 'sechs', 'sieben', 'acht', 'neun', 'zehn',
+  'elf', 'zwölf', 'dreizehn', 'vierzehn', 'fünfzehn', 'sechzehn', 'siebzehn', 'achtzehn', 'neunzehn', 'zwanzig']
+
+/** Whether the number was said (as digits – "82,5" or "82.5" – or, up to 20, as a German word). */
+function mentionsNumber(text: string, n: number): boolean {
+  const plain = String(n)
+  const forms = [plain, plain.replace('.', ',')].map((form) => form.replace('.', '\\.'))
+  if (new RegExp(`(^|[^0-9])(${forms.join('|')})([^0-9]|$)`).test(text)) return true
+  return Number.isInteger(n) && n >= 0 && n < NUMBER_WORDS.length && new RegExp(`\\b${NUMBER_WORDS[n]}\\b`).test(text)
+}
+
+/** `input` = what the user said: with it, only fields (and benchmark numbers) that were talked about survive. */
+export function validateOnboardingResult(raw: unknown, exerciseKeys: string[], input?: string): Result<OnboardingResult> {
   if (!isRecord(raw)) return fail('Result is not an object.')
+  const said = input?.toLowerCase()
   const out: OnboardingResult = {}
   const pick = <T extends string>(value: unknown, allowed: readonly T[]): T | undefined =>
     typeof value === 'string' && (allowed as readonly string[]).includes(value.trim().toLowerCase())
@@ -432,10 +460,17 @@ export function validateOnboardingResult(raw: unknown, exerciseKeys: string[]): 
     const key = allowed.size > 0 ? allowed.get(entry.exercise_key.trim().toLowerCase()) : entry.exercise_key.trim()
     const kg = toNumber(entry.weight_kg)
     if (!key || kg === null || kg < 1 || kg > 500) continue
-    const reps = integerIn(entry.reps, 1, 1000)
+    if (said !== undefined && !mentionsNumber(said, kg)) continue
+    let reps = integerIn(entry.reps, 1, 1000)
+    if (said !== undefined && reps !== undefined && !mentionsNumber(said, reps)) reps = undefined
     benchmarks.push({ exercise_key: key, weight_kg: kg, reps: Math.min(reps ?? 1, 30) })
   }
   if (benchmarks.length > 0) out.benchmarks = benchmarks
+  if (said !== undefined) {
+    for (const [field, evidence] of Object.entries(ONBOARDING_EVIDENCE) as [keyof OnboardingResult, RegExp][]) {
+      if (out[field] !== undefined && !evidence.test(said)) delete out[field]
+    }
+  }
   for (const key of Object.keys(out) as (keyof OnboardingResult)[]) if (out[key] === undefined) delete out[key]
   if (Object.keys(out).length === 0) return fail('No onboarding facts found.')
   return ok(out)

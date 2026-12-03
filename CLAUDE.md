@@ -56,6 +56,8 @@ food and feeling only appear condensed in the "Dein Tag" box on Heute – never 
   `supabase-server` skill. No legacy anon/service-role keys.
 * Gemini: model + fallback come from secrets (`GEMINI_MODEL`, `GEMINI_FALLBACK_MODEL`); quota
   errors (429) are never retried on the same model. Re-measure latency before changing defaults.
+  The model guesses despite "nur Gesagtes": validators get the input and drop fields without evidence
+  (`validateOnboardingResult` – evidence words per field, benchmark numbers must have been said).
 
 ## Code style
 

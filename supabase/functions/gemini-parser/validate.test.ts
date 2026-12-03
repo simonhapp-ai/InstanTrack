@@ -248,6 +248,31 @@ test('onboarding_profile results keep valid facts and drop implausible ones', ()
   assert.equal(validateOnboardingResult({ benchmarks: [{ exercise_key: 'Squat', weight_kg: 100 }] }, keys).ok, true, 'reps default to 1')
 })
 
+test('onboarding_profile drops guesses: only what was said survives', () => {
+  const keys = ['Bench Press', 'Squat']
+  // The live answer to this sentence also had goal, experience, gym and "1 day a week".
+  const said = 'Ich bin 30, wiege 80 Kilo und mache Bankdrücken mit 80 kg 8 mal'
+  const guessed = validateOnboardingResult({
+    goal: 'strength', experience_level: 'intermediate', training_location: 'gym', days_per_week: 1, age: 30, body_weight_kg: 80,
+    injuries: ['knee'], benchmarks: [{ exercise_key: 'Bench Press', weight_kg: 80, reps: 8 }, { exercise_key: 'Squat', weight_kg: 100, reps: 5 }],
+  }, keys, said)
+  assert.deepEqual(guessed, { ok: true, value: {
+    age: 30, body_weight_kg: 80, benchmarks: [{ exercise_key: 'Bench Press', weight_kg: 80, reps: 8 }],
+  } }, 'no goal/experience/place/days/injury/squat that were never said')
+
+  const full = 'Ich bin 31 Jahre alt, wiege 82,5 Kilo und will Muskeln aufbauen. Ich trainiere seit zwei Jahren viermal pro Woche im Gym. ' +
+    'Kniebeuge 100 Kilo für fünf. Meine Schulter zwickt.'
+  const kept = validateOnboardingResult({
+    goal: 'muscle', experience_level: 'intermediate', training_location: 'gym', days_per_week: 4, age: 31, body_weight_kg: 82.5,
+    injuries: ['shoulder'], benchmarks: [{ exercise_key: 'Squat', weight_kg: 100, reps: 5 }],
+  }, keys, full)
+  assert.deepEqual(kept, { ok: true, value: {
+    goal: 'muscle', experience_level: 'intermediate', training_location: 'gym', days_per_week: 4, age: 31, body_weight_kg: 82.5,
+    injuries: ['shoulder'], benchmarks: [{ exercise_key: 'Squat', weight_kg: 100, reps: 5 }],
+  } }, 'everything that was said stays')
+  assert.equal(validateOnboardingResult({ goal: 'strength' }, keys, 'Ich mache Krafttraining').ok, false, '"Krafttraining" is no goal')
+})
+
 test('exercise_change needs the exercise keys and keeps only offered ones', () => {
   assert.equal(validateRequest({ task: 'exercise_change', input: 'Chest Press' }).ok, false)
   const parsed = validateRequest({ task: 'exercise_change', input: ' LIFE FITNESS CHEST PRESS ', candidates: ['Machine Chest Press', 'Bench Press'] })
