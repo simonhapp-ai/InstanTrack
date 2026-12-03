@@ -1,7 +1,7 @@
 {
-  "name": "instantrack-tooling",
+  "name": "instantrain-tooling",
   "private": true,
-  "description": "Server-side tooling for InstanTrack (Supabase helpers, seed generation, RLS tests). Not shipped in the iOS app.",
+  "description": "Server-side tooling for InstanTrain (Supabase helpers, seed generation, RLS tests). Not shipped in the iOS app.",
   "type": "module",
   "scripts": {
     "gen:seed": "node scripts/generate_seed_sql.mjs",
