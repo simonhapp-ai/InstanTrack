@@ -10,9 +10,6 @@ struct AppConfiguration: Sendable {
     var appGroupIdentifier: String?
     var geminiFunctionName: String
 
-    /// Cloud features (auth, sync, AI) are available only with a configured project.
-    var isSupabaseConfigured: Bool { supabaseURL != nil && supabasePublishableKey != nil }
-
     static func load(from bundle: Bundle = .main) -> AppConfiguration {
         func string(_ key: String) -> String? {
             guard let value = bundle.object(forInfoDictionaryKey: key) as? String else { return nil }

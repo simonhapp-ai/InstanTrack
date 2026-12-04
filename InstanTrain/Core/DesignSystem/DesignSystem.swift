@@ -47,7 +47,6 @@ enum Theme {
     /// 2D body map: soft base, hairline outline, neutral inactive muscles.
     static let bodyBase = dynamic(light: (0.915, 0.92, 0.935), dark: (0.20, 0.205, 0.225))
     static let bodyOutline = dynamic(light: (0.70, 0.71, 0.74), dark: (0.40, 0.41, 0.44))
-    static let inactiveMuscle = Color.secondary.opacity(0.18)
     /// Bold "ink" outline of the comic-style exercise graphic (same family as `bodyOutline`, darker).
     static let bodyInk = dynamic(light: (0.33, 0.34, 0.38), dark: (0.62, 0.63, 0.67))
 
@@ -398,39 +397,6 @@ struct StrengthBar: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityValue("\(StrengthLevel(index: index).displayName), \(Int(index * 100)) Prozent des Standards")
-    }
-}
-
-/// Small title + value used on overview cards.
-struct OverviewCard<Content: View>: View {
-    let title: String
-    let symbol: String
-    @ViewBuilder var content: Content
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Label(title, systemImage: symbol).font(.subheadline.weight(.semibold))
-                Spacer()
-                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
-            }
-            content
-        }
-        .padding(14)
-        .frame(maxWidth: .infinity, minHeight: 150, maxHeight: .infinity, alignment: .topLeading)
-        .cardSurface()
-        .contentShape(Rectangle())
-    }
-}
-
-extension MacroTag {
-    /// Same colours as the macro bars: protein green, carbs gold, fat orange.
-    var color: Color {
-        switch self {
-        case .protein: Theme.positive
-        case .carbs: Theme.gold
-        case .fat: Theme.accent
-        }
     }
 }
 

@@ -49,6 +49,9 @@ food and feeling only appear condensed in the "Dein Tag" box on Heute – never 
 * Payloads go through `SyncCoding.encodeRow`, which sends every column (cleared optionals as
   explicit `null` – PostgREST upserts only touch columns present). New row fields need
   `CodingKeys: CaseIterable` entries; `SupabaseRowTests` checks them against the migration.
+* **Reads are cached per entity type** in `LocalStore` (decoded once, patched in place on writes); never bypass it
+  with raw fetches in views. Dates go through `SyncCoding.format/parse` (hand-written – no `ISO8601DateFormatter` per
+  row). `ResponsivenessTests` keep a year of history under one frame per render and a set under 50 ms.
 * `updated_at` (client) decides last-write-wins; `synced_at` (server trigger) is the pull cursor.
 * Schema changes only as new files in `supabase/migrations/` – never edit applied migrations,
   never create tables in the dashboard. Regenerate the seed with `npm run gen:seed` after editing
@@ -113,9 +116,13 @@ food and feeling only appear condensed in the "Dein Tag" box on Heute – never 
   (no auto-added suggestion). One more set only explicitly via "…" → "Satz dazu". No drop sets for now.
 * Wechseln shows the alternatives **in the block** as a grid that fills the width and grows downwards
   (`AlternativesGrid`, up to 8 + "Alle Übungen").
-* Voice/photo change (`ExerciseChangeFlow`): on the device first (`ExerciseChangeMatcher.fromSpeech` /
-  `MachineLabelReader` (Vision OCR) + `fromLabel`). Voice: only when that finds nothing one Gemini call
-  `exercise_change` with **text only** (never audio). Photo: "Fotografieren" turns the block into a live camera field
+* **Microphone only stops by hand** (no silence timers anywhere); the whole transcript is evaluated, never a
+  prefix (`GeminiParserRequest.maxInputLength` 4 000). English gym terms go to the recogniser as
+  `contextualStrings` (`SpeechOnboardingService.vocabulary`).
+* Voice/photo change (`ExerciseChangeFlow`): voice → one Gemini call `exercise_change` with the **whole text only**
+  (never audio); the device matcher (`ExerciseChangeMatcher.fromSpeech`) is the offline/error fallback. No library
+  match → the AI answers `NEW` + `new_exercise` (name, muscle, equipment) and the proposal creates the user's own
+  exercise on "Übernehmen". Photo: device first (`MachineLabelReader` (Vision OCR) + `fromLabel`). Photo: "Fotografieren" turns the block into a live camera field
   (`MachinePhotoField` + `MachineCamera`, "Aus Fotos" fallback); the photo goes to Gemini (`machine_photo`) **only with
   consent** (`ExerciseChangeFlow.photoConsentKey`, asked once inside the block, toggle in Einstellungen →
   Maschinenfotos) and only prepared by `PhotoPrivacy` (faces pixelated + blurred, ≤ 1 024 px, JPEG ≤ 380 KB, no
@@ -133,6 +140,9 @@ food and feeling only appear condensed in the "Dein Tag" box on Heute – never 
   Calisthenics, Laufen, Hyrox, Ausdauer, Mobility, Teamsport-Athletik; tap order = priority), then place + equipment
   (`AvailableEquipment`, strength vs. cardio/Hyrox stations). The sports live on `profiles.disciplines` and
   `training_plans.disciplines` – changing them in the profile offers `rebuildPlan`, so profile and plan never disagree.
+* Plans can be generated or **self-built** (`PlanBuildMode`, in the onboarding after place and in the plan setup):
+  `CustomPlanBuilder` (Kit) saves the days exactly as picked (`CustomPlanBuildStep` + `PlanExercisePicker`, works without
+  an account; exercises created there live in `OnboardingDraft.customExercises` until the account exists).
 * `PlanGenerator` (InstanTrainKit) builds the plan from goals, days, minutes, equipment, injuries and an optional
   `PlanSplit` (Arnold, PPL, upper/lower, full body; unsuitable splits fall back to the recommendation). Weight training
   only = the classic path; any other mix goes through `SportWeekBuilder` (days per sport by priority, no same family
@@ -160,7 +170,7 @@ food and feeling only appear condensed in the "Dein Tag" box on Heute – never 
 * The voice onboarding is a guided conversation: `OnboardingQuestion` bundles (basics → goal → training → time &
   equipment → strength → endurance → limitations), each answer parsed with its question as context
   (`GuidedOnboarding`), live green field chips, the microphone runs the whole time (one recognition segment per
-  question), the card hops after 5 s of silence and a tap moves on. Typing fallback uses the same questions.
+  question); only the arrow moves on (a quiet hint after 8 s of silence, never an automatic step). Typing fallback uses the same questions.
 * Permissions are explained before iOS asks (microphone + speech before the voice onboarding, camera on the photo
   step). Photos always via `PhotosPicker` (no library permission). Profile photos stay on the device (`ProfilePhotoStore`).
 * One-time tab intros: `TabIntro`; first steps: `FirstStep` + `.firstStepBadge(_:)` (derive "done" from data where possible).
@@ -205,7 +215,7 @@ the chevron goes one level up, a tap beside the body goes back to the whole body
 
 
 Debug screenshots without tapping: launch with `-uiPreview home|plan|understand|progress|profile|week|checkin|calendar|workout|workout-next|workout-advance|workout-switch|workout-listening|workout-camera|workout-consent|workout-proposal|workout-notfound|onboarding|week-adjust|week-adjust-preview|plan-adapted|plan-sports|plan-setup|sport-session|welcome|login|intro-<plan|understand|progress>|entry|home-day`
-(onboarding stages: `onboarding-tap|anchors|voice|voicedemo|confirm|final|photo|account`, `tap` starts on the sport step; body map: `understand[-<zone>[-<muscle>]]`, e.g. `understand-chest-upperChest`; profile pages: `profile-goal|personal|settings`).
+(onboarding stages: `onboarding-tap|planmode|build|anchors|voice|voicedemo|confirm|final|photo|account`, `tap` starts on the sport step; body map: `understand[-<zone>[-<muscle>]]`, e.g. `understand-chest-upperChest`; profile pages: `profile-goal|personal|settings`).
 After every UI change render the affected previews in light **and** dark mode and look at them.
 
 ## Verify after every change

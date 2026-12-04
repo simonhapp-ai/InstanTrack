@@ -69,6 +69,19 @@ public struct ExerciseCatalog: Sendable {
     public var selectable: [ExerciseDefinition] { all.filter(\.isSelectable) }
 
     public func search(_ query: String) -> [ExerciseDefinition] {
-        selectable.filter { $0.matches(query) }.sorted { $0.title < $1.title }
+        // Best match first: exact name, then names that start with the query, then shorter (more basic) titles.
+        let needle = query.trimmingCharacters(in: .whitespaces).lowercased()
+        func rank(_ exercise: ExerciseDefinition) -> Int {
+            let names = [exercise.name, exercise.title] + exercise.aliases
+            if names.contains(where: { $0.lowercased() == needle }) { return 0 }
+            if names.contains(where: { $0.lowercased().hasPrefix(needle) }) { return 1 }
+            return 2
+        }
+        return selectable.filter { $0.matches(query) }.sorted {
+            let (left, right) = (rank($0), rank($1))
+            if left != right { return left < right }
+            if $0.name.count != $1.name.count { return $0.name.count < $1.name.count }
+            return $0.title < $1.title
+        }
     }
 }

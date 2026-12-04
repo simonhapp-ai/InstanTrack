@@ -409,6 +409,7 @@
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.healthcare-fitness";
 				INFOPLIST_KEY_NSCameraUsageDescription = "Für Fotos deiner Trainingsgeräte (die App erkennt die Maschine) und – wenn du möchtest – dein Profilfoto. Fotos bleiben auf deinem Gerät; an die KI geht ein Gerätefoto nur, wenn du es erlaubst, Gesichter vorher unkenntlich.";
 				INFOPLIST_KEY_NSHealthShareUsageDescription = "InstanTrain zeigt deine Schritte und deinen Schlaf neben deinem Training an. Die Daten bleiben auf deinem Gerät und werden nie für Werbung genutzt.";
+				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "InstanTrain schreibt keine Daten in Apple Health. Es liest nur deine Schritte und deinen Schlaf, und diese Daten bleiben auf deinem Gerät.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Für das Sprach-Onboarding und zum Diktieren deiner Trainings. Die Aufnahme bleibt auf deinem Gerät.";
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Deine Sprache wird auf dem Gerät in Text umgewandelt – für dein Onboarding und diktierte Trainings. Audio wird nie hochgeladen.";
 				INFOPLIST_KEY_NSSupportsLiveActivities = YES;
@@ -421,7 +422,7 @@
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 0.1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = "$(APP_BUNDLE_ID)";
+				PRODUCT_BUNDLE_IDENTIFIER = com.simonhapp.instantrain;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SUPPORTS_MACCATALYST = NO;
@@ -447,6 +448,7 @@
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.healthcare-fitness";
 				INFOPLIST_KEY_NSCameraUsageDescription = "Für Fotos deiner Trainingsgeräte (die App erkennt die Maschine) und – wenn du möchtest – dein Profilfoto. Fotos bleiben auf deinem Gerät; an die KI geht ein Gerätefoto nur, wenn du es erlaubst, Gesichter vorher unkenntlich.";
 				INFOPLIST_KEY_NSHealthShareUsageDescription = "InstanTrain zeigt deine Schritte und deinen Schlaf neben deinem Training an. Die Daten bleiben auf deinem Gerät und werden nie für Werbung genutzt.";
+				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "InstanTrain schreibt keine Daten in Apple Health. Es liest nur deine Schritte und deinen Schlaf, und diese Daten bleiben auf deinem Gerät.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Für das Sprach-Onboarding und zum Diktieren deiner Trainings. Die Aufnahme bleibt auf deinem Gerät.";
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Deine Sprache wird auf dem Gerät in Text umgewandelt – für dein Onboarding und diktierte Trainings. Audio wird nie hochgeladen.";
 				INFOPLIST_KEY_NSSupportsLiveActivities = YES;
@@ -459,7 +461,7 @@
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 0.1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = "$(APP_BUNDLE_ID)";
+				PRODUCT_BUNDLE_IDENTIFIER = com.simonhapp.instantrain;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SUPPORTS_MACCATALYST = NO;

@@ -69,10 +69,6 @@ enum DateText {
         date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).locale(locale))
     }
 
-    static func weekdayShort(_ date: Date) -> String {
-        date.formatted(.dateTime.weekday(.abbreviated).locale(locale))
-    }
-
     static func relativeDay(_ date: Date, now: Date = .now, calendar: Calendar = .current) -> String {
         if calendar.isDateInToday(date) { return "Heute" }
         if calendar.isDateInYesterday(date) { return "Gestern" }

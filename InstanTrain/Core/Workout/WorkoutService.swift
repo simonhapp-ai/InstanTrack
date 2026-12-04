@@ -593,10 +593,6 @@ final class WorkoutService {
         updateDraft { $0.reps = max(0, $0.reps + delta); $0.origin = .manual }
     }
 
-    func setRIR(_ rir: Int?) {
-        updateDraft { $0.rir = rir.map { max(0, min($0, 10)) } }
-    }
-
     /// Fills the draft with the previous set (today) or the matching set from last time.
     func repeatLastSet() {
         guard let entry = currentEntry, let exercise = exercise(for: entry) else { return }

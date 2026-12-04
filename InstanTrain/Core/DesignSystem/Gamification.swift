@@ -35,37 +35,6 @@ extension ProgressRing where Label == EmptyView {
     }
 }
 
-/// Ring + caption, e.g. "1.240 / 2.400 kcal".
-struct RingStat: View {
-    let title: String
-    let value: Double
-    let total: Double?
-    let unit: String
-    var color: Color = Theme.accent
-
-    var body: some View {
-        VStack(spacing: 6) {
-            ProgressRing(value: value, total: total ?? max(value, 1), color: color, lineWidth: 9) {
-                VStack(spacing: 0) {
-                    Text(value.roundedText).font(.subheadline.weight(.heavy)).monospacedDigit().minimumScaleFactor(0.6)
-                    Text(unit).font(.caption2).foregroundStyle(.secondary)
-                }
-                .padding(6)
-            }
-            .frame(width: 72, height: 72)
-            Text(title).font(.caption.weight(.bold))
-            if let total {
-                Text("von \(total.roundedText)").font(.caption2).foregroundStyle(.secondary).monospacedDigit()
-            } else {
-                Text("kein Ziel").font(.caption2).foregroundStyle(.tertiary)
-            }
-        }
-        .frame(maxWidth: .infinity)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(title): \(value.roundedText) \(unit)\(total.map { " von \($0.roundedText)" } ?? "")")
-    }
-}
-
 // MARK: - Coach
 
 /// The InstanTrain coach: a small, friendly orange character in the brand colours.
@@ -286,40 +255,3 @@ struct StrengthTrendBadge: View {
     }
 }
 
-/// Weekly trend arrow: green up, grey steady, red down.
-struct WeekTrendBadge: View {
-    let result: WeekTrendResult
-    let action: () -> Void
-
-    private var palette: ChunkyPalette {
-        switch result.trend {
-        case .up: .success
-        case .steady: .neutral
-        case .down: .destructive
-        }
-    }
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 3) {
-                Image(systemName: result.trend.symbol).font(.subheadline.weight(.black))
-                Text("7T").font(.caption2.weight(.heavy))
-            }
-            .fixedSize()
-            .padding(.horizontal, 9)
-            .frame(minWidth: 44, minHeight: 32)
-        }
-        .buttonStyle(.chunky(palette))
-        .accessibilityLabel("Wochentrend: \(trendName)")
-        .accessibilityValue(result.reason)
-        .accessibilityHint("Öffnet den Fortschritt der letzten 7 Tage")
-    }
-
-    private var trendName: String {
-        switch result.trend {
-        case .up: "aufwärts"
-        case .steady: "gleichbleibend"
-        case .down: "abwärts"
-        }
-    }
-}

@@ -4,8 +4,10 @@ import InstanTrainKit
 
 /// The second job of the exercise block: changing the exercise by voice or by a photo of the machine.
 ///
-/// Voice: the spoken text is read on the device (`ExerciseChangeMatcher.fromSpeech`); only when that
-/// finds nothing, one AI call with the **text** (never audio).
+/// Voice: the microphone runs until "Fertig" (pauses are fine). The **whole** text then goes to one AI
+/// call (text only, never audio) – it understands corrections and English names the German recogniser
+/// misspelt; an exercise the library does not know comes back as a new, own exercise. Without AI (offline,
+/// error) the device matcher (`ExerciseChangeMatcher.fromSpeech`) decides.
 ///
 /// Photo: the block itself becomes the camera field. The machine's printed name is read on the
 /// device first (`MachineLabelReader` + `fromLabel`). Only when that finds nothing and the user
@@ -75,8 +77,10 @@ final class ExerciseChangeFlow {
         }
     }
 
-    func finishListening(current: ExerciseDefinition?, library: [ExerciseDefinition], gemini: GeminiService) async {
-        // "Fertig" and the silence timer may both fire – only the first one counts.
+    func finishListening(current: ExerciseDefinition?, library: [ExerciseDefinition], gemini: GeminiService, userId: UUID) async {
+        guard phase == .listening else { return }
+        // A short grace period so the last spoken word still lands in the text.
+        try? await Task.sleep(for: .milliseconds(300))
         guard phase == .listening else { return }
         let text = speech.transcript.trimmingCharacters(in: .whitespacesAndNewlines)
         speech.stop()
@@ -84,11 +88,8 @@ final class ExerciseChangeFlow {
             phase = .notFound("Ich habe nichts gehört. Sag z. B. „Schrägbankdrücken mit 30 Kilo“.")
             return
         }
-        if let proposal = ExerciseChangeMatcher.fromSpeech(text, current: current, library: library) {
-            phase = .proposal(proposal)
-            return
-        }
-        await askAI(text: text, library: library, gemini: gemini,
+        let onDevice = ExerciseChangeMatcher.fromSpeech(text, current: current, library: library)
+        await askAI(text: text, library: library, gemini: gemini, userId: userId, fallback: onDevice,
                     notFound: "Die Übung habe ich nicht erkannt. Versuch es mit dem Namen oder nutze „Wechseln“.")
     }
 
@@ -182,13 +183,15 @@ final class ExerciseChangeFlow {
             phase = .notFound("Auf dem Foto ist kein Name zu lesen. Sprich ein, was du machst – das Foto bleibt dabei.")
             return
         }
-        await askAI(text: pendingLines.joined(separator: " "), library: library, gemini: gemini,
+        await askAI(text: pendingLines.joined(separator: " "), library: library, gemini: gemini, userId: nil, fallback: nil,
                     notFound: "Die Maschine kenne ich noch nicht. Sprich ein, was du machst – das Foto bleibt dabei.")
     }
 
-    private func askAI(text: String, library: [ExerciseDefinition], gemini: GeminiService, notFound: String) async {
+    /// `userId` set = a new exercise may be proposed (voice); `fallback` = the device's reading, used when the AI fails.
+    private func askAI(text: String, library: [ExerciseDefinition], gemini: GeminiService, userId: UUID?,
+                       fallback: ExerciseChangeProposal?, notFound: String) async {
         guard gemini.isAvailable else {
-            phase = .notFound(notFound)
+            phase = fallback.map { .proposal($0) } ?? .notFound(notFound)
             return
         }
         run += 1
@@ -198,6 +201,18 @@ final class ExerciseChangeFlow {
         do {
             let answer = try await gemini.exerciseChange(text, exerciseKeys: selectable.map(\.name))
             guard current == run else { return }
+            if let suggestion = answer.newExercise {
+                // Already the user's own exercise under that name? Use it instead of a duplicate.
+                if let known = library.first(where: { $0.title.localizedCaseInsensitiveCompare(suggestion.name) == .orderedSame }) {
+                    phase = .proposal(ExerciseChangeProposal(exercise: known, weight: answer.weight, reps: answer.reps,
+                                                             setup: answer.setup, source: .ai))
+                } else if let userId {
+                    phase = .proposal(.new(suggestion, userId: userId, weight: answer.weight, reps: answer.reps, setup: answer.setup))
+                } else {
+                    phase = fallback.map { .proposal($0) } ?? .notFound(notFound)
+                }
+                return
+            }
             guard let exercise = selectable.first(where: { $0.name == answer.exerciseKey }) else {
                 phase = .notFound(notFound)
                 return
@@ -205,7 +220,8 @@ final class ExerciseChangeFlow {
             phase = .proposal(ExerciseChangeProposal(exercise: exercise, weight: answer.weight, reps: answer.reps,
                                                      setup: answer.setup, source: .ai))
         } catch {
-            if current == run { phase = .notFound(Self.message(for: error, fallback: notFound)) }
+            guard current == run else { return }
+            phase = fallback.map { .proposal($0) } ?? .notFound(Self.message(for: error, fallback: notFound))
         }
     }
 

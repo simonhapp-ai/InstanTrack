@@ -170,8 +170,6 @@ final class SyncEngine {
         case .workoutSession: return try decodeAndApply(WorkoutSession.self)
         case .workoutExercise: return try decodeAndApply(WorkoutExerciseEntry.self)
         case .setLog: return try decodeAndApply(SetLog.self)
-        case .foodProduct: return try decodeAndApply(FoodProduct.self)
-        case .foodEntry: return try decodeAndApply(FoodEntry.self)
         case .bodyWeight: return try decodeAndApply(BodyWeightEntry.self)
         case .conversionPreference: return try decodeAndApply(ConversionPreference.self)
         case .trainingPlan: return try decodeAndApply(TrainingPlan.self)

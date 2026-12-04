@@ -33,13 +33,6 @@ extension MuscleGroup {
         }
     }
 
-    /// The side of the body the muscle is seen best from.
-    var mapSide: BodyMapSide {
-        switch self {
-        case .chest, .shoulders, .quads, .biceps, .core: .front
-        case .back, .hamstrings, .glutes, .calves, .triceps: .back
-        }
-    }
 }
 
 extension DetailMuscle {

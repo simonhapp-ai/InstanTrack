@@ -282,14 +282,19 @@ struct PlanSetupFlow: View {
     @Environment(WorkoutService.self) private var workout
     @Environment(\.dismiss) private var dismiss
     @State private var draft = OnboardingDraft()
-    @State private var step: Step = .sport
+    @State private var step: Step = .mode
     @State private var preview: TrainingPlan?
+    @State private var mode: PlanBuildMode = .automatic
+    /// The self-built days ("Selbst bauen").
+    @State private var customDays: [CustomPlanDay] = []
+    @State private var customName = ""
 
-    enum Step: Hashable { case sport, place, schedule, favorites, goals, summary }
+    enum Step: Hashable { case mode, sport, place, schedule, build, favorites, goals, summary }
 
-    /// Favourite lifts only matter when the plan has weight-training days.
+    /// Self-built: place → days → exercises per day. Automatic: favourite lifts only matter with weight-training days.
     private var steps: [Step] {
-        [.sport, .place, .schedule] + (draft.hasLiftingDays ? [.favorites] : []) + [.goals, .summary]
+        if mode == .custom { return [.mode, .place, .schedule, .build, .summary] }
+        return [.mode, .sport, .place, .schedule] + (draft.hasLiftingDays ? [.favorites] : []) + [.goals, .summary]
     }
 
     private var index: Int { steps.firstIndex(of: step) ?? 0 }
@@ -301,6 +306,13 @@ struct PlanSetupFlow: View {
                 ScrollView {
                     Group {
                         switch step {
+                        case .mode: PlanModeStep(mode: $mode)
+                        case .build:
+                            CustomPlanBuildStep(days: $customDays, name: $customName, catalog: workout.catalog) { name, muscle, equipment in
+                                let custom = session.profiles.customExercise(name: name, muscleGroup: muscle, equipment: equipment)
+                                workout.reloadHistory()
+                                return custom.definition
+                            }
                         case .sport: PlanSportStep(draft: $draft)
                         case .place: PlanLocationStep(draft: $draft)
                         case .schedule: PlanScheduleStep(draft: $draft)
@@ -309,7 +321,9 @@ struct PlanSetupFlow: View {
                         case .summary:
                             VStack(alignment: .leading, spacing: 20) {
                                 StepHeader(eyebrow: "Zusammenfassung", title: "Dein Plan",
-                                           message: draft.hasLiftingDays
+                                           message: mode == .custom
+                                               ? "Genau so, wie du ihn gebaut hast. Startgewichte kommen aus deinem Training und Kraftprofil – jeder Wert bleibt im Training änderbar."
+                                               : draft.hasLiftingDays
                                                ? "Startgewichte kommen aus deinem Training und deinem Kraftprofil – du kannst jeden Wert im Training ändern."
                                                : "Jede Einheit ist in Blöcke aufgeteilt – Tempo und Umfang passen sich deinem Niveau an.")
                                 if let preview { PlanPreview(plan: preview) }
@@ -326,7 +340,8 @@ struct PlanSetupFlow: View {
                     }
                     Button(step == .summary ? "Plan speichern" : "Weiter") { next() }
                         .buttonStyle(.primary)
-                        .disabled((step == .schedule && draft.weekdays.isEmpty) || (step == .sport && (draft.disciplines ?? []).isEmpty))
+                        .disabled((step == .schedule && draft.weekdays.isEmpty) || (step == .sport && (draft.disciplines ?? []).isEmpty)
+                                  || (step == .build && !CustomPlanBuilder.isComplete(customDays)))
                 }
                 .padding()
             }
@@ -340,16 +355,31 @@ struct PlanSetupFlow: View {
 
     private func next() {
         if step == .summary {
-            session.createPlan(from: draft.planRequest, replacing: existing)
+            if mode == .custom {
+                session.plans.save(customPlan())
+            } else {
+                session.createPlan(from: draft.planRequest, replacing: existing)
+            }
             dismiss()
             return
         }
         withAnimation(Theme.Motion.step) {
             step = steps[min(index + 1, steps.count - 1)]
+            if step == .build {
+                customDays = CustomPlanBuilder.days(for: draft.weekdays, keeping: customDays)
+            }
             if step == .summary {
-                preview = PlanGenerator.generate(draft.planRequest, userId: session.user.id, library: workout.catalog.all, usage: workout.usage)
+                preview = mode == .custom
+                    ? customPlan()
+                    : PlanGenerator.generate(draft.planRequest, userId: session.user.id, library: workout.catalog.all, usage: workout.usage)
             }
         }
+    }
+
+    private func customPlan() -> TrainingPlan {
+        CustomPlanBuilder.plan(name: customName, userId: session.user.id, location: draft.location, equipment: draft.equipment,
+                               sessionMinutes: draft.sessionMinutes, days: customDays, library: workout.catalog.all,
+                               replacing: existing)
     }
 
     private func load() {
@@ -361,6 +391,10 @@ struct PlanSetupFlow: View {
         draft.endurance = profile.endurance ?? EnduranceBenchmarks()
         draft.disciplines = profile.disciplines ?? [.strength]
         if let existing {
+            // Editing: start with the exercises as they are – every day can be changed by hand.
+            customDays = CustomPlanBuilder.days(from: existing)
+            customName = existing.name
+            if existing.isSelfBuilt { mode = .custom }
             draft.disciplines = existing.sports
             draft.location = existing.location
             draft.equipment = Set(existing.equipment)

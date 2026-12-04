@@ -1,7 +1,6 @@
 import Foundation
 
 public enum GeminiTask: String, Codable, Sendable {
-    case foodParse = "food_parse"
     case exerciseAlternatives = "exercise_alternatives"
     /// Short explanation for a training / biology question ("Verstehen").
     case explain
@@ -13,9 +12,25 @@ public enum GeminiTask: String, Codable, Sendable {
     case machinePhoto = "machine_photo"
 }
 
-/// Validated AI answer for changing the running exercise. `exerciseKey` is always one the app offered.
+/// An exercise the library does not know yet – the AI named it, the app creates it as the user's own.
+public struct NewExerciseSuggestion: Hashable, Sendable {
+    public var name: String
+    public var muscleGroup: MuscleGroup
+    public var equipment: Equipment
+
+    public init(name: String, muscleGroup: MuscleGroup, equipment: Equipment) {
+        self.name = name
+        self.muscleGroup = muscleGroup
+        self.equipment = equipment
+    }
+}
+
+/// Validated AI answer for changing the running exercise. `exerciseKey` is always one the app offered –
+/// or `newExerciseKey` with `newExercise` when nothing in the library fits.
 public struct ExerciseChangeAnswer: Hashable, Sendable {
+    public static let newExerciseKey = "NEW"
     public var exerciseKey: String
+    public var newExercise: NewExerciseSuggestion?
     public var weight: Double?
     public var reps: Int?
     public var setup: String?
@@ -58,7 +73,9 @@ public struct GeminiParserRequest: Codable, Hashable, Sendable {
         self.image = image
     }
 
-    public static let maxInputLength = 500
+    /// Whole spoken answers are evaluated – never only the first part.
+    public static let maxInputLength = 4_000
+    public static let maxCandidates = 250
 }
 
 public struct ExerciseAlternativeSuggestion: Codable, Hashable, Sendable {
@@ -82,40 +99,9 @@ public enum GeminiValidationError: Error, Equatable, Sendable {
 }
 
 /// AI output is never trusted: every response is decoded and validated here
-/// before anything reaches the UI. Nutrition values are not accepted from AI at all.
+/// before anything reaches the UI.
 public enum GeminiResponseValidator {
     public static let maxItems = 20
-    public static let maxNameLength = 80
-
-    public static func validateFoodParse(_ data: Data) throws -> [FoodParseItem] {
-        let result = try unwrapEnvelope(data)
-        guard let rawItems = result["items"] else { throw GeminiValidationError.missingField("items") }
-        guard let items = rawItems as? [Any] else { throw GeminiValidationError.invalidValue("items") }
-        guard !items.isEmpty else { throw GeminiValidationError.emptyResult }
-        guard items.count <= maxItems else { throw GeminiValidationError.invalidValue("items.count") }
-
-        return try items.enumerated().map { index, raw in
-            guard let item = raw as? [String: Any] else { throw GeminiValidationError.invalidValue("items[\(index)]") }
-            guard let name = item["name"] as? String else { throw GeminiValidationError.missingField("items[\(index)].name") }
-            let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !trimmed.isEmpty, trimmed.count <= maxNameLength else {
-                throw GeminiValidationError.invalidValue("items[\(index)].name")
-            }
-            guard let quantityValue = item["quantity"] ?? item["amount"] else {
-                throw GeminiValidationError.missingField("items[\(index)].quantity")
-            }
-            guard let quantity = number(quantityValue), quantity > 0, quantity <= 5000 else {
-                throw GeminiValidationError.invalidValue("items[\(index)].quantity")
-            }
-            guard let unitText = item["unit"] as? String else {
-                throw GeminiValidationError.missingField("items[\(index)].unit")
-            }
-            guard let unit = FoodUnit.normalize(unitText) else {
-                throw GeminiValidationError.invalidValue("items[\(index)].unit")
-            }
-            return FoodParseItem(name: trimmed, quantity: quantity, unit: unit)
-        }
-    }
 
     /// Validates alternatives and keeps only exercises from `allowedNames` (case-insensitive).
     public static func validateExerciseAlternatives(_ data: Data, allowedNames: [String]) throws -> [ExerciseAlternativeSuggestion] {
@@ -166,10 +152,22 @@ public enum GeminiResponseValidator {
         let result = try unwrapEnvelope(data)
         guard let rawKey = result["exercise_key"] as? String else { throw GeminiValidationError.missingField("exercise_key") }
         let allowed = Dictionary(allowedKeys.map { ($0.lowercased(), $0) }, uniquingKeysWith: { first, _ in first })
-        guard let key = allowed[rawKey.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()] else {
-            throw GeminiValidationError.invalidValue("exercise_key")
+        let trimmedKey = rawKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        var answer: ExerciseChangeAnswer
+        if trimmedKey == ExerciseChangeAnswer.newExerciseKey {
+            guard let raw = result["new_exercise"] as? [String: Any],
+                  let name = (raw["name"] as? String)?.split(whereSeparator: \.isWhitespace).joined(separator: " "),
+                  (2...80).contains(name.count),
+                  let muscle = (raw["muscle_group"] as? String).flatMap(MuscleGroup.init(rawValue:)) else {
+                throw GeminiValidationError.invalidValue("new_exercise")
+            }
+            let equipment = (raw["equipment"] as? String).flatMap(Equipment.init(rawValue:)) ?? .other
+            answer = ExerciseChangeAnswer(exerciseKey: trimmedKey)
+            answer.newExercise = NewExerciseSuggestion(name: name, muscleGroup: muscle, equipment: equipment)
+        } else {
+            guard let key = allowed[trimmedKey.lowercased()] else { throw GeminiValidationError.invalidValue("exercise_key") }
+            answer = ExerciseChangeAnswer(exerciseKey: key)
         }
-        var answer = ExerciseChangeAnswer(exerciseKey: key)
         if let value = result["weight_kg"], let kg = number(value), (0...500).contains(kg) { answer.weight = kg }
         if let value = result["reps"], let reps = number(value), reps == reps.rounded(), (1...50).contains(reps) { answer.reps = Int(reps) }
         if let setup = (result["setup"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -184,6 +182,7 @@ public enum GeminiResponseValidator {
     public static func validateMachinePhoto(_ data: Data, allowedKeys: [String]) throws -> ExerciseChangeAnswer {
         let result = try unwrapEnvelope(data)
         var answer = try validateExerciseChange(data, allowedKeys: allowedKeys)
+        guard answer.newExercise == nil else { throw GeminiValidationError.invalidValue("exercise_key") }
         guard let value = result["confidence"], let confidence = number(value), (0...1).contains(confidence) else {
             throw GeminiValidationError.missingField("confidence")
         }

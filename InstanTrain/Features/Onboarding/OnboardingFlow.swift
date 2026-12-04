@@ -7,34 +7,25 @@ import InstanTrainKit
 /// optional cards on Home and in the profile (progressive disclosure). Replaying from the
 /// profile shows every step.
 struct OnboardingFlow: View {
+    /// Only used to re-answer the questions from the profile (new users get `QuickOnboardingFlow`).
     enum Mode {
-        case newUser
         case update(UserProfile, TrainingPlan?)
     }
 
     enum Step: Int, CaseIterable {
-        case welcome, about, goal, experience, strength, endurance, limits
-        case location, schedule, preferences, subGoals, summary, health, bioAge, account
+        case about, goal, experience, strength, endurance, limits
+        case location, schedule, preferences, subGoals, summary, health, bioAge
 
-        var isOptional: Bool { [.strength, .endurance, .preferences, .health, .bioAge].contains(self) }
     }
 
     let mode: Mode
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var draft = OnboardingDraft()
-    @State private var step: Step = .welcome
+    @State private var step: Step = .about
     @State private var didLoad = false
 
-    /// Minimal path to the first workout. Optional details live on Home / in the profile.
-    static let quickSteps: [Step] = [.welcome, .goal, .experience, .location, .schedule, .summary, .health, .account]
-
-    private var steps: [Step] {
-        switch mode {
-        case .newUser: Self.quickSteps
-        case .update: Step.allCases.filter { $0 != .welcome && $0 != .account }
-        }
-    }
+    private var steps: [Step] { Step.allCases }
 
     private var position: Int { steps.firstIndex(of: step) ?? 0 }
 
@@ -43,7 +34,6 @@ struct OnboardingFlow: View {
             topBar
             Group {
                 switch step {
-                case .welcome: WelcomeStep { model.wantsSignIn = true }
                 case .about: scroll { AboutStep(draft: $draft) }
                 case .goal: scroll { GoalStep(draft: $draft) }
                 case .experience: scroll { ExperienceStep(draft: $draft) }
@@ -57,14 +47,13 @@ struct OnboardingFlow: View {
                 case .summary: scroll { SummaryStep(draft: draft) }
                 case .health: scroll { HealthStep(draft: $draft) }
                 case .bioAge: BioAgeStep(draft: $draft)
-                case .account: scroll { AccountStep(draft: draft) }
                 }
             }
             .frame(maxHeight: .infinity)
             .id(step)
             .transition(reduceMotion ? .opacity : .asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity),
                                                               removal: .move(edge: .leading).combined(with: .opacity)))
-            if step != .account { bottomBar }
+            bottomBar
         }
         .background(Theme.background.ignoresSafeArea())
         .onAppear(perform: load)
@@ -83,13 +72,7 @@ struct OnboardingFlow: View {
             ChunkyProgressBar(value: Double(position + 1) / Double(steps.count), height: 14)
                 .accessibilityElement()
                 .accessibilityLabel("Schritt \(position + 1) von \(steps.count)")
-            if case .update = mode {
-                Button("Abbrechen") { model.isOnboardingReplayPresented = false }.font(.subheadline)
-            } else if step.isOptional {
-                Button("Überspringen") { go(1) }.font(.subheadline).foregroundStyle(.secondary)
-            } else {
-                Color.clear.frame(width: 44, height: 44)
-            }
+            Button("Abbrechen") { model.isOnboardingReplayPresented = false }.font(.subheadline)
         }
         .padding(.horizontal)
         .frame(height: 52)
@@ -117,7 +100,6 @@ struct OnboardingFlow: View {
     private var nextTitle: String {
         if isLastStep { return "Übernehmen" }
         switch step {
-        case .welcome: return "Los geht's"
         case .summary: return "Passt so"
         default: return "Weiter"
         }
@@ -147,7 +129,7 @@ struct OnboardingFlow: View {
         didLoad = true
         draft.units = Locale.current.measurementSystem == .us ? .lb : .kg
         if case .update(let profile, let plan) = mode {
-            step = .about
+            draft.disciplines = plan?.sports ?? profile.disciplines
             draft.name = profile.displayName ?? ""
             draft.birthYear = profile.birthYear
             draft.sex = profile.sex
@@ -171,44 +153,6 @@ struct OnboardingFlow: View {
 }
 
 // MARK: - Steps
-
-private struct WelcomeStep: View {
-    let onSignIn: () -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 28) {
-            Spacer(minLength: 12)
-            LogoMark().frame(height: 72)
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Du trainierst.\nWir merken uns alles.").font(.largeTitle.bold()).tracking(-0.5)
-                Text("Vier kurze Fragen, dann steht dein erster Plan – mit passenden Startgewichten.")
-                    .foregroundStyle(.secondary)
-            }
-            VStack(alignment: .leading, spacing: 16) {
-                feature("bolt.heart.fill", "Lernt deine Kraft", "Aus jedem Satz – und aus Bestwerten, wenn du magst.")
-                feature("calendar", "Dein Plan", "Für Gym oder Zuhause, passend zu deinen Tagen und Zielen.")
-                feature("hand.tap.fill", "Ein Tap pro Satz", "Letztes Mal ist immer sichtbar, der nächste Satz vorbereitet.")
-            }
-            Spacer()
-            Button("Ich habe schon ein Konto", action: onSignIn)
-                .font(.subheadline)
-                .frame(maxWidth: .infinity)
-        }
-        .padding(.horizontal, 24)
-    }
-
-    private func feature(_ symbol: String, _ title: String, _ text: String) -> some View {
-        HStack(alignment: .top, spacing: 14) {
-            Image(systemName: symbol).font(.title3).foregroundStyle(Theme.accent).frame(width: 32)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.headline)
-                Text(text).font(.subheadline).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .accessibilityElement(children: .combine)
-    }
-}
 
 private struct AboutStep: View {
     @Binding var draft: OnboardingDraft
@@ -515,84 +459,6 @@ private struct BioAgeStep: View {
     }
 }
 
-private struct AccountStep: View {
-    let draft: OnboardingDraft
-    @Environment(AppModel.self) private var model
-    @State private var email = ""
-    @State private var password = ""
-    @State private var isBusy = false
-    @State private var message: String?
-    @State private var isShowingAccount = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            StepHeader(eyebrow: "Los geht's", title: "Wo sollen wir uns alles merken?",
-                       message: "Starte direkt – ein Konto zum Sichern auf allen Geräten kannst du jederzeit später anlegen.")
-            VStack(spacing: 10) {
-                Button {
-                    model.finishOnboarding(draft)
-                    model.startLocal()
-                } label: {
-                    Label("Ohne Konto starten", systemImage: "bolt.fill").frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.primary)
-                Text("Deine Daten bleiben auf diesem Gerät.")
-                    .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
-            }
-            .frame(maxWidth: .infinity)
-            if model.isCloudAvailable {
-                DisclosureGroup(isExpanded: $isShowingAccount) {
-                    VStack(spacing: 12) {
-                        TextField("E-Mail", text: $email)
-                            .textContentType(.emailAddress).keyboardType(.emailAddress)
-                            .textInputAutocapitalization(.never).autocorrectionDisabled()
-                            .padding(14).background(Theme.cardBackground, in: RoundedRectangle(cornerRadius: 12))
-                        SecureField("Passwort (mind. 8 Zeichen)", text: $password)
-                            .textContentType(.newPassword)
-                            .padding(14).background(Theme.cardBackground, in: RoundedRectangle(cornerRadius: 12))
-                        Button {
-                            createAccount()
-                        } label: {
-                            if isBusy { ProgressView() } else { Text("Konto erstellen") }
-                        }
-                        .buttonStyle(.secondary)
-                        .disabled(isBusy || email.isEmpty || password.count < 8)
-                        if let message { Text(message).font(.footnote).foregroundStyle(.secondary) }
-                    }
-                    .padding(.top, 8)
-                } label: {
-                    Label("Lieber gleich mit Konto", systemImage: "icloud").font(.subheadline.weight(.semibold))
-                }
-            }
-            Button("Demo mit Beispieldaten ansehen") {
-                model.finishOnboarding(draft)
-                model.startDemo()
-            }
-            .font(.subheadline)
-            .frame(maxWidth: .infinity)
-            .padding(.top, 8)
-        }
-    }
-
-    private func createAccount() {
-        isBusy = true
-        message = nil
-        Task {
-            defer { isBusy = false }
-            do {
-                model.finishOnboarding(draft)
-                let outcome = try await model.signUp(email: email, password: password)
-                if outcome == .confirmationRequired {
-                    message = "Bestätige deine E-Mail und melde dich dann an – dein Plan wartet auf dich."
-                }
-            } catch {
-                message = error.localizedDescription
-            }
-        }
-    }
-}
-
-/// Large selectable card with title and detail.
 struct SelectableCard: View {
     let title: String
     let detail: String

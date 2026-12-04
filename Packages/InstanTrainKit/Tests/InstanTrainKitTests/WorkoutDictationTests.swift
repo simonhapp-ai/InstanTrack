@@ -47,7 +47,7 @@ final class WorkoutDictationTests: XCTestCase {
 
     func testExerciseWithoutNumbersStaysForTheUserToFillIn() {
         let result = WorkoutDictation.parse("Butterfly und Trizeps 3 mal 12 mit 25")
-        XCTAssertEqual(names(result), ["Cable Fly", "Triceps Pushdown"])
+        XCTAssertEqual(names(result), ["Pec Deck", "Triceps Pushdown"], "Butterfly is the machine now that the library has it")
         XCTAssertTrue(result[0].sets.isEmpty)
         XCTAssertEqual(result[1].sets.count, 3)
     }

@@ -147,8 +147,18 @@ final class SessionServices {
     /// How today stands for the streak (planned? trained fully? checked in?).
     func streakDay(_ day: Date = .now) -> DailyStreak.Day { streakData().day(day) }
 
+    /// Read once per data change – the streak badge, Heute and the calendar ask many times per render.
+    @ObservationIgnored private var streakCache: (revision: Int, data: StreakData)?
+
     private func streakData() -> StreakData {
-        let _ = store.revision
+        let revision = store.revision
+        if let streakCache, streakCache.revision == revision { return streakCache.data }
+        let data = buildStreakData()
+        streakCache = (revision, data)
+        return data
+    }
+
+    private func buildStreakData() -> StreakData {
         let calendar = Calendar.current
         return StreakData(
             calendar: calendar,
@@ -315,9 +325,58 @@ final class SessionServices {
             logBodyWeight(weight)
         }
         if let answers = draft.bioAge { bioAgeStore.save(answers) }
-        let plan = createPlan(from: draft.planRequest, now: now)
+        for exercise in draft.customExercises ?? [] { profiles.saveCustomExercise(exercise) }
+        if !(draft.customExercises ?? []).isEmpty { workout.reloadHistory() }
+        let plan: TrainingPlan
+        if let days = draft.customPlanDays, CustomPlanBuilder.isComplete(days) {
+            // Self-built in the onboarding: saved exactly as chosen.
+            plan = plans.save(CustomPlanBuilder.plan(name: draft.customPlanName ?? "", userId: user.id, location: draft.location,
+                                                     equipment: draft.equipment, sessionMinutes: draft.sessionMinutes, days: days,
+                                                     library: workout.catalog.all, now: now))
+            if profile.disciplines != draft.sports { updateProfile { $0.disciplines = draft.sports } }
+        } else {
+            plan = createPlan(from: draft.planRequest, now: now)
+        }
         analytics.track(.workoutStarted, ["mode": "onboarding_plan"])
         return plan
+    }
+
+    /// "Fragen neu beantworten" in the profile: the answers update the profile; the current plan keeps its
+    /// id, sports, adapted weeks and name. A self-built plan is never regenerated – only a generated one
+    /// is rebuilt from the new answers.
+    func applyReplayedAnswers(_ draft: OnboardingDraft, now: Date = .now) {
+        let current = plans.currentPlan()
+        var answers = draft
+        answers.disciplines = current?.sports ?? profile.disciplines ?? draft.disciplines
+        answers.customPlanDays = nil
+        answers.customExercises = nil
+        updateProfile { profile in
+            if !answers.name.trimmingCharacters(in: .whitespaces).isEmpty { profile.displayName = answers.name.trimmingCharacters(in: .whitespaces) }
+            profile.birthYear = answers.birthYear
+            profile.sex = answers.sex
+            profile.heightCm = answers.heightCm
+            profile.units = answers.units
+            profile.experience = answers.experience
+            if profile.goalPhase != answers.goal || profile.goalPhaseStartedAt == nil {
+                profile.goalPhase = answers.goal
+                profile.goalPhaseStartedAt = now
+            }
+            profile.injuries = answers.injuries
+            profile.subGoals = answers.subGoals
+            profile.strengthBenchmarks = answers.benchmarks
+            profile.endurance = answers.endurance.isEmpty ? nil : answers.endurance
+        }
+        if let weight = answers.weightKg, abs((latestBodyWeight ?? 0) - weight) > 0.05 { logBodyWeight(weight) }
+        if let bio = answers.bioAge { bioAgeStore.save(bio) }
+        guard let current else {
+            createPlan(from: answers.planRequest, now: now)
+            return
+        }
+        if current.isSelfBuilt { return }
+        var request = answers.planRequest
+        request.name = current.name
+        request.split = current.split ?? .automatic
+        createPlan(from: request, replacing: current, now: now)
     }
 
     @discardableResult

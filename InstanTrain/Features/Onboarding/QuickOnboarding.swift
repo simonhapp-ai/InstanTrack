@@ -55,7 +55,7 @@ extension OnboardingDraft {
 }
 
 struct QuickOnboardingFlow: View {
-    enum Stage: Hashable { case entry, sport, goal, place, anchors, voice, confirm, final, photo, account }
+    enum Stage: Hashable { case entry, sport, goal, place, planMode, build, anchors, voice, confirm, final, photo, account }
 
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -65,11 +65,14 @@ struct QuickOnboardingFlow: View {
     @State private var speech = SpeechOnboardingService()
     @State private var recognized: OnboardingProfile?
     @State private var isInterpreting = false
+    /// "Selbst bauen" adds a step where the user picks every day's exercises.
+    @State private var buildMode: PlanBuildMode = .automatic
 
-    private static let tapPath: [Stage] = [.sport, .goal, .place, .anchors, .final, .photo, .account]
-    private static let voicePath: [Stage] = [.voice, .confirm, .final, .photo, .account]
+    private var planSteps: [Stage] { buildMode == .custom ? [.planMode, .build] : [.planMode] }
+    private var tapPath: [Stage] { [.sport, .goal, .place] + planSteps + [.anchors, .final, .photo, .account] }
+    private var voicePath: [Stage] { [.voice, .confirm] + planSteps + [.final, .photo, .account] }
 
-    private var path: [Stage] { history.contains(.voice) || stage == .voice || stage == .confirm ? Self.voicePath : Self.tapPath }
+    private var path: [Stage] { history.contains(.voice) || stage == .voice || stage == .confirm ? voicePath : tapPath }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -83,6 +86,18 @@ struct QuickOnboardingFlow: View {
                 case .sport: scroll { PlanSportStep(draft: $draft, eyebrow: "Schritt 1 von 5") }
                 case .goal: scroll { GoalExperienceFields(draft: $draft, header: true) }
                 case .place: scroll { PlaceRhythmFields(draft: $draft, header: true) }
+                case .planMode: scroll { PlanModeStep(mode: $buildMode) }
+                case .build:
+                    scroll {
+                        CustomPlanBuildStep(days: Binding(get: { draft.customPlanDays ?? [] }, set: { draft.customPlanDays = $0 }),
+                                            name: Binding(get: { draft.customPlanName ?? "" }, set: { draft.customPlanName = $0 }),
+                                            catalog: draft.catalog) { name, muscle, equipment in
+                            // Kept in the draft until the account exists; the id stays the same.
+                            let custom = CustomExercise(userId: UUID(), name: name, muscleGroup: muscle, equipment: equipment)
+                            draft.customExercises = (draft.customExercises ?? []) + [custom]
+                            return custom.definition
+                        }
+                    }
                 case .anchors: scroll { StrengthAnchorsStep(draft: $draft) }
                 case .voice:
                     VoiceOnboardingView(speech: speech, isInterpreting: isInterpreting,
@@ -97,7 +112,7 @@ struct QuickOnboardingFlow: View {
             .id(stage)
             .transition(reduceMotion ? .opacity : .asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity),
                                                               removal: .move(edge: .leading).combined(with: .opacity)))
-            if [.sport, .goal, .place, .anchors, .confirm].contains(stage) { bottomBar }
+            if [.sport, .goal, .place, .planMode, .build, .anchors, .confirm].contains(stage) { bottomBar }
         }
         .background(Theme.background.ignoresSafeArea())
         .onAppear {
@@ -133,7 +148,8 @@ struct QuickOnboardingFlow: View {
     private var bottomBar: some View {
         Button(stage == .confirm ? "Passt so" : "Weiter") { next() }
             .buttonStyle(.primary)
-            .disabled(stage == .sport && (draft.disciplines ?? []).isEmpty)
+            .disabled((stage == .sport && (draft.disciplines ?? []).isEmpty)
+                      || (stage == .build && !CustomPlanBuilder.isComplete(draft.customPlanDays ?? [])))
             .padding(.horizontal, 20)
             .padding(.bottom, 8)
             .sensoryFeedback(.selection, trigger: stage)
@@ -163,6 +179,12 @@ struct QuickOnboardingFlow: View {
     }
 
     private func next() {
+        if stage == .planMode {
+            // Self-built: one card per training day; generated: nothing self-built is kept.
+            draft.customPlanDays = buildMode == .custom
+                ? CustomPlanBuilder.days(for: draft.weekdays, keeping: draft.customPlanDays ?? [])
+                : nil
+        }
         guard let index = path.firstIndex(of: stage), index + 1 < path.count else { return }
         go(path[index + 1])
     }
@@ -175,7 +197,7 @@ struct QuickOnboardingFlow: View {
             var profile = overrides.filling(from: GuidedOnboarding.profile(from: answers))
             let combined = OnboardingQuestion.allCases.compactMap { answers[$0] }.joined(separator: ". ")
             if !combined.isEmpty, let gemini = model.session?.gemini, gemini.isAvailable,
-               let ai = try? await gemini.parseOnboarding(String(combined.prefix(SpeechOnboardingService.maxCharacters)),
+               let ai = try? await gemini.parseOnboarding(String(combined.prefix(GeminiParserRequest.maxInputLength)),
                                                           exerciseKeys: ExerciseLibrary.exercises.filter(\.isSelectable).map(\.name)) {
                 profile = profile.filling(from: ai)
             }
@@ -198,6 +220,16 @@ struct QuickOnboardingFlow: View {
         let sample = "Ich bin 31 Jahre alt, wiege 82 Kilo und will Muskeln aufbauen. Ich trainiere seit zwei Jahren viermal pro Woche im Gym. Bankdrücken schaffe ich 80 kg mal 5, Kniebeuge 100 Kilo für 3. Meine Schulter zwickt manchmal."
         switch name {
         case "tap": history = [.entry]; stage = .sport
+        case "planmode": history = [.entry, .sport, .goal, .place]; stage = .planMode; buildMode = .custom
+        case "build":
+            history = [.entry, .sport, .goal, .place, .planMode]; stage = .build; buildMode = .custom
+            let pick = { (name: String) in CustomPlanBuilder.entry(for: ExerciseLibrary.exercise(named: name)!) }
+            draft.customPlanName = "Push Pull Beine"
+            draft.customPlanDays = [
+                CustomPlanDay(weekday: 1, title: "Push", exercises: [pick("Bench Press"), pick("Pec Deck"), pick("Triceps Rope Pushdown")]),
+                CustomPlanDay(weekday: 3, exercises: [pick("Lat Pulldown"), pick("Machine Row")]),
+                CustomPlanDay(weekday: 5),
+            ]
         case "anchors": history = [.entry, .sport, .goal, .place]; stage = .anchors
             draft.benchmarks = [StrengthBenchmark(exerciseId: ExerciseLibrary.exercise(named: "Bench Press")!.id, weight: 75, reps: 6)]
         case "voice": history = [.entry]; stage = .voice
@@ -535,7 +567,6 @@ struct VoiceOnboardingView: View {
     @State private var typedAt = Date()
     @State private var shownAt = Date()
     @State private var isNudging = false
-    @State private var nudges = 0
     @State private var isAdvancing = false
 
     private let questions = OnboardingQuestion.allCases
@@ -646,8 +677,8 @@ struct VoiceOnboardingView: View {
             }
             HStack(alignment: .center) {
                 if isNudging {
-                    Label(currentAnswer.isEmpty ? "Weiß nicht? Tippen – weiter geht's" : "Fertig? Tippen für die nächste Frage",
-                          systemImage: "hand.tap.fill")
+                    Label(currentAnswer.isEmpty ? "Weiß nicht? Pfeil tippen – weiter geht's" : "Fertig? Pfeil tippen – ich höre weiter zu",
+                          systemImage: "arrow.right.circle.fill")
                         .font(.caption.weight(.bold)).foregroundStyle(Theme.accent)
                         .transition(.opacity)
                 }
@@ -666,17 +697,7 @@ struct VoiceOnboardingView: View {
         }
         .padding(18)
         .cardSurface(highlighted: isNudging)
-        .contentShape(Rectangle())
-        // When stuck: after 5 s of silence the card hops; a tap anywhere moves on.
-        .onTapGesture { if isNudging { advance() } }
-        .keyframeAnimator(initialValue: 0.0, trigger: nudges) { card, lift in
-            card.offset(y: lift)
-        } keyframes: { _ in
-            CubicKeyframe(-9, duration: 0.14)
-            CubicKeyframe(0, duration: 0.16)
-            CubicKeyframe(-4, duration: 0.12)
-            CubicKeyframe(0, duration: 0.14)
-        }
+        // Pauses never end an answer: only the arrow moves on (a quiet hint after a longer pause).
         .accessibilityAction(named: "Nächste Frage") { advance() }
     }
 
@@ -707,19 +728,16 @@ struct VoiceOnboardingView: View {
         }
     }
 
-    /// Five seconds without new words (or typing) → the card starts to hop, about every 1.8 s.
+    /// Eight seconds without new words (or typing) → a quiet hint; the answer stays open until the arrow.
     private func watchForSilence() async {
         shownAt = .now
         isNudging = false
         while !Task.isCancelled {
             try? await Task.sleep(for: .milliseconds(500))
             let last = max(shownAt, typedAt, isTyping ? shownAt : speech.lastActivity)
-            let silent = Date().timeIntervalSince(last) >= 5
+            let silent = Date().timeIntervalSince(last) >= 8
             if silent != isNudging {
                 withAnimation(Theme.Motion.standard) { isNudging = silent }
-            }
-            if isNudging, !reduceMotion, Int(Date().timeIntervalSince(last) * 2) % 4 == 0 {
-                nudges += 1
             }
         }
     }

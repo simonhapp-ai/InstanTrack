@@ -21,6 +21,38 @@ final class LocalStore {
     @ObservationIgnored var onLocalChange: (() -> Void)?
 
     @ObservationIgnored private let decoder = SyncCoding.makeDecoder()
+    /// Decoded rows per entity type, kept until that type changes. Views re-render on every `revision`;
+    /// without this each render fetched and JSON-decoded the whole history again (sets, check-ins …).
+    @ObservationIgnored private var cache: [String: CacheEntry] = [:]
+    @ObservationIgnored private var typeRevisions: [String: Int] = [:]
+
+    private struct CacheEntry {
+        let revision: Int
+        /// All rows of the type, deleted ones included, ordered by `sortDate`.
+        let values: [Any]
+    }
+
+    private func invalidate(_ type: SyncEntityType) {
+        typeRevisions[type.rawValue, default: 0] += 1
+    }
+
+    /// A single row changed: update the decoded list in place instead of decoding the whole type again
+    /// (a finished set must not re-read a year of sets).
+    private func patchCache<T: SyncableValue>(with value: T, payload: Data) {
+        // The cache holds what a fresh read returns (dates rounded to ms by the row format).
+        let value = (try? decoder.decode(T.self, from: payload)) ?? value
+        let raw = T.entityType.rawValue
+        let current = typeRevisions[raw, default: 0]
+        guard let entry = cache[raw], entry.revision == current, var values = entry.values as? [T] else {
+            invalidate(T.entityType)
+            return
+        }
+        values.removeAll { $0.id == value.id }
+        let index = values.firstIndex { $0.sortDate > value.sortDate } ?? values.endIndex
+        values.insert(value, at: index)
+        typeRevisions[raw] = current + 1
+        cache[raw] = CacheEntry(revision: current + 1, values: values)
+    }
 
     init(context: ModelContext, userId: UUID, isSyncEnabled: Bool) {
         self.context = context
@@ -79,6 +111,7 @@ final class LocalStore {
             enqueue(T.entityType, id: value.id, operation: operation ?? (isNew ? .insert : .update))
         }
         persist()
+        patchCache(with: value, payload: payload)
         revision += 1
         onLocalChange?()
     }
@@ -109,26 +142,29 @@ final class LocalStore {
     // MARK: Reads
 
     func all<T: SyncableValue>(_ type: T.Type, includeDeleted: Bool = false) -> [T] {
-        let raw = T.entityType.rawValue
-        let uid = userId
-        let descriptor = FetchDescriptor<CachedRecord>(
-            predicate: #Predicate { $0.entityTypeRaw == raw && $0.userId == uid },
-            sortBy: [SortDescriptor(\.sortDate)]
-        )
-        return decode(fetch(descriptor), includeDeleted: includeDeleted)
+        let rows = cached(T.self)
+        return includeDeleted ? rows : rows.filter { $0.deletedAt == nil }
     }
 
     func children<T: SyncableValue>(_ type: T.Type, of parentIds: [UUID], includeDeleted: Bool = false) -> [T] {
         guard !parentIds.isEmpty else { return [] }
-        let raw = T.entityType.rawValue
-        let uid = userId
         let wanted = Set(parentIds)
+        return all(T.self, includeDeleted: includeDeleted).filter { $0.parentId.map(wanted.contains) ?? false }
+    }
+
+    /// Every row of a type, decoded once per change of that type.
+    private func cached<T: SyncableValue>(_ type: T.Type) -> [T] {
+        let raw = T.entityType.rawValue
+        let current = typeRevisions[raw, default: 0]
+        if let entry = cache[raw], entry.revision == current, let values = entry.values as? [T] { return values }
+        let uid = userId
         let descriptor = FetchDescriptor<CachedRecord>(
             predicate: #Predicate { $0.entityTypeRaw == raw && $0.userId == uid },
             sortBy: [SortDescriptor(\.sortDate)]
         )
-        let records = fetch(descriptor).filter { $0.parentId.map(wanted.contains) ?? false }
-        return decode(records, includeDeleted: includeDeleted)
+        let values: [T] = decode(fetch(descriptor), includeDeleted: true)
+        cache[raw] = CacheEntry(revision: current, values: values)
+        return values
     }
 
     func value<T: SyncableValue>(_ type: T.Type, id: UUID) -> T? {
@@ -139,13 +175,7 @@ final class LocalStore {
     }
 
     func recent<T: SyncableValue>(_ type: T.Type, since date: Date) -> [T] {
-        let raw = T.entityType.rawValue
-        let uid = userId
-        let descriptor = FetchDescriptor<CachedRecord>(
-            predicate: #Predicate { $0.entityTypeRaw == raw && $0.userId == uid && $0.sortDate >= date },
-            sortBy: [SortDescriptor(\.sortDate)]
-        )
-        return decode(fetch(descriptor), includeDeleted: false)
+        all(T.self).filter { $0.sortDate >= date }
     }
 
     private func decode<T: SyncableValue>(_ records: [CachedRecord], includeDeleted: Bool) -> [T] {
@@ -240,6 +270,7 @@ final class LocalStore {
             record.deletedAt = value.deletedAt
             record.payload = payload
             record.syncState = .synced
+            patchCache(with: value, payload: payload)
             revision += 1
             return .updated
         }
@@ -248,6 +279,7 @@ final class LocalStore {
             sortDate: value.sortDate, updatedAt: value.updatedAt, deletedAt: value.deletedAt,
             syncState: .synced, payload: payload
         ))
+        patchCache(with: value, payload: payload)
         revision += 1
         return .inserted
     }
@@ -258,6 +290,8 @@ final class LocalStore {
         try? context.delete(model: CachedRecord.self, where: #Predicate { $0.userId == uid })
         try? context.delete(model: SyncQueueItem.self, where: #Predicate { $0.userId == uid })
         persist()
+        cache.removeAll()
+        for key in typeRevisions.keys { typeRevisions[key, default: 0] += 1 }
         revision += 1
     }
 }

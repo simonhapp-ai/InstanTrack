@@ -20,13 +20,12 @@ enum GeminiServiceError: LocalizedError, Equatable {
 @MainActor
 protocol GeminiService: AnyObject {
     var isAvailable: Bool { get }
-    func parseFood(_ text: String) async throws -> [FoodParseItem]
     func exerciseAlternatives(for exercise: String, situation: String, candidates: [String]) async throws -> [ExerciseAlternativeSuggestion]
     /// Short explanation for a training question; related titles come from `articleTitles` only.
     func explain(_ question: String, articleTitles: [String]) async throws -> ExplainAnswer
-    /// Spoken/typed onboarding text (≤ 500 characters) → validated profile. Text only – never audio.
+    /// Spoken/typed onboarding text (the whole answer, ≤ 4 000 characters) → validated profile. Text only – never audio.
     func parseOnboarding(_ text: String, exerciseKeys: [String]) async throws -> OnboardingProfile
-    /// Spoken change or machine-label text (≤ 500 characters, never audio or the photo) → one exercise key.
+    /// Spoken change or machine-label text (≤ 4 000 characters, never audio or the photo) → one exercise key.
     func exerciseChange(_ text: String, exerciseKeys: [String]) async throws -> ExerciseChangeAnswer
     /// A machine photo – already scaled down with faces hidden (`PhotoPrivacy`) – plus the text read on
     /// the device → one exercise key. Only after the user agreed to send photos.
@@ -46,18 +45,6 @@ final class SupabaseGeminiService: GeminiService {
         self.client = client
         self.functionName = functionName
         self.analytics = analytics
-    }
-
-    func parseFood(_ text: String) async throws -> [FoodParseItem] {
-        let data = try await invoke(GeminiParserRequest(task: .foodParse, input: Self.limit(text)))
-        do {
-            let items = try GeminiResponseValidator.validateFoodParse(data)
-            analytics.track(.geminiSuccess, ["task": GeminiTask.foodParse.rawValue])
-            return items
-        } catch {
-            analytics.track(.geminiFailure, ["task": GeminiTask.foodParse.rawValue, "reason": "validation"])
-            throw Self.map(error)
-        }
     }
 
     func exerciseAlternatives(for exercise: String, situation: String, candidates: [String]) async throws -> [ExerciseAlternativeSuggestion] {
@@ -88,7 +75,7 @@ final class SupabaseGeminiService: GeminiService {
 
     func parseOnboarding(_ text: String, exerciseKeys: [String]) async throws -> OnboardingProfile {
         let input = Self.limit(text)
-        let data = try await invoke(GeminiParserRequest(task: .onboardingProfile, input: input, candidates: Array(exerciseKeys.prefix(80))))
+        let data = try await invoke(GeminiParserRequest(task: .onboardingProfile, input: input, candidates: Array(exerciseKeys.prefix(GeminiParserRequest.maxCandidates))))
         do {
             let profile = try GeminiResponseValidator.validateOnboardingProfile(data)
             analytics.track(.geminiSuccess, ["task": GeminiTask.onboardingProfile.rawValue])
@@ -100,7 +87,7 @@ final class SupabaseGeminiService: GeminiService {
     }
 
     func exerciseChange(_ text: String, exerciseKeys: [String]) async throws -> ExerciseChangeAnswer {
-        let keys = Array(exerciseKeys.prefix(80))
+        let keys = Array(exerciseKeys.prefix(GeminiParserRequest.maxCandidates))
         let data = try await invoke(GeminiParserRequest(task: .exerciseChange, input: Self.limit(text), candidates: keys))
         do {
             let answer = try GeminiResponseValidator.validateExerciseChange(data, allowedKeys: keys)
@@ -113,7 +100,7 @@ final class SupabaseGeminiService: GeminiService {
     }
 
     func machinePhoto(_ jpeg: Data, labelText: String, exerciseKeys: [String]) async throws -> ExerciseChangeAnswer {
-        let keys = Array(exerciseKeys.prefix(80))
+        let keys = Array(exerciseKeys.prefix(GeminiParserRequest.maxCandidates))
         let text = labelText.trimmingCharacters(in: .whitespacesAndNewlines)
         let request = GeminiParserRequest(task: .machinePhoto, input: Self.limit(text.isEmpty ? "Kein lesbarer Text" : text),
                                           candidates: keys, image: jpeg.base64EncodedString())
@@ -160,7 +147,6 @@ final class SupabaseGeminiService: GeminiService {
 @MainActor
 final class UnavailableGeminiService: GeminiService {
     var isAvailable: Bool { false }
-    func parseFood(_ text: String) async throws -> [FoodParseItem] { throw GeminiServiceError.unavailable }
     func exerciseAlternatives(for exercise: String, situation: String, candidates: [String]) async throws -> [ExerciseAlternativeSuggestion] {
         throw GeminiServiceError.unavailable
     }
@@ -177,17 +163,8 @@ final class UnavailableGeminiService: GeminiService {
 @MainActor
 final class MockGeminiService: GeminiService {
     var isAvailable: Bool { true }
-    var foodItems: [FoodParseItem] = [
-        FoodParseItem(name: "Skyr", quantity: 250, unit: .g),
-        FoodParseItem(name: "Banana", quantity: 1, unit: .piece),
-    ]
     var alternatives: [ExerciseAlternativeSuggestion] = []
     var shouldFail = false
-
-    func parseFood(_ text: String) async throws -> [FoodParseItem] {
-        if shouldFail { throw GeminiServiceError.unavailable }
-        return foodItems
-    }
 
     func exerciseAlternatives(for exercise: String, situation: String, candidates: [String]) async throws -> [ExerciseAlternativeSuggestion] {
         if shouldFail { throw GeminiServiceError.unavailable }

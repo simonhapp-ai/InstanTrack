@@ -35,6 +35,14 @@ final class ProfileRepository {
     func customExercise(name: String, muscleGroup: MuscleGroup, equipment: Equipment) -> CustomExercise {
         store.save(CustomExercise(userId: store.userId, name: name, muscleGroup: muscleGroup, equipment: equipment))
     }
+
+    /// Saves an exercise proposed elsewhere (e.g. recognised by voice) with its own id.
+    @discardableResult
+    func saveCustomExercise(_ exercise: CustomExercise) -> CustomExercise {
+        var exercise = exercise
+        exercise.userId = store.userId
+        return store.save(exercise)
+    }
 }
 
 /// Training plans (one per location; the most recently used active plan is "current").

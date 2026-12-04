@@ -42,8 +42,6 @@ final class SupabaseRowTests: XCTestCase {
             .workoutSession: WorkoutSession.tableColumns,
             .workoutExercise: WorkoutExerciseEntry.tableColumns,
             .setLog: SetLog.tableColumns,
-            .foodProduct: FoodProduct.tableColumns,
-            .foodEntry: FoodEntry.tableColumns,
             .bodyWeight: BodyWeightEntry.tableColumns,
             .conversionPreference: ConversionPreference.tableColumns,
             .trainingPlan: TrainingPlan.tableColumns,

@@ -52,19 +52,6 @@ extension CustomExercise: SyncableValue {
     var sortDate: Date { createdAt }
 }
 
-extension FoodProduct: SyncableValue {
-    static var entityType: SyncEntityType { .foodProduct }
-    var ownerId: UUID { userId ?? UUID(uuidString: "00000000-0000-0000-0000-000000000000")! }
-    var sortDate: Date { updatedAt }
-}
-
-extension FoodEntry: SyncableValue {
-    static var entityType: SyncEntityType { .foodEntry }
-    var ownerId: UUID { userId }
-    var parentId: UUID? { foodProductId }
-    var sortDate: Date { consumedAt }
-}
-
 extension BodyWeightEntry: SyncableValue {
     static var entityType: SyncEntityType { .bodyWeight }
     var ownerId: UUID { userId }

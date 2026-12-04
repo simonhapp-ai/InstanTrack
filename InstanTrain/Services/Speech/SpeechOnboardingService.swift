@@ -2,6 +2,7 @@ import AVFoundation
 import Foundation
 import Observation
 import Speech
+import InstanTrainKit
 
 /// On-device speech → text for the guided voice onboarding (de-DE).
 ///
@@ -23,8 +24,23 @@ final class SpeechOnboardingService {
         case unavailable(String)
     }
 
-    /// Per answer; the onboarding never sends more than this as one text.
-    static let maxCharacters = 500
+    /// Per answer – long enough for a real explanation; the whole text goes to the evaluation.
+    static let maxCharacters = 3_000
+
+    /// English gym terms the German recogniser should expect ("Lat Pulldown", "Hip Thrust", "Hyrox" …).
+    /// SFSpeechRecognizer takes one locale; contextual strings make it keep these words as said.
+    static let vocabulary: [String] = {
+        var words: [String] = []
+        for exercise in ExerciseLibrary.exercises where exercise.isSelectable {
+            for word in [exercise.name] + exercise.aliases where !words.contains(word) && word.count <= 40 {
+                words.append(word)
+            }
+        }
+        let extra = ["Hyrox", "Calisthenics", "Push Day", "Pull Day", "Leg Day", "Upper Body", "Lower Body", "Full Body",
+                     "PPL", "Split", "Reps", "Sets", "Gym", "Home Gym", "Cardio", "Mobility", "Smith Machine", "Kettlebell",
+                     "SkiErg", "Sled Push", "Wall Balls", "Burpees", "Life Fitness", "Technogym", "Gym80", "eGym"]
+        return Array((extra + words).prefix(400))
+    }()
 
     /// Microphone + speech recognition together – asked once on a screen that explains why.
     enum Permission: Equatable { case notDetermined, granted, denied }
@@ -164,6 +180,7 @@ final class SpeechOnboardingService {
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.shouldReportPartialResults = true
         request.addsPunctuation = true
+        request.contextualStrings = Self.vocabulary
         isOnDevice = recognizer.supportsOnDeviceRecognition
         if isOnDevice { request.requiresOnDeviceRecognition = true }
         requests.set(request)

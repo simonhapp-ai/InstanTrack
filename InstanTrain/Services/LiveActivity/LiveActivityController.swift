@@ -103,15 +103,27 @@ protocol WidgetSnapshotPublishing: AnyObject {
 final class WidgetSnapshotPublisher: WidgetSnapshotPublishing {
     private var lastPublished: WidgetWorkoutSnapshot?
 
+    private var pending: Task<Void, Never>?
+
+    /// Coalesced: tapping weight ± five times writes and reloads the widget once, ~0.6 s later – never
+    /// on the tap itself. Start/end of a workout go out at once.
     func publish(_ snapshot: WidgetWorkoutSnapshot) {
         var comparable = snapshot
         comparable.updatedAt = lastPublished?.updatedAt ?? snapshot.updatedAt
         guard comparable != lastPublished else { return }
-        snapshot.save(to: SharedConfiguration.sharedDefaults)
+        let changesActivity = snapshot.isActive != (lastPublished?.isActive ?? false)
         lastPublished = snapshot
-        #if canImport(WidgetKit)
-        WidgetCenter.shared.reloadAllTimelines()
-        #endif
+        pending?.cancel()
+        pending = Task { @MainActor in
+            if !changesActivity {
+                try? await Task.sleep(for: .milliseconds(600))
+                guard !Task.isCancelled else { return }
+            }
+            snapshot.save(to: SharedConfiguration.sharedDefaults)
+            #if canImport(WidgetKit)
+            WidgetCenter.shared.reloadAllTimelines()
+            #endif
+        }
     }
 }
 

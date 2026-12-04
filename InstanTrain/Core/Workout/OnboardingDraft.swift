@@ -31,6 +31,14 @@ struct OnboardingDraft: Codable, Equatable {
     var split: PlanSplit?
     /// Rest between sets (nil = fitting the exercise).
     var restSeconds: Int?
+    /// "Selbst bauen": the days exactly as the user put them together (nil = the plan is generated).
+    var customPlanDays: [CustomPlanDay]?
+    var customPlanName: String?
+    /// Exercises the user created during the onboarding (saved with the account).
+    var customExercises: [CustomExercise]?
+
+    /// The library plus the exercises created in the onboarding.
+    var catalog: ExerciseCatalog { ExerciseCatalog(custom: (customExercises ?? []).map(\.definition)) }
     // Optional extras
     var bioAge: BioAgeAnswers?
     var wantsHealth = false

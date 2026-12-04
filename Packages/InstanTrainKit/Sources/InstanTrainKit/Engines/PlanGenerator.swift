@@ -446,7 +446,7 @@ public enum PlanGenerator {
 
     static func repRange(for exercise: ExerciseDefinition, slot: Slot, request: PlanRequest) -> ClosedRange<Int> {
         if exercise.unitType == .duration { return exercise.repRange }
-        if exercise.unitType == .bodyweightReps && exercise.loadType == .bodyweight { return max(5, exercise.targetReps - 4)...exercise.targetReps }
+        if exercise.unitType == .bodyweightReps && exercise.loadType == .bodyweight { return max(min(5, exercise.targetReps), exercise.targetReps - 4)...exercise.targetReps }
         if request.subGoals.contains(.strength) && slot.isMain && exercise.isCompound { return 4...6 }
         if request.subGoals.contains(.endurance) { return 12...15 }
         if slot.isMain && exercise.isCompound { return request.goal == .cut ? 6...8 : 6...10 }

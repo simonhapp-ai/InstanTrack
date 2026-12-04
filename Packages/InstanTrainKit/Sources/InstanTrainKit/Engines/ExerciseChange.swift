@@ -19,6 +19,8 @@ public struct ExerciseChangeProposal: Hashable, Sendable {
     /// Brand/model or a setting that was said or printed ("Life Fitness", "Sitz 4").
     public var setup: String?
     public var source: Source
+    /// Set when the exercise is not in the library yet: it is created as the user's own on "Übernehmen".
+    public var newExercise: CustomExercise?
 
     public init(exercise: ExerciseDefinition, weight: Double? = nil, reps: Int? = nil, setup: String? = nil, source: Source) {
         self.exercise = exercise
@@ -26,6 +28,16 @@ public struct ExerciseChangeProposal: Hashable, Sendable {
         self.reps = reps
         self.setup = setup
         self.source = source
+    }
+
+    /// A proposal for an exercise the library does not know (named by the AI) – nothing is saved yet.
+    public static func new(_ suggestion: NewExerciseSuggestion, userId: UUID, weight: Double? = nil, reps: Int? = nil,
+                           setup: String? = nil) -> ExerciseChangeProposal {
+        let custom = CustomExercise(userId: userId, name: suggestion.name, muscleGroup: suggestion.muscleGroup,
+                                    equipment: suggestion.equipment)
+        var proposal = ExerciseChangeProposal(exercise: custom.definition, weight: weight, reps: reps, setup: setup, source: .ai)
+        proposal.newExercise = custom
+        return proposal
     }
 }
 

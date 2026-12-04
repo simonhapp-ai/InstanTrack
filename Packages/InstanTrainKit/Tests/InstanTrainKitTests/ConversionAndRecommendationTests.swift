@@ -169,9 +169,9 @@ final class RecommendationTests: XCTestCase {
 
     func testAlternativesPreferSameConversionGroup() {
         let alternatives = RecommendationEngine.alternatives(for: Fixtures.machinePress, library: library, usage: [:])
-        let names = alternatives.prefix(3).map(\.name)
-        XCTAssertTrue(names.contains("Dumbbell Bench Press"))
-        XCTAssertTrue(names.contains("Bench Press"))
+        // The library has several presses now: the closest ones all come from the same conversion group.
+        XCTAssertTrue(alternatives.prefix(3).allSatisfy { $0.conversionGroup == Fixtures.machinePress.conversionGroup })
+        XCTAssertTrue(alternatives.prefix(6).map(\.name).contains("Bench Press"))
         XCTAssertFalse(alternatives.contains { $0.id == Fixtures.machinePress.id })
     }
 }

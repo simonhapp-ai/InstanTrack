@@ -93,7 +93,6 @@ public enum WeekPlanner {
         }
 
         public var focusCoverage: Double { coverage(of: focusMuscles.isEmpty ? MuscleGroup.allCases : focusMuscles) }
-        public var totalCoverage: Double { coverage(of: MuscleGroup.allCases) }
     }
 
     public static let upperBody: [MuscleGroup] = [.chest, .back, .shoulders, .biceps, .triceps]

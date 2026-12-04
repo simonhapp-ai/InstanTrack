@@ -122,13 +122,6 @@ nonisolated enum AthleteGeometry {
         return CGPoint(x: box.midX, y: box.midY)
     }
 
-    /// Centre of the viewer-left half of a region (mirrored pairs span both halves).
-    static func halfCenter(_ region: BodyMapRegion) -> CGPoint {
-        let box = self.region(region).boundingRect
-        let maxX = min(box.maxX, size.width / 2)
-        return CGPoint(x: (box.minX + maxX) / 2, y: box.midY)
-    }
-
     /// The tappable region at a design-space point: exact hit first, otherwise the nearest
     /// region centre within `tolerance` (small muscles get a ≥ 44 pt effective target).
     static func hit(_ point: CGPoint, side: BodyMapSide, tolerance: CGFloat) -> BodyMapRegion? {
@@ -161,35 +154,6 @@ extension AthleteGeometry {
         let dx = rect.minX + (rect.width - size.width * scale) / 2
         let dy = rect.minY + (rect.height - size.height * scale) / 2
         return CGAffineTransform(translationX: dx, y: dy).scaledBy(x: scale, y: scale)
-    }
-}
-
-/// One side of the athlete: silhouette, muscle regions, detail lines.
-struct AthleteFigure: View {
-    let side: BodyMapSide
-    let color: (BodyMapRegion) -> Color
-    let selected: MuscleGroup?
-
-    var body: some View {
-        ZStack {
-            // Silhouette: outline drawn first, fill on top hides the inner seams.
-            ForEach(Array(AthleteGeometry.silhouetteParts.enumerated()), id: \.offset) { _, part in
-                DesignShape(path: part).stroke(Theme.bodyOutline, lineWidth: 3)
-            }
-            ForEach(Array(AthleteGeometry.silhouetteParts.enumerated()), id: \.offset) { _, part in
-                DesignShape(path: part).fill(Theme.bodyBase)
-            }
-            ForEach(BodyMapRegion.regions(on: side), id: \.self) { region in
-                let isSelected = region.muscleGroup != nil && region.muscleGroup == selected
-                // Flat like the rest of the app: the selection is a solid fill with the darker edge, no glow.
-                DesignShape(path: AthleteGeometry.region(region))
-                    .fill(isSelected ? Theme.accent : color(region))
-                    .overlay(DesignShape(path: AthleteGeometry.region(region))
-                        .stroke(isSelected ? Theme.accentEdge : Theme.bodyOutline.opacity(0.55), lineWidth: isSelected ? 2.2 : 0.8))
-            }
-            DesignShape(path: AthleteGeometry.detailLines(side))
-                .stroke(Theme.bodyOutline.opacity(0.7), style: StrokeStyle(lineWidth: 0.9, lineCap: .round))
-        }
     }
 }
 

@@ -32,7 +32,7 @@ public enum WorkoutDictation {
         ("klimmzüge", "Pull-Up"), ("klimmzug", "Pull-Up"), ("liegestütze", "Push-Up"), ("liegestützen", "Push-Up"),
         ("bizepscurls", "Dumbbell Curl"), ("bizeps curls", "Dumbbell Curl"), ("kurzhantelcurls", "Dumbbell Curl"),
         ("hammercurls", "Hammer Curl"), ("langhantelcurls", "Barbell Curl"), ("curls", "Dumbbell Curl"),
-        ("trizeps", "Triceps Pushdown"), ("butterfly", "Cable Fly"), ("fliegende", "Dumbbell Fly"),
+        ("trizeps", "Triceps Pushdown"), ("butterfly", "Pec Deck"), ("fliegende", "Dumbbell Fly"),
         ("brustpresse", "Machine Chest Press"), ("schulterpresse", "Machine Shoulder Press"),
         ("ausfallschritte", "Reverse Lunge"), ("wadenheben", "Calf Raise"), ("crunches", "Cable Crunch"),
         ("rudern", "Seated Cable Row"), ("kniebeugen", "Squat"), ("squats", "Squat"), ("hackenschmidt", "Hack Squat"),

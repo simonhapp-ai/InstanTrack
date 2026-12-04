@@ -81,32 +81,6 @@ public enum BodyMapRegion: String, CaseIterable, Sendable, Hashable {
     }
 }
 
-/// Weekly volume legend buckets (effective sets).
-public enum VolumeBucket: Int, CaseIterable, Sendable, Hashable {
-    case none, light, solid, high
-
-    public init(sets: Double) {
-        switch sets {
-        case ..<0.5: self = .none
-        case ..<5.5: self = .light
-        case ..<10.5: self = .solid
-        default: self = .high
-        }
-    }
-
-    public var label: String {
-        switch self {
-        case .none: "0 Sätze"
-        case .light: "1–5 Sätze"
-        case .solid: "6–10 Sätze"
-        case .high: "10+ Sätze"
-        }
-    }
-
-    /// 0…1 colour intensity.
-    public var intensity: Double { [0, 0.4, 0.7, 1][rawValue] }
-}
-
 /// Four strength tiers for the body map colours.
 public enum StrengthTier: Int, CaseIterable, Sendable, Hashable {
     case beginner, solid, advanced, strong

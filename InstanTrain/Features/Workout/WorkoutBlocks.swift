@@ -53,13 +53,7 @@ struct ExerciseFocusCard: View {
         .animation(motion, value: flow.phase)
         .animation(motion, value: isShowingAlternatives)
         .sheet(isPresented: $isShowingAllAlternatives) { SwitchExerciseView(current: exercise) }
-        // Stops listening after 2 s without new words.
-        .task(id: flow.speech.transcript) {
-            guard flow.phase == .listening, !flow.speech.transcript.isEmpty else { return }
-            try? await Task.sleep(for: .seconds(2))
-            guard !Task.isCancelled, flow.phase == .listening else { return }
-            await finishListening()
-        }
+        // No silence timer: pauses while thinking are fine – only "Fertig" ends the recording.
     }
 
     // MARK: Normal: explanation
@@ -164,7 +158,7 @@ struct ExerciseFocusCard: View {
         let target = proposal.exercise
         let display = workout.weightDisplay
         return VStack(alignment: .leading, spacing: 12) {
-            Label(sourceText(proposal.source), systemImage: sourceSymbol(proposal.source))
+            Label(sourceText(proposal), systemImage: sourceSymbol(proposal.source))
                 .font(.caption.weight(.bold)).foregroundStyle(.secondary)
             HStack(alignment: .top, spacing: 10) {
                 VStack(alignment: .leading, spacing: 6) {
@@ -251,22 +245,27 @@ struct ExerciseFocusCard: View {
     // MARK: Actions
 
     private func finishListening() async {
-        await flow.finishListening(current: exercise, library: workout.catalog.all, gemini: session.gemini)
+        await flow.finishListening(current: exercise, library: workout.catalog.all, gemini: session.gemini, userId: session.user.id)
     }
 
     private func accept(_ proposal: ExerciseChangeProposal) {
         let photo = flow.photo
+        if let custom = proposal.newExercise {
+            // Not in the library: becomes the user's own exercise (synced), then the switch.
+            session.profiles.saveCustomExercise(custom)
+            workout.reloadHistory()
+        }
         withAnimation(motion) { _ = workout.applyChange(proposal) }
         if let photo { session.exercisePhotos.save(photo, for: proposal.exercise.id) }
         if let setup = proposal.setup { session.exercisePhotos.setSetup(setup, for: proposal.exercise.id) }
         flow.cancel()
     }
 
-    private func sourceText(_ source: ExerciseChangeProposal.Source) -> String {
-        switch source {
+    private func sourceText(_ proposal: ExerciseChangeProposal) -> String {
+        switch proposal.source {
         case .speech: "Aus deiner Ansage"
         case .label: "Am Schild erkannt"
-        case .ai: "Von der KI zugeordnet – bitte prüfen"
+        case .ai: proposal.newExercise != nil ? "Neue Übung – wird als deine eigene angelegt" : "Von der KI zugeordnet – bitte prüfen"
         }
     }
 

@@ -329,7 +329,7 @@ final class AppModel {
 
     /// Replay from the profile: applies the new answers to the current account.
     func applyReplayedOnboarding(_ draft: OnboardingDraft) {
-        session?.applyOnboarding(draft)
+        session?.applyReplayedAnswers(draft)
         isOnboardingReplayPresented = false
     }
 

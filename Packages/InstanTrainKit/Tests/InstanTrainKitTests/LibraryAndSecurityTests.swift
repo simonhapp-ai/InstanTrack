@@ -103,3 +103,38 @@ final class SecurityScanTests: XCTestCase {
         }
     }
 }
+
+/// The hand-written date coding must match ISO8601DateFormatter exactly (rows are compared byte-wise).
+final class SyncDateCodingTests: XCTestCase {
+    func testFormatMatchesFoundationAndRoundTrips() {
+        let reference = ISO8601DateFormatter()
+        reference.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        var generator = SystemRandomNumberGenerator()
+        for _ in 0..<2_000 {
+            let millis = Double(Int64.random(in: -2_000_000_000_000...4_000_000_000_000, using: &generator))
+            let date = Date(timeIntervalSince1970: millis / 1000)
+            XCTAssertEqual(SyncCoding.format(date), reference.string(from: date))
+            XCTAssertEqual(SyncCoding.parse(SyncCoding.format(date))!.timeIntervalSince1970, date.timeIntervalSince1970, accuracy: 0.0005)
+        }
+    }
+
+    func testParsesServerVariants() {
+        let base = SyncCoding.parse("2026-11-30T10:00:00Z")!
+        XCTAssertEqual(SyncCoding.parse("2026-11-30T10:00:00+00:00"), base)
+        XCTAssertEqual(SyncCoding.parse("2026-11-30T11:30:00+01:30"), base)
+        XCTAssertEqual(SyncCoding.parse("2026-11-30T10:00:00.123456+00:00")!.timeIntervalSince(base), 0.123456, accuracy: 0.000_001)
+        XCTAssertEqual(SyncCoding.parse("2026-11-30 10:00:00+00"), base)
+        XCTAssertNil(SyncCoding.parse("2026-13-30T10:00:00Z"))
+        XCTAssertNil(SyncCoding.parse("gestern"))
+        XCTAssertNil(SyncCoding.parse("2026-11-30T10:00:00Zjunk"))
+    }
+
+    func testDecodingThousandsOfRowsIsFast() throws {
+        let decoder = SyncCoding.makeDecoder()
+        let row = Data(#"{"a":"2026-11-30T10:00:00.123Z","b":"2026-11-30T10:00:00.123456+00:00"}"#.utf8)
+        struct Row: Decodable { let a: Date; let b: Date }
+        let start = Date.now
+        for _ in 0..<4_000 { _ = try decoder.decode(Row.self, from: row) }
+        XCTAssertLessThan(Date.now.timeIntervalSince(start), 0.5)
+    }
+}

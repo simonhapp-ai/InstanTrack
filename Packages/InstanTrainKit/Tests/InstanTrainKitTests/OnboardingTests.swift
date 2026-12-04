@@ -160,9 +160,7 @@ final class BodyMapLayoutTests: XCTestCase {
         XCTAssertEqual(BodyMapSide.front.flipped, .back)
     }
 
-    func testVolumeBucketsStrengthTiersAndRecovery() {
-        XCTAssertEqual([0, 1, 5, 6, 10, 11, 20].map { VolumeBucket(sets: $0) }, [.none, .light, .light, .solid, .solid, .high, .high])
-        XCTAssertEqual(VolumeBucket.light.label, "1–5 Sätze")
+    func testStrengthTiersAndRecovery() {
         XCTAssertEqual(StrengthTier(level: .starter), .beginner)
         XCTAssertEqual(StrengthTier(level: .veryStrong), .strong)
         XCTAssertEqual(StrengthTier.allCases.map(\.label), ["Einsteiger", "Solide", "Fortgeschritten", "Stark"])
