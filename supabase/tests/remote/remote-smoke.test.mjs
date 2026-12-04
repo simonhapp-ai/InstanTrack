@@ -40,7 +40,7 @@ async function admin(path, init = {}) {
 }
 
 async function createUser(label) {
-  const email = `instantrack-smoke-${label}-${randomBytes(4).toString('hex')}@example.com`
+  const email = `instantrain-smoke-${label}-${randomBytes(4).toString('hex')}@example.com`
   const password = randomBytes(18).toString('base64url')
   const created = await admin('users', { method: 'POST', body: JSON.stringify({ email, password, email_confirm: true }) })
   assert.equal(created.status, 200, `admin create user ${label}: ${created.status}`)

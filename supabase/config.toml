@@ -1,6 +1,6 @@
 # Supabase CLI configuration (local development + function settings).
 # Remote project: link with `npx supabase link --project-ref <ref>`.
-project_id = "instantrack"
+project_id = "instantrain"
 
 [api]
 enabled = true
@@ -15,8 +15,8 @@ major_version = 17
 
 [auth]
 enabled = true
-site_url = "instantrack://auth-callback"
-additional_redirect_urls = ["instantrack://auth-callback"]
+site_url = "instantrain://auth-callback"
+additional_redirect_urls = ["instantrain://auth-callback"]
 enable_signup = true
 minimum_password_length = 8
 
