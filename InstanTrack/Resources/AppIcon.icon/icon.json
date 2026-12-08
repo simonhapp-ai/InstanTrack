@@ -1,0 +1,35 @@
+{
+  "fill" : {
+    "solid" : "extended-srgb:1.00000,1.00000,1.00000,1.00000"
+  },
+  "groups" : [
+    {
+      "layers" : [
+        { "glass" : true, "hidden" : false, "image-name" : "fork.svg", "name" : "fork", "position" : { "scale" : 1, "translation-in-points" : [ 0, 0 ] } },
+        { "glass" : true, "hidden" : false, "image-name" : "leaf.svg", "name" : "leaf", "position" : { "scale" : 1, "translation-in-points" : [ 0, 0 ] } }
+      ],
+      "name" : "Food",
+      "shadow" : { "kind" : "layer-color", "opacity" : 0.4 },
+      "translucency" : { "enabled" : false, "value" : 0.5 }
+    },
+    {
+      "layers" : [
+        { "glass" : true, "hidden" : false, "image-name" : "arrow.svg", "name" : "arrow", "position" : { "scale" : 1, "translation-in-points" : [ 0, 0 ] } }
+      ],
+      "name" : "Arrow",
+      "shadow" : { "kind" : "layer-color", "opacity" : 0.5 },
+      "translucency" : { "enabled" : false, "value" : 0.5 }
+    },
+    {
+      "layers" : [
+        { "glass" : true, "hidden" : false, "image-name" : "letters.svg", "name" : "letters", "position" : { "scale" : 1, "translation-in-points" : [ 0, 0 ] } }
+      ],
+      "name" : "Letters",
+      "shadow" : { "kind" : "layer-color", "opacity" : 0.35 },
+      "translucency" : { "enabled" : false, "value" : 0.5 }
+    }
+  ],
+  "supported-platforms" : {
+    "squares" : "shared"
+  }
+}

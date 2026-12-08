@@ -44,12 +44,12 @@ struct LogoMark: View {
     var size: CGFloat = 96
 
     var body: some View {
+        // The app icon as a card: white face, 2 pt outline, darker bottom edge – the logo inside.
         ZStack {
-            RoundedRectangle(cornerRadius: size * 0.28, style: .continuous).fill(Theme.accentEdge).offset(y: size * 0.06)
-            RoundedRectangle(cornerRadius: size * 0.28, style: .continuous).fill(Theme.accent)
-            Circle().fill(Theme.teal).frame(width: size * 0.5).offset(x: size * 0.16, y: -size * 0.14)
-            Image(systemName: "fork.knife").font(.system(size: size * 0.42, weight: .heavy)).foregroundStyle(.white)
-                .offset(x: -size * 0.06, y: size * 0.05)
+            RoundedRectangle(cornerRadius: size * 0.24, style: .continuous).fill(Theme.tealEdge).offset(y: size * 0.05)
+            RoundedRectangle(cornerRadius: size * 0.24, style: .continuous).fill(Color.white)
+            RoundedRectangle(cornerRadius: size * 0.24, style: .continuous).strokeBorder(Theme.teal.opacity(0.35), lineWidth: 2)
+            Image("Logo").resizable().scaledToFit().padding(size * 0.15)
         }
         .frame(width: size, height: size)
         .accessibilityHidden(true)

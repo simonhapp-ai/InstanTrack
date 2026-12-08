@@ -100,12 +100,14 @@ struct ModeCarousel: View {
 
     private func lens(_ option: CaptureMode) -> some View {
         let active = option == mode
+        // Every lens is a solid dot in its own colour – the active one sits inside the shutter ring.
+        let fill = option == .photo ? Color.white : option.tint
         return Image(systemName: option == .voice && isListening && active ? "stop.fill" : option.symbol)
-            .font(.system(size: active ? 26 : 22, weight: .heavy))
-            .foregroundStyle(active ? (option == .photo ? Theme.cameraBackground : .white) : .white)
+            .font(.system(size: active ? 26 : 24, weight: .heavy))
+            .foregroundStyle(option == .photo ? Theme.cameraBackground : .white)
             .frame(width: item, height: item)
-            .background(Circle().fill(active ? (option == .photo ? Color.white : option.tint) : Color.white.opacity(0.18)))
-            .overlay(Circle().strokeBorder(Color.white.opacity(active ? 0 : 0.35), lineWidth: 1.5))
+            .background(Circle().fill(fill))
+            .shadow(color: .black.opacity(active ? 0 : 0.35), radius: 6, y: 2)
             .scaleEffect(active ? 1.06 : 0.86)
             .animation(Theme.Motion.standard, value: active)
     }

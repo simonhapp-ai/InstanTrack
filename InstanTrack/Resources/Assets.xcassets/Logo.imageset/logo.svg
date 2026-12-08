@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="620" height="660" viewBox="202 182 620 660">
+  <polygon fill="#12C2B0" points="374.74,526.09 463.34,474.94 463.34,812 333.2,736.87 333.2,667.64 374.74,691.62"/>
+  <polygon fill="#0A9487" points="479.95,465.35 568.56,414.19 568.56,691.62 610.09,667.64 610.09,736.87 479.95,812"/>
+  <polygon fill="#4FD9C9" points="233.53,423.49 441.19,303.6 441.19,336.82 233.53,456.72"/>
+  <polygon fill="#12C2B0" points="233.53,481.64 286.13,451.27 286.13,568.94 233.53,599.31"/>
+  <polygon fill="#4FD9C9" points="233.53,611.5 318,562.7 318,595.9 233.53,644.7"/>
+  <polygon fill="#4FD9C9" points="312.44,436.08 573.76,285.2 532.56,213.84 790.47,212 312.44,487.99"/>
+  <polygon fill="#0A9487" points="312.44,487.99 790.47,212 659.93,434.44 618.73,363.08 312.44,539.91"/>
+  <g transform="translate(604,800) rotate(-38)"><path d="M 0 0 C 62 -48 62 -148 0 -210 C -62 -148 -62 -48 0 0 Z" fill="none" stroke="#fff" stroke-width="22"/></g>
+  <g transform="translate(604,800) rotate(-38)">
+    <path d="M 0 0 C 62 -48 62 -148 0 -210 C -62 -148 -62 -48 0 0 Z" fill="#3FD08A"/>
+    <path d="M 0 0 C -62 -48 -62 -148 0 -210 Z" fill="#22B26E"/>
+  </g>
+  <g transform="translate(662,812) rotate(22) scale(0.9)" fill="none" stroke="#fff" stroke-width="22" stroke-linejoin="round">
+    <rect x="-17" y="-170" width="34" height="170" rx="17"/>
+    <path d="M -52 -222 L 52 -222 L 52 -204 Q 52 -164 17 -156 L -17 -156 Q -52 -164 -52 -204 Z"/>
+    <rect x="-52" y="-320" width="19" height="110" rx="9.5"/>
+    <rect x="-23.7" y="-320" width="19" height="110" rx="9.5"/>
+    <rect x="4.7" y="-320" width="19" height="110" rx="9.5"/>
+    <rect x="33" y="-320" width="19" height="110" rx="9.5"/>
+  </g>
+  <g transform="translate(662,812) rotate(22) scale(0.9)" fill="#0A9487">
+    <rect x="-17" y="-170" width="34" height="170" rx="17"/>
+    <path d="M -52 -222 L 52 -222 L 52 -204 Q 52 -164 17 -156 L -17 -156 Q -52 -164 -52 -204 Z"/>
+    <rect x="-52" y="-320" width="19" height="110" rx="9.5"/>
+    <rect x="-23.7" y="-320" width="19" height="110" rx="9.5"/>
+    <rect x="4.7" y="-320" width="19" height="110" rx="9.5"/>
+    <rect x="33" y="-320" width="19" height="110" rx="9.5"/>
+  </g>
+</svg>
