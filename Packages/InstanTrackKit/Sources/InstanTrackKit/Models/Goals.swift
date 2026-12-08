@@ -1,0 +1,143 @@
+import Foundation
+
+public enum BiologicalSex: String, Codable, CaseIterable, Sendable {
+    case female, male
+    public var title: String { self == .female ? "Weiblich" : "Männlich" }
+}
+
+public enum ActivityLevel: String, Codable, CaseIterable, Sendable {
+    case low, light, moderate, high
+
+    public var factor: Double {
+        switch self {
+        case .low: 1.2
+        case .light: 1.375
+        case .moderate: 1.55
+        case .high: 1.725
+        }
+    }
+
+    public var title: String {
+        switch self {
+        case .low: "Wenig"
+        case .light: "Etwas"
+        case .moderate: "Aktiv"
+        case .high: "Sehr aktiv"
+        }
+    }
+
+    public var detail: String {
+        switch self {
+        case .low: "Bürojob, kaum Sport"
+        case .light: "1–2× Sport pro Woche"
+        case .moderate: "3–5× Sport pro Woche"
+        case .high: "Fast täglich Sport oder körperliche Arbeit"
+        }
+    }
+}
+
+public enum WeightGoal: String, Codable, CaseIterable, Sendable {
+    case lose, maintain, gain
+
+    public var title: String {
+        switch self {
+        case .lose: "Abnehmen"
+        case .maintain: "Halten"
+        case .gain: "Zunehmen"
+        }
+    }
+
+    /// Daily energy change vs. maintenance (≈ 0.5 kg/week down, lean gain up).
+    public var kcalOffset: Double {
+        switch self {
+        case .lose: -500
+        case .maintain: 0
+        case .gain: 300
+        }
+    }
+}
+
+public struct BodyProfile: Codable, Hashable, Sendable {
+    public var sex: BiologicalSex
+    public var age: Int
+    public var heightCm: Double
+    public var weightKg: Double
+    public var activity: ActivityLevel
+    public var goal: WeightGoal
+
+    public init(sex: BiologicalSex = .female, age: Int = 28, heightCm: Double = 170, weightKg: Double = 68,
+                activity: ActivityLevel = .light, goal: WeightGoal = .maintain) {
+        self.sex = sex
+        self.age = age
+        self.heightCm = heightCm
+        self.weightKg = weightKg
+        self.activity = activity
+        self.goal = goal
+    }
+}
+
+public struct DailyGoals: Codable, Hashable, Sendable {
+    public var kcal: Double
+    public var protein: Double
+    public var carbs: Double
+    public var fat: Double
+    public var waterMl: Double
+
+    public init(kcal: Double, protein: Double, carbs: Double, fat: Double, waterMl: Double) {
+        self.kcal = kcal
+        self.protein = protein
+        self.carbs = carbs
+        self.fat = fat
+        self.waterMl = waterMl
+    }
+
+    public static let standard = DailyGoals(kcal: 2000, protein: 110, carbs: 230, fat: 67, waterMl: 2500)
+}
+
+/// Goals from the body profile: Mifflin-St Jeor × activity, ± goal offset; protein per kg,
+/// fat 30 % of energy, carbs the rest. Deterministic, editable afterwards.
+public enum GoalCalculator {
+    public static func restingEnergy(_ p: BodyProfile) -> Double {
+        let base = 10 * p.weightKg + 6.25 * p.heightCm - 5 * Double(p.age)
+        return base + (p.sex == .male ? 5 : -161)
+    }
+
+    public static func goals(for p: BodyProfile) -> DailyGoals {
+        let maintenance = restingEnergy(p) * p.activity.factor
+        let floor: Double = p.sex == .male ? 1500 : 1200
+        let kcal = max(floor, ((maintenance + p.goal.kcalOffset) / 10).rounded() * 10)
+        let proteinPerKg: Double = p.goal == .lose ? 2.0 : 1.8
+        let protein = (p.weightKg * proteinPerKg).rounded()
+        let fat = (kcal * 0.30 / 9).rounded()
+        let carbs = max(0, ((kcal - protein * 4 - fat * 9) / 4).rounded())
+        let water = max(1500, (p.weightKg * 35 / 250).rounded() * 250)
+        return DailyGoals(kcal: kcal, protein: protein, carbs: carbs, fat: fat, waterMl: water)
+    }
+}
+
+/// When a day counts as "goal reached" – used for the flames.
+public struct GoalRule: Codable, Hashable, Sendable {
+    /// Calories must land between these fractions of the goal.
+    public var minKcalFraction: Double
+    public var maxKcalFraction: Double
+    /// Protein must reach this fraction of the goal (0 = ignore).
+    public var minProteinFraction: Double
+
+    public init(minKcalFraction: Double = 0.85, maxKcalFraction: Double = 1.10, minProteinFraction: Double = 0.8) {
+        self.minKcalFraction = minKcalFraction
+        self.maxKcalFraction = maxKcalFraction
+        self.minProteinFraction = minProteinFraction
+    }
+
+    public static let standard = GoalRule()
+
+    public func isMet(_ eaten: Nutrients, goals: DailyGoals) -> Bool {
+        guard let kcal = eaten.kcal, kcal > 0 else { return false }
+        let ratio = kcal / goals.kcal
+        guard ratio >= minKcalFraction, ratio <= maxKcalFraction else { return false }
+        if minProteinFraction > 0 {
+            return (eaten.protein ?? 0) >= goals.protein * minProteinFraction
+        }
+        return true
+    }
+}

@@ -1,0 +1,17 @@
+// Shared build configuration for all targets.
+// The app name and identifiers live here only, so they can be swapped in one place.
+
+APP_DISPLAY_NAME = InstanTrack
+APP_BUNDLE_ID = com.simonhapp.instantrack
+APP_GROUP_ID = group.com.simonhapp.instan
+APP_URL_SCHEME = instantrack
+
+// Apple team (not secret). Config/Local.xcconfig may override it.
+INSTANTRACK_DEVELOPMENT_TEAM = HA5SX636NC
+
+// Supabase client configuration – empty until the backend is connected (the app runs fully local).
+// Only the *publishable* key may ever go here. NEVER the sb_secret_/service-role key.
+SUPABASE_URL =
+SUPABASE_PUBLISHABLE_KEY =
+
+#include? "Local.xcconfig"

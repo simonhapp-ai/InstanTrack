@@ -1,0 +1,212 @@
+import Foundation
+import Observation
+import SwiftUI
+import UIKit
+import InstanTrackKit
+
+enum MainTab: Hashable { case diary, capture, social }
+
+/// The single source of truth for the app. Every mutation goes through here and is saved locally first.
+@MainActor
+@Observable
+final class AppModel {
+    private(set) var data: AppData
+    var tab: MainTab = .capture
+    /// A chat is open – the tab bar steps aside for the message field.
+    var hidesTabBar = false
+
+    // The meal being put together (first part of the flow) – shown on the review screen.
+    var draft: [LoggedFood] = []
+    var draftPhoto: UIImage?
+    /// Short confirmation after sending ("Im Tagebuch · an Lea gesendet").
+    var toast: String?
+
+    @ObservationIgnored private let store: LocalStore
+    @ObservationIgnored let calendar = Calendar.current
+    @ObservationIgnored var now: () -> Date = { Date() }
+
+    init(store: LocalStore = LocalStore(), data: AppData? = nil) {
+        self.store = store
+        self.data = data ?? store.load()
+    }
+
+    private func mutate(_ change: (inout AppData) -> Void) {
+        change(&data)
+        store.save(data)
+    }
+
+    var today: LocalDay { LocalDay(now(), calendar: calendar) }
+    var goals: DailyGoals { data.goals }
+
+    // MARK: Onboarding & settings
+
+    func finishOnboarding(profile: BodyProfile, goals: DailyGoals) {
+        mutate {
+            $0.profile = profile
+            $0.goals = goals
+            $0.onboardingDone = true
+        }
+    }
+
+    func markPermissionsAsked() { mutate { $0.permissionsAsked = true } }
+    func update(goals: DailyGoals) { mutate { $0.goals = goals } }
+    func update(profile: BodyProfile) { mutate { $0.profile = profile } }
+    func setInstanTrainConnected(_ on: Bool) { mutate { $0.instanTrainConnected = on } }
+
+    // MARK: Draft (capture → review)
+
+    func addToDraft(_ items: [LoggedFood]) {
+        draft.append(contentsOf: items)
+        mutate { data in
+            for item in items where item.food.source != .library && !data.knownFoods.contains(where: { $0.id == item.food.id }) {
+                data.knownFoods.append(item.food)
+            }
+            for item in items {
+                data.recentFoodIDs.removeAll { $0 == item.food.id }
+                data.recentFoodIDs.insert(item.food.id, at: 0)
+            }
+            data.recentFoodIDs = Array(data.recentFoodIDs.prefix(20))
+        }
+    }
+
+    func updateDraft(_ item: LoggedFood) {
+        if let index = draft.firstIndex(where: { $0.id == item.id }) { draft[index] = item }
+    }
+
+    func removeFromDraft(_ id: UUID) { draft.removeAll { $0.id == id } }
+
+    func discardDraft() {
+        draft = []
+        draftPhoto = nil
+    }
+
+    var draftNutrients: Nutrients { Nutrients.sum(draft.map(\.nutrients)) }
+
+    /// Saves the draft as a meal (logbook) and sends the check-in to the chosen friends.
+    func sendDraft(to friendIDs: [UUID]) {
+        guard !draft.isEmpty else { return }
+        let date = now()
+        let photo = draftPhoto.flatMap(PhotoStore.save)
+        let meal = Meal(date: date, slot: DaySlot(date: date, calendar: calendar), items: draft, photoFile: photo, sentTo: friendIDs)
+        mutate { $0.meals.append(meal) }
+        let dayKcal = nutrients(on: today).kcal ?? 0
+        let snapshot = CheckInSnapshot(meal: meal, dayKcal: dayKcal, goals: goals)
+        let goalJustReached = meal.slot == .evening && goalMet(on: today)
+        mutate { data in
+            for id in friendIDs {
+                data.messages.append(ChatMessage(friendID: id, fromMe: true, date: date, kind: .checkIn(snapshot)))
+                if goalJustReached {
+                    data.messages.append(ChatMessage(friendID: id, fromMe: true, date: date.addingTimeInterval(1), kind: .goalReached))
+                }
+            }
+        }
+        let names = friendIDs.compactMap { id in data.friends.first { $0.id == id }?.name }
+        toast = names.isEmpty ? "Im Tagebuch gespeichert" : "Im Tagebuch · an \(ListFormatter.localizedString(byJoining: names)) gesendet"
+        discardDraft()
+    }
+
+    func deleteMeal(_ id: UUID) { mutate { $0.meals.removeAll { $0.id == id } } }
+
+    func updateMeal(_ meal: Meal) {
+        mutate { data in
+            if let index = data.meals.firstIndex(where: { $0.id == meal.id }) { data.meals[index] = meal }
+        }
+    }
+
+    // MARK: Diary
+
+    func meals(on day: LocalDay) -> [Meal] {
+        data.meals.filter { LocalDay($0.date, calendar: calendar) == day }.sorted { $0.date < $1.date }
+    }
+
+    func nutrients(on day: LocalDay) -> Nutrients { Nutrients.sum(meals(on: day).map(\.nutrients)) }
+
+    func goalMet(on day: LocalDay) -> Bool { data.goalRule.isMet(nutrients(on: day), goals: goals) }
+
+    var loggedDays: Set<LocalDay> { Set(data.meals.map { LocalDay($0.date, calendar: calendar) }) }
+    var diaryStreak: Int { DiaryStreak.current(loggedDays: loggedDays, today: today, calendar: calendar) }
+
+    func water(on day: LocalDay) -> Double { data.water[day.description] ?? 0 }
+
+    func addWater(_ ml: Double, on day: LocalDay) {
+        mutate { $0.water[day.description] = max(0, ($0.water[day.description] ?? 0) + ml) }
+    }
+
+    func activities(on day: LocalDay) -> [Activity] {
+        data.activities.filter { LocalDay($0.date, calendar: calendar) == day }.sorted { $0.date < $1.date }
+    }
+
+    func addActivity(kind: ActivityKind, minutes: Int, on day: LocalDay) {
+        let weight = data.profile?.weightKg ?? 70
+        let date = day == today ? now() : day.date(calendar: calendar)
+        let activity = Activity(date: date, kind: kind, minutes: minutes,
+                                kcal: Activity.estimatedKcal(kind: kind, minutes: minutes, weightKg: weight),
+                                kcalIsEstimate: true, source: .manual)
+        mutate { $0.activities.append(activity) }
+    }
+
+    func deleteActivity(_ id: UUID) { mutate { $0.activities.removeAll { $0.id == id } } }
+
+    // MARK: Food lookup helpers
+
+    var recentFoods: [FoodItem] {
+        data.recentFoodIDs.compactMap { id in FoodLibrary.food(id: id) ?? data.knownFoods.first { $0.id == id } }
+    }
+
+    func searchLocal(_ query: String) -> [FoodItem] {
+        FoodLibrary.search(query, in: FoodLibrary.foods + data.knownFoods)
+    }
+
+    // MARK: Friends & flames
+
+    var friends: [Friend] { data.friends }
+
+    func messages(with friendID: UUID) -> [ChatMessage] {
+        data.messages.filter { $0.friendID == friendID }.sorted { $0.date < $1.date }
+    }
+
+    /// My side of a friendship per day: check-in slots sent to that friend + my goal.
+    func myDays(for friendID: UUID) -> [LocalDay: PersonDay] {
+        var days: [LocalDay: PersonDay] = [:]
+        for message in data.messages where message.friendID == friendID && message.fromMe {
+            guard case .checkIn(let snapshot) = message.kind else { continue }
+            let day = LocalDay(message.date, calendar: calendar)
+            days[day, default: PersonDay(goalMet: goalMet(on: day))].sentSlots.insert(snapshot.slot)
+        }
+        return days
+    }
+
+    func friendDays(for friendID: UUID) -> [LocalDay: PersonDay] {
+        var result: [LocalDay: PersonDay] = [:]
+        for (key, value) in data.friendDays[friendID] ?? [:] {
+            let parts = key.split(separator: "-").compactMap { Int($0) }
+            if parts.count == 3 { result[LocalDay(year: parts[0], month: parts[1], day: parts[2])] = value }
+        }
+        return result
+    }
+
+    func flame(for friend: Friend) -> FlameState {
+        FlameEngine.evaluate(start: friend.since, today: today, me: myDays(for: friend.id), friend: friendDays(for: friend.id),
+                             calendar: calendar)
+    }
+
+    func sendText(_ text: String, to friendID: UUID) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        mutate { $0.messages.append(ChatMessage(friendID: friendID, fromMe: true, date: now(), kind: .text(trimmed))) }
+    }
+
+    /// Demo friends so the social part can be tried before accounts exist (clearly marked "Demo").
+    func addDemoFriends() {
+        mutate { DemoData.addFriends(to: &$0, today: today, now: now(), calendar: calendar) }
+    }
+
+    func removeDemoFriends() {
+        mutate { data in
+            let demo = Set(data.friends.filter(\.isDemo).map(\.id))
+            data.friends.removeAll { demo.contains($0.id) }
+            data.messages.removeAll { demo.contains($0.friendID) }
+            for id in demo { data.friendDays[id] = nil }
+        }
+    }
+}

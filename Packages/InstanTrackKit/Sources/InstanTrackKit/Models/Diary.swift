@@ -1,0 +1,185 @@
+import Foundation
+
+/// A calendar day without time zone trouble ("2026-12-08").
+public struct LocalDay: Codable, Hashable, Comparable, Sendable, CustomStringConvertible {
+    public var year: Int
+    public var month: Int
+    public var day: Int
+
+    public init(year: Int, month: Int, day: Int) {
+        self.year = year
+        self.month = month
+        self.day = day
+    }
+
+    public init(_ date: Date, calendar: Calendar = .current) {
+        let parts = calendar.dateComponents([.year, .month, .day], from: date)
+        self.init(year: parts.year ?? 2000, month: parts.month ?? 1, day: parts.day ?? 1)
+    }
+
+    public func date(calendar: Calendar = .current) -> Date {
+        calendar.date(from: DateComponents(year: year, month: month, day: day, hour: 12)) ?? .distantPast
+    }
+
+    public func adding(days: Int, calendar: Calendar = .current) -> LocalDay {
+        LocalDay(calendar.date(byAdding: .day, value: days, to: date(calendar: calendar)) ?? date(calendar: calendar), calendar: calendar)
+    }
+
+    /// Monday-based week id ("2026-W50") – one freeze per person and week.
+    public func weekID(calendar: Calendar = .current) -> String {
+        var iso = Calendar(identifier: .iso8601)
+        iso.timeZone = calendar.timeZone
+        let parts = iso.dateComponents([.yearForWeekOfYear, .weekOfYear], from: date(calendar: calendar))
+        return "\(parts.yearForWeekOfYear ?? 0)-W\(parts.weekOfYear ?? 0)"
+    }
+
+    public static func < (lhs: LocalDay, rhs: LocalDay) -> Bool {
+        (lhs.year, lhs.month, lhs.day) < (rhs.year, rhs.month, rhs.day)
+    }
+
+    public var description: String { String(format: "%04d-%02d-%02d", year, month, day) }
+}
+
+/// The three check-ins of a day.
+public enum DaySlot: String, Codable, CaseIterable, Comparable, Sendable {
+    case morning, midday, evening
+
+    /// Morning until 11:00, midday until 17:00, then evening (night snacks count for the evening).
+    public init(date: Date, calendar: Calendar = .current) {
+        let hour = calendar.component(.hour, from: date)
+        switch hour {
+        case 4..<11: self = .morning
+        case 11..<17: self = .midday
+        default: self = .evening
+        }
+    }
+
+    public var title: String {
+        switch self {
+        case .morning: "Morgen"
+        case .midday: "Mittag"
+        case .evening: "Abend"
+        }
+    }
+
+    public var symbol: String {
+        switch self {
+        case .morning: "sunrise.fill"
+        case .midday: "sun.max.fill"
+        case .evening: "moon.stars.fill"
+        }
+    }
+
+    public static func < (lhs: DaySlot, rhs: DaySlot) -> Bool {
+        allCases.firstIndex(of: lhs)! < allCases.firstIndex(of: rhs)!
+    }
+}
+
+/// A logbook entry = a check-in: what was eaten, optionally a photo, and who got it.
+public struct Meal: Codable, Hashable, Sendable, Identifiable {
+    public var id: UUID
+    public var date: Date
+    public var slot: DaySlot
+    public var items: [LoggedFood]
+    /// File name in the app's photo folder (stays on the device until sent).
+    public var photoFile: String?
+    public var sentTo: [UUID]
+    public var note: String?
+
+    public init(id: UUID = UUID(), date: Date, slot: DaySlot, items: [LoggedFood], photoFile: String? = nil,
+                sentTo: [UUID] = [], note: String? = nil) {
+        self.id = id
+        self.date = date
+        self.slot = slot
+        self.items = items
+        self.photoFile = photoFile
+        self.sentTo = sentTo
+        self.note = note
+    }
+
+    public var nutrients: Nutrients { Nutrients.sum(items.map(\.nutrients)) }
+
+    /// "Haferflocken, Banane +1"
+    public var title: String {
+        let names = items.map(\.food.name)
+        guard let first = names.first else { return "Leer" }
+        if names.count == 1 { return first }
+        if names.count == 2 { return "\(first), \(names[1])" }
+        return "\(first), \(names[1]) +\(names.count - 2)"
+    }
+}
+
+public enum ActivityKind: String, Codable, CaseIterable, Sendable {
+    case walking, running, cycling, strength, swimming, hiit, yoga, football, other
+
+    public var title: String {
+        switch self {
+        case .walking: "Gehen"
+        case .running: "Laufen"
+        case .cycling: "Radfahren"
+        case .strength: "Krafttraining"
+        case .swimming: "Schwimmen"
+        case .hiit: "HIIT"
+        case .yoga: "Yoga"
+        case .football: "Fußball"
+        case .other: "Sonstiges"
+        }
+    }
+
+    public var symbol: String {
+        switch self {
+        case .walking: "figure.walk"
+        case .running: "figure.run"
+        case .cycling: "figure.outdoor.cycle"
+        case .strength: "dumbbell.fill"
+        case .swimming: "figure.pool.swim"
+        case .hiit: "figure.highintensity.intervaltraining"
+        case .yoga: "figure.yoga"
+        case .football: "figure.soccer"
+        case .other: "figure.mixed.cardio"
+        }
+    }
+
+    /// Typical MET (Compendium of Physical Activities 2024, moderate effort).
+    public var met: Double {
+        switch self {
+        case .walking: 3.5
+        case .running: 9.0
+        case .cycling: 7.0
+        case .strength: 5.0
+        case .swimming: 7.0
+        case .hiit: 8.0
+        case .yoga: 2.8
+        case .football: 7.0
+        case .other: 5.0
+        }
+    }
+}
+
+public enum ActivitySource: String, Codable, Sendable { case manual, appleHealth, instanTrain }
+
+public struct Activity: Codable, Hashable, Sendable, Identifiable {
+    public var id: UUID
+    public var date: Date
+    public var kind: ActivityKind
+    public var minutes: Int
+    /// Burned energy: measured (Health/InstanTrain) or estimated from MET.
+    public var kcal: Double
+    public var kcalIsEstimate: Bool
+    public var source: ActivitySource
+
+    public init(id: UUID = UUID(), date: Date, kind: ActivityKind, minutes: Int, kcal: Double, kcalIsEstimate: Bool, source: ActivitySource) {
+        self.id = id
+        self.date = date
+        self.kind = kind
+        self.minutes = minutes
+        self.kcal = kcal
+        self.kcalIsEstimate = kcalIsEstimate
+        self.source = source
+    }
+
+    /// kcal ≈ MET × kg × hours.
+    public static func estimatedKcal(kind: ActivityKind, minutes: Int, weightKg: Double) -> Double {
+        (kind.met * weightKg * Double(minutes) / 60).rounded()
+    }
+}
