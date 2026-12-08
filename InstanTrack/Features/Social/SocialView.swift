@@ -32,13 +32,15 @@ struct SocialView: View {
             .background(Theme.background)
             .navigationTitle("Freunde")
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
+                KeyToolbarItem(placement: .topBarTrailing) {
                     ShareLink(item: URL(string: "https://instantrack.app/einladen")!,
                               message: Text("Lass uns zusammen tracken und Flammen sammeln 🔥")) {
-                        Image(systemName: "person.badge.plus").font(.headline.weight(.bold))
+                        Image(systemName: "person.badge.plus").font(.system(size: 16, weight: .heavy)).foregroundStyle(Theme.teal)
                     }
+                    .buttonStyle(.toolbarKey)
                     .accessibilityLabel("Freund einladen")
                 }
+                KeyToolbarItem(placement: .topBarTrailing) { ProfileKey() }
             }
             .navigationDestination(for: UUID.self) { id in
                 if let friend = model.friends.first(where: { $0.id == id }) { ChatView(friend: friend) }

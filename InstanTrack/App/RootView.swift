@@ -13,27 +13,22 @@ struct RootView: View {
     }
 }
 
-/// Snapchat-like: the camera in the middle, Tagebuch left, Freunde right.
+/// Snapchat-like: the camera in the middle (where the app always starts), Tagebuch left, Freunde right.
+/// The native tab bar (Liquid Glass on iOS 26); over the camera it turns dark with the capture world.
 struct MainView: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
         @Bindable var model = model
-        ZStack(alignment: .bottom) {
-            Group {
-                switch model.tab {
-                case .diary: DiaryView()
-                case .capture: CaptureView()
-                case .social: SocialView()
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: model.tab == .capture || model.hidesTabBar ? 0 : 64) }
-
-            if model.tab != .capture && !model.hidesTabBar {
-                MainTabBar(tab: $model.tab, dark: false)
-            }
+        TabView(selection: $model.tab) {
+            Tab("Tagebuch", systemImage: "book.closed.fill", value: MainTab.diary) { DiaryView() }
+            Tab("Erfassen", systemImage: "camera.fill", value: MainTab.capture) { CaptureView() }
+            Tab("Freunde", systemImage: "bubble.left.and.bubble.right.fill", value: MainTab.social) { SocialView() }
         }
+        .tint(Theme.accent)
+        .preferredColorScheme(model.tab == .capture ? .dark : nil)
+        .sensoryFeedback(.selection, trigger: model.tab)
+        .sheet(isPresented: $model.isProfilePresented) { ProfileSheet() }
         .overlay(alignment: .top) {
             if let toast = model.toast {
                 ToastView(text: toast)
@@ -46,48 +41,6 @@ struct MainView: View {
             }
         }
         .animation(Theme.Motion.standard, value: model.toast)
-    }
-}
-
-struct MainTabBar: View {
-    @Binding var tab: MainTab
-    var dark: Bool
-
-    var body: some View {
-        HStack(spacing: 0) {
-            item(.diary, title: "Tagebuch", symbol: "book.closed.fill")
-            item(.capture, title: "Erfassen", symbol: "camera.fill")
-            item(.social, title: "Freunde", symbol: "bubble.left.and.bubble.right.fill")
-        }
-        .padding(.horizontal, 12)
-        .padding(.top, 8)
-        .padding(.bottom, 4)
-        .background {
-            if dark {
-                Color.clear
-            } else {
-                Theme.cardBackground.ignoresSafeArea(edges: .bottom)
-                    .overlay(alignment: .top) { Rectangle().fill(Theme.border).frame(height: 1.5) }
-            }
-        }
-    }
-
-    private func item(_ value: MainTab, title: String, symbol: String) -> some View {
-        let selected = tab == value
-        return Button {
-            withAnimation(Theme.Motion.standard) { tab = value }
-        } label: {
-            VStack(spacing: 3) {
-                Image(systemName: symbol).font(.system(size: 21, weight: .bold))
-                Text(title).font(.caption2.weight(.heavy))
-            }
-            .foregroundStyle(dark ? (selected ? Color.white : Color.white.opacity(0.7)) : (selected ? Theme.accent : Color.secondary))
-            .frame(maxWidth: .infinity, minHeight: 48)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(selected ? .isSelected : [])
-        .sensoryFeedback(.selection, trigger: selected)
     }
 }
 

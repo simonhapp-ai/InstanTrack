@@ -11,9 +11,10 @@ enum MainTab: Hashable { case diary, capture, social }
 @Observable
 final class AppModel {
     private(set) var data: AppData
+    /// The app always opens in the middle: the camera.
     var tab: MainTab = .capture
-    /// A chat is open – the tab bar steps aside for the message field.
-    var hidesTabBar = false
+    /// Profile & goals sheet – opened from the key top right in Tagebuch and Freunde.
+    var isProfilePresented = false
 
     // The meal being put together (first part of the flow) – shown on the review screen.
     var draft: [LoggedFood] = []

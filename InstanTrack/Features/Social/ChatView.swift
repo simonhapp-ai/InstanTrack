@@ -30,8 +30,7 @@ struct ChatView: View {
         }
         .navigationTitle(friend.name)
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear { model.hidesTabBar = true }
-        .onDisappear { model.hidesTabBar = false }
+        .toolbar(.hidden, for: .tabBar)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) { FlameBadge(count: flame.count, atRisk: flame.atRisk) }
         }
@@ -39,7 +38,7 @@ struct ChatView: View {
 
     private func composer(proxy: ScrollViewProxy, lastID: UUID?) -> some View {
         HStack(spacing: 10) {
-            Button { model.hidesTabBar = false; model.tab = .capture } label: {
+            Button { model.tab = .capture } label: {
                 Image(systemName: "camera.fill").font(.headline).frame(width: 44, height: 40)
             }
             .buttonStyle(.chunky(.primary))

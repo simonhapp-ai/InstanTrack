@@ -30,21 +30,14 @@ struct DiaryView: View {
             .navigationTitle(selected == model.today ? "Heute" : selected.date(calendar: model.calendar).formatted(.dateTime.weekday(.wide).day().month(.wide)))
             .navigationBarTitleDisplayMode(.large)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button { showCalendar = true } label: { Image(systemName: "calendar").font(.headline.weight(.bold)) }
-                        .accessibilityLabel("Kalender")
+                // Calendar and your own flame side by side, profile top right – each its own key.
+                KeyToolbarItem(placement: .topBarLeading) {
+                    IconKey(symbol: "calendar", label: "Kalender", tint: Theme.accent) { showCalendar = true }
                 }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { showCalendar = true } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: "flame.fill").foregroundStyle(model.diaryStreak > 0 ? Theme.flame : .secondary)
-                            Text("\(model.diaryStreak)").monospacedDigit()
-                        }
-                        .font(.subheadline.weight(.heavy))
-                        .padding(.horizontal, 4)
-                    }
-                    .accessibilityLabel("Serie: \(model.diaryStreak) Tage")
+                KeyToolbarItem(placement: .topBarLeading) {
+                    StreakKey(count: model.diaryStreak, todayDone: !model.meals(on: model.today).isEmpty) { showCalendar = true }
                 }
+                KeyToolbarItem(placement: .topBarTrailing) { ProfileKey() }
             }
             .sheet(isPresented: $showCalendar) {
                 CalendarSheet { day = $0 }

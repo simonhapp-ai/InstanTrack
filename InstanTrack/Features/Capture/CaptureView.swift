@@ -31,7 +31,6 @@ struct CaptureView: View {
     @State private var amountRequest: AmountRequest?
     @State private var showReview = UIPreview.name == "review"
     @State private var reviewAfterSheet = false
-    @State private var showProfile = UIPreview.name == "profile"
     @State private var showPicker = false
     @State private var pickedItem: PhotosPickerItem?
     @State private var lookupMessage: String?
@@ -51,7 +50,6 @@ struct CaptureView: View {
             }
         }
         .background(Theme.cameraBackground)
-        .preferredColorScheme(.dark)
         .task { await updateCamera() }
         .onChange(of: mode) { _, _ in Task { await updateCamera() } }
         .onChange(of: camera.flashOn) { _, _ in camera.applyTorch() }
@@ -69,7 +67,6 @@ struct CaptureView: View {
             }
         }
         .fullScreenCover(isPresented: $showReview) { ReviewView() }
-        .sheet(isPresented: $showProfile) { ProfileSheet() }
         .alert("Barcode eingeben", isPresented: $showBarcodeEntry) {
             TextField("EAN, z. B. 4006381333931", text: $manualBarcode).keyboardType(.numberPad)
             Button("Suchen") { let code = manualBarcode; manualBarcode = ""; Task { await lookUp(barcode: code) } }
@@ -117,19 +114,6 @@ struct CaptureView: View {
 
     private var topBar: some View {
         HStack(alignment: .top) {
-            Button { showProfile = true } label: {
-                Image(systemName: "person.crop.circle.fill").font(.system(size: 22, weight: .bold)).frame(width: 46, height: 46)
-            }
-            .buttonStyle(.chunky(.glass))
-            .accessibilityLabel("Profil und Ziele")
-
-            if model.diaryStreak > 0 {
-                Label("\(model.diaryStreak)", systemImage: "flame.fill")
-                    .font(.subheadline.weight(.heavy)).foregroundStyle(.white)
-                    .padding(.horizontal, 12).frame(height: 42)
-                    .background(Capsule().fill(.black.opacity(0.4)))
-                    .accessibilityLabel("Tagebuch-Serie: \(model.diaryStreak) Tage")
-            }
             Spacer()
             VStack(spacing: 10) {
                 if mode == .photo || mode == .barcode {
@@ -137,8 +121,9 @@ struct CaptureView: View {
                         Image(systemName: camera.flashOn ? "bolt.fill" : "bolt.slash.fill")
                             .font(.system(size: 19, weight: .bold)).frame(width: 46, height: 46)
                             .foregroundStyle(camera.flashOn ? Theme.gold : .white)
+                            .chunky(.glass, corner: 16)
                     }
-                    .buttonStyle(.chunky(.glass))
+                    .buttonStyle(.plain)
                     .accessibilityLabel(camera.flashOn ? "Blitz aus" : "Blitz an")
                 }
 
@@ -157,8 +142,9 @@ struct CaptureView: View {
                 if mode == .photo {
                     Button { showPicker = true } label: {
                         Image(systemName: "photo.on.rectangle").font(.system(size: 18, weight: .bold)).frame(width: 46, height: 46)
+                            .chunky(.glass, corner: 16)
                     }
-                    .buttonStyle(.chunky(.glass))
+                    .buttonStyle(.plain)
                     .accessibilityLabel("Foto aus Mediathek")
                 }
             }
@@ -188,9 +174,8 @@ struct CaptureView: View {
                 .font(.caption.weight(.heavy)).tracking(1.2).foregroundStyle(.white.opacity(0.85))
                 .padding(.bottom, 10)
             ModeCarousel(mode: $mode, isListening: speech.isListening, shutter: shutter)
-            MainTabBar(tab: $model.tab, dark: true)
         }
-        .padding(.bottom, 2)
+        .padding(.bottom, 8)
         .animation(Theme.Motion.standard, value: model.draft.count)
     }
 

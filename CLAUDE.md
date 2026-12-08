@@ -5,9 +5,13 @@ Product thesis: *Snap it. Done.* Free food, drink and micronutrient tracker of t
 
 ## Shape of the app
 
-* Three tabs, Snapchat-like: **Tagebuch** (left) · **Erfassen** (centre, opens first) · **Freunde** (right).
-* **Erfassen** = big camera. Top left profile/goals, top right flash (camera modes only), hamburger menu (modes),
-  gallery. Modes are lenses next to the shutter (`ModeCarousel`), swipe or menu: **Foto** · **Barcode** (same
+* Three tabs in the **native** `TabView` (Liquid Glass on iOS 26), Snapchat-like: **Tagebuch** (left) · **Erfassen**
+  (centre – the app always starts here, `AppModel.tab = .capture`) · **Freunde** (right). Over the camera the whole
+  app is dark (`preferredColorScheme` on the `TabView` while `.capture` is selected); a chat hides the tab bar.
+* Top bars use InstanTrain's toolbar keys (`ToolbarKeys.swift`: `.toolbarKey`, each item its own capsule via
+  `KeyToolbarItem`, never inside the iOS 26 glass pill). Tagebuch: calendar + your own flame (`StreakKey`) left,
+  profile right; Freunde: invite + profile right. **Profile only lives there** (`ProfileKey` → `isProfilePresented`).
+* **Erfassen** = big camera. Top right flash (camera modes only), hamburger menu (modes), gallery. Modes are lenses next to the shutter (`ModeCarousel`), swipe or menu: **Foto** · **Barcode** (same
   camera + frame) · **Sprechen** (big mic = shutter, transcript below, typing too) · **Suchen** (library + Open Food Facts).
 * First part ends in the draft (`AppModel.draft`); second part is `ReviewView`: macros → micros (top 5 by %NRV,
   `MicroRanking`, expandable pill) → foods (edit/remove) → **Senden an** (Tagebuch always, friends, Feed "bald").

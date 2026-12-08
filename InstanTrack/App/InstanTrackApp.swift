@@ -34,6 +34,7 @@ enum UIPreview {
         let model = AppModel(store: LocalStore(fileName: "preview.json"), data: DemoData.preview(now: .now, calendar: calendar))
         switch name {
         case "diary", "calendar": model.tab = .diary
+        case "profile": model.tab = .diary; model.isProfilePresented = true
         case "social", "chat": model.tab = .social
         case "review": model.draft = DemoData.previewDraft
         default: model.tab = .capture
