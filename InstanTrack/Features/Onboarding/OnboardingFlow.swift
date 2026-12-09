@@ -58,6 +58,7 @@ struct LogoMark: View {
 
 private struct WelcomeStep: View {
     let next: () -> Void
+    @State private var legal: LegalSheet.Page?
 
     var body: some View {
         VStack(spacing: 22) {
@@ -76,9 +77,15 @@ private struct WelcomeStep: View {
             }
             Spacer()
             Button("Los geht's", action: next).buttonStyle(.primary)
-            Text("Kostenlos. Deine Daten bleiben auf deinem iPhone.").font(.footnote).foregroundStyle(.secondary)
+            Text("Kostenlos. Dein Tagebuch bleibt auf deinem iPhone.").font(.footnote).foregroundStyle(.secondary)
+            HStack(spacing: 18) {
+                Button("Datenschutz") { legal = .privacy }
+                Button("Impressum") { legal = .impressum }
+            }
+            .font(.footnote.weight(.bold))
         }
         .padding(24)
+        .sheet(item: $legal) { LegalSheet(page: $0) }
     }
 }
 

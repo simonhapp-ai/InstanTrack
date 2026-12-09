@@ -22,16 +22,26 @@ final class AppModel {
     /// Short confirmation after sending ("Im Tagebuch · an Lea gesendet").
     var toast: String?
 
+    /// Server for account, friends and chat delivery (nil = not configured, previews and tests).
+    @ObservationIgnored var backend: SocialBackend?
+    var isSyncing = false
+    @ObservationIgnored var isFlushing = false
+    /// A friend code from an invite link, waiting for the add-friend sheet.
+    var pendingFriendCode: String?
+
     @ObservationIgnored private let store: LocalStore
     @ObservationIgnored let calendar = Calendar.current
     @ObservationIgnored var now: () -> Date = { Date() }
 
-    init(store: LocalStore = LocalStore(), data: AppData? = nil) {
+    init(store: LocalStore = LocalStore(), data: AppData? = nil, backend: SocialBackend? = nil) {
         self.store = store
         self.data = data ?? store.load()
+        self.backend = backend
+        backfillSentSlots()
+        closeAllChats()
     }
 
-    private func mutate(_ change: (inout AppData) -> Void) {
+    func mutate(_ change: (inout AppData) -> Void) {
         change(&data)
         store.save(data)
     }
@@ -93,13 +103,9 @@ final class AppModel {
         let dayKcal = nutrients(on: today).kcal ?? 0
         let snapshot = CheckInSnapshot(meal: meal, dayKcal: dayKcal, goals: goals)
         let goalJustReached = meal.slot == .evening && goalMet(on: today)
-        mutate { data in
-            for id in friendIDs {
-                data.messages.append(ChatMessage(friendID: id, fromMe: true, date: date, kind: .checkIn(snapshot)))
-                if goalJustReached {
-                    data.messages.append(ChatMessage(friendID: id, fromMe: true, date: date.addingTimeInterval(1), kind: .goalReached))
-                }
-            }
+        for id in friendIDs {
+            post(ChatMessage(friendID: id, fromMe: true, date: date, kind: .checkIn(snapshot)))
+            if goalJustReached { post(ChatMessage(friendID: id, fromMe: true, date: date.addingTimeInterval(1), kind: .goalReached)) }
         }
         let names = friendIDs.compactMap { id in data.friends.first { $0.id == id }?.name }
         toast = names.isEmpty ? "Im Tagebuch gespeichert" : "Im Tagebuch · an \(ListFormatter.localizedString(byJoining: names)) gesendet"
@@ -169,10 +175,9 @@ final class AppModel {
     /// My side of a friendship per day: check-in slots sent to that friend + my goal.
     func myDays(for friendID: UUID) -> [LocalDay: PersonDay] {
         var days: [LocalDay: PersonDay] = [:]
-        for message in data.messages where message.friendID == friendID && message.fromMe {
-            guard case .checkIn(let snapshot) = message.kind else { continue }
-            let day = LocalDay(message.date, calendar: calendar)
-            days[day, default: PersonDay(goalMet: goalMet(on: day))].sentSlots.insert(snapshot.slot)
+        for (key, slots) in data.sentSlots[friendID] ?? [:] {
+            guard let day = Self.day(key) else { continue }
+            days[day] = PersonDay(sentSlots: slots, goalMet: goalMet(on: day))
         }
         return days
     }
@@ -180,10 +185,26 @@ final class AppModel {
     func friendDays(for friendID: UUID) -> [LocalDay: PersonDay] {
         var result: [LocalDay: PersonDay] = [:]
         for (key, value) in data.friendDays[friendID] ?? [:] {
-            let parts = key.split(separator: "-").compactMap { Int($0) }
-            if parts.count == 3 { result[LocalDay(year: parts[0], month: parts[1], day: parts[2])] = value }
+            if let day = Self.day(key) { result[day] = value }
         }
         return result
+    }
+
+    static func day(_ key: String) -> LocalDay? {
+        let parts = key.split(separator: "-").compactMap { Int($0) }
+        return parts.count == 3 ? LocalDay(year: parts[0], month: parts[1], day: parts[2]) : nil
+    }
+
+    /// Files from before `sentSlots` existed: my check-ins were only in the messages.
+    private func backfillSentSlots() {
+        guard data.sentSlots.isEmpty, data.messages.contains(where: \.fromMe) else { return }
+        mutate { data in
+            for message in data.messages where message.fromMe {
+                guard case .checkIn(let snapshot) = message.kind else { continue }
+                data.sentSlots[message.friendID, default: [:]][LocalDay(message.date, calendar: calendar).description, default: []]
+                    .insert(snapshot.slot)
+            }
+        }
     }
 
     func flame(for friend: Friend) -> FlameState {
@@ -194,7 +215,7 @@ final class AppModel {
     func sendText(_ text: String, to friendID: UUID) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        mutate { $0.messages.append(ChatMessage(friendID: friendID, fromMe: true, date: now(), kind: .text(trimmed))) }
+        post(ChatMessage(friendID: friendID, fromMe: true, date: now(), kind: .text(trimmed)))
     }
 
     /// Demo friends so the social part can be tried before accounts exist (clearly marked "Demo").
@@ -207,7 +228,10 @@ final class AppModel {
             let demo = Set(data.friends.filter(\.isDemo).map(\.id))
             data.friends.removeAll { demo.contains($0.id) }
             data.messages.removeAll { demo.contains($0.friendID) }
-            for id in demo { data.friendDays[id] = nil }
+            for id in demo {
+                data.friendDays[id] = nil
+                data.sentSlots[id] = nil
+            }
         }
     }
 }

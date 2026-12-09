@@ -9,9 +9,11 @@ APP_URL_SCHEME = instantrack
 // Apple team (not secret). Config/Local.xcconfig may override it.
 INSTANTRACK_DEVELOPMENT_TEAM = HA5SX636NC
 
-// Supabase client configuration – empty until the backend is connected (the app runs fully local).
-// Only the *publishable* key may ever go here. NEVER the sb_secret_/service-role key.
-SUPABASE_URL =
-SUPABASE_PUBLISHABLE_KEY =
+// Supabase: the InstanTrain project, shared by the Instan apps (one account for both).
+// InstanTrack's tables live in the schema `track`; its migrations live in the InstanTrain repo (supabase/migrations).
+// Only the *publishable* key may ever go here – it is public by design, RLS protects the data.
+// NEVER the sb_secret_/service-role key. Config/Local.xcconfig (git-ignored) may override.
+SUPABASE_URL = https:/$()/kyckcyfekujozyerofrd.supabase.co
+SUPABASE_PUBLISHABLE_KEY = sb_publishable_lLXt8z6j_p4gtQ4-4-SVHg_TyQ2iGXS
 
 #include? "Local.xcconfig"

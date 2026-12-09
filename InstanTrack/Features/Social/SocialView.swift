@@ -6,11 +6,13 @@ struct SocialView: View {
     @Environment(AppModel.self) private var model
     @State private var path: [UUID] = []
     @State private var showRules = false
+    @State private var showSignIn = false
 
     var body: some View {
         NavigationStack(path: $path) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
+                    if model.account == nil { AccountCard { showSignIn = true } }
                     FlameRulesCard(expanded: $showRules)
                     if model.friends.isEmpty {
                         emptyState
@@ -22,7 +24,9 @@ struct SocialView: View {
                             }
                         }
                         if model.friends.contains(where: \.isDemo) {
-                            Text("Demo-Chats – echte Freunde kommen mit dem Instan-Konto.").font(.caption).foregroundStyle(.secondary)
+                            Text(model.account == nil ? "Demo-Chats – echte Freunde kommen mit dem Instan-Konto."
+                                                      : "Demo-Chats – sie verschwinden, sobald du deinen ersten Freund hinzufügst.")
+                                .font(.caption).foregroundStyle(.secondary)
                             Button("Demo-Freunde entfernen") { model.removeDemoFriends() }.font(.caption.weight(.bold))
                         }
                     }
@@ -30,15 +34,16 @@ struct SocialView: View {
                 .padding(20)
             }
             .background(Theme.background)
+            .refreshable { await model.syncSocial() }
+            .task { await model.syncSocial() }
             .navigationTitle("Freunde")
             .toolbar {
                 KeyToolbarItem(placement: .topBarTrailing) {
-                    ShareLink(item: URL(string: "https://instantrack.app/einladen")!,
-                              message: Text("Lass uns zusammen tracken und Flammen sammeln 🔥")) {
+                    Button(action: addFriend) {
                         Image(systemName: "person.badge.plus").font(.system(size: 16, weight: .heavy)).foregroundStyle(Theme.teal)
                     }
                     .buttonStyle(.toolbarKey)
-                    .accessibilityLabel("Freund einladen")
+                    .accessibilityLabel("Freund hinzufügen")
                 }
                 KeyToolbarItem(placement: .topBarTrailing) { ProfileKey() }
             }
@@ -48,7 +53,27 @@ struct SocialView: View {
             .onAppear {
                 if UIPreview.name == "chat", path.isEmpty, let first = model.friends.first { path = [first.id] }
             }
+            .sheet(isPresented: $showSignIn) { SignInSheet() }
+            .alert("Datenschutz aktualisiert", isPresented: Binding(get: { model.needsPrivacyConsent && UIPreview.name == nil },
+                                                                     set: { _ in })) {
+                Button("Zustimmen") { model.acceptPrivacyPolicy() }
+                Button("Abmelden", role: .cancel) { Task { await model.signOut() } }
+            } message: {
+                Text("Für Freunde und Chat gilt jetzt die Datenschutzerklärung \(PrivacyPolicy.version) vom \(PrivacyPolicy.date). Du findest sie im Profil unter Rechtliches.")
+            }
+            .sheet(isPresented: Binding(get: { model.pendingFriendCode != nil && model.account != nil },
+                                        set: { if !$0 { model.pendingFriendCode = nil } })) {
+                AddFriendSheet(initialCode: model.pendingFriendCode ?? "")
+            }
+            // An invite link opened before signing in: ask for the account first, the code waits.
+            .onChange(of: model.pendingFriendCode) { _, code in
+                if code != nil, model.account == nil { showSignIn = true }
+            }
         }
+    }
+
+    private func addFriend() {
+        if model.account == nil { showSignIn = true } else { model.pendingFriendCode = "" }
     }
 
     private var sortedFriends: [Friend] {
@@ -63,9 +88,8 @@ struct SocialView: View {
         Card {
             EmptyHint(symbol: "flame.fill", title: "Zusammen macht's mehr Spaß",
                       message: "Schickt euch morgens, mittags und abends euren Check-in. Wer beide Ziele schafft, lässt die Flamme wachsen.")
-            ShareLink(item: URL(string: "https://instantrack.app/einladen")!,
-                      message: Text("Lass uns zusammen tracken und Flammen sammeln 🔥")) {
-                Label("Freund einladen", systemImage: "person.badge.plus").frame(maxWidth: .infinity)
+            Button(action: addFriend) {
+                Label("Freund hinzufügen", systemImage: "person.badge.plus").frame(maxWidth: .infinity)
             }
             .buttonStyle(.primary)
             Button("Demo-Chats ansehen") { model.addDemoFriends() }.buttonStyle(.secondary).frame(maxWidth: .infinity)
@@ -80,11 +104,17 @@ struct FriendRow: View {
     var body: some View {
         let flame = model.flame(for: friend)
         let last = model.messages(with: friend.id).last
+        let unopened = model.unopenedCount(with: friend.id)
         HStack(spacing: 12) {
             Avatar(friend: friend, size: 50)
             VStack(alignment: .leading, spacing: 4) {
                 Text(friend.name).font(.headline)
-                Text(preview(last)).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                if unopened > 0 {
+                    Label(unopened == 1 ? "1 neue Nachricht" : "\(unopened) neue Nachrichten", systemImage: "square.fill")
+                        .font(.subheadline.weight(.heavy)).foregroundStyle(Theme.teal).lineLimit(1)
+                } else {
+                    Text(preview(last)).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                }
                 HStack(spacing: 10) {
                     SlotDots(sent: flame.todayMine.sentSlots, color: Theme.accent)
                     SlotDots(sent: flame.todayFriend.sentSlots, color: Theme.teal)
@@ -104,12 +134,31 @@ struct FriendRow: View {
     }
 
     private func preview(_ message: ChatMessage?) -> String {
-        guard let message else { return "Sag Hallo 👋" }
+        guard let message else { return "Schick deinen nächsten Check-in 📸" }
         let prefix = message.fromMe ? "Du: " : ""
         switch message.kind {
         case .text(let text): return prefix + text
         case .checkIn(let snapshot): return prefix + "\(snapshot.slot.title)s-Check-in \(snapshot.emojis)"
         case .goalReached: return prefix + "Tagesziel geschafft ✅"
+        }
+    }
+}
+
+/// Signed out: friends and chat need the Instan account (the same as in InstanTrain).
+struct AccountCard: View {
+    var action: () -> Void
+
+    var body: some View {
+        Card {
+            HStack(spacing: 12) {
+                IconTile(symbol: "person.crop.circle.badge.checkmark", tint: Theme.teal, size: 44)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Echte Freunde, echte Flammen").font(.headline)
+                    Text("Mit deinem Instan-Konto – dasselbe wie in InstanTrain.").font(.subheadline).foregroundStyle(.secondary)
+                }
+            }
+            Button(action: action) { Text("Anmelden oder Konto erstellen").frame(maxWidth: .infinity) }
+                .buttonStyle(.primary)
         }
     }
 }

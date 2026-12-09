@@ -2,7 +2,14 @@ import Foundation
 import UIKit
 import InstanTrackKit
 
-/// Everything the app keeps – local first, one JSON file. The backend (later) syncs from here.
+/// A message on its way to the server; the photo is read from `PhotoStore` when it is sent.
+nonisolated struct OutboxItem: Codable, Hashable, Sendable {
+    var message: WireMessage
+    var photoFile: String?
+}
+
+/// Everything the app keeps – local first, one JSON file. Only the social part goes to the server.
+/// Every key is optional when decoding, so older files keep loading after new fields are added.
 nonisolated struct AppData: Codable, Sendable {
     var onboardingDone = false
     var permissionsAsked = false
@@ -15,13 +22,50 @@ nonisolated struct AppData: Codable, Sendable {
     var activities: [Activity] = []
     var friends: [Friend] = []
     var messages: [ChatMessage] = []
-    /// The friend's side per day – comes from the backend later; demo friends are simulated.
+    /// The friend's side per day, recorded when their check-ins arrive (demo friends are simulated).
     var friendDays: [UUID: [String: PersonDay]] = [:]
+    /// My check-in slots per friend and day – kept although the chat messages vanish.
+    var sentSlots: [UUID: [String: Set<DaySlot>]] = [:]
+    /// The Instan account (shared with InstanTrain) – nil = no account, friends are demo only.
+    var account: Account?
+    /// Messages waiting to be delivered to the server (local first: the chat shows them at once).
+    var outbox: [OutboxItem] = []
+    /// Ids of messages already received (a delivery that was not acknowledged is never shown twice).
+    var receivedIDs: [UUID] = []
+    /// Version of the privacy policy agreed to with the sign-in (`PrivacyPolicy.version`).
+    var privacyAccepted: String?
     /// Products seen via barcode/search, and foods the AI estimated – searchable offline.
     var knownFoods: [FoodItem] = []
     var recentFoodIDs: [String] = []
     var instanTrainConnected = false
     var stepsGoal: Double = 8000
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        func value<T: Decodable>(_ key: CodingKeys, _ fallback: T) -> T { (try? c.decodeIfPresent(T.self, forKey: key)) ?? fallback }
+        onboardingDone = value(.onboardingDone, false)
+        permissionsAsked = value(.permissionsAsked, false)
+        profile = value(.profile, nil)
+        goals = value(.goals, .standard)
+        goalRule = value(.goalRule, .standard)
+        meals = value(.meals, [])
+        water = value(.water, [:])
+        activities = value(.activities, [])
+        friends = value(.friends, [])
+        messages = value(.messages, [])
+        friendDays = value(.friendDays, [:])
+        sentSlots = value(.sentSlots, [:])
+        account = value(.account, nil)
+        outbox = value(.outbox, [])
+        receivedIDs = value(.receivedIDs, [])
+        privacyAccepted = value(.privacyAccepted, nil)
+        knownFoods = value(.knownFoods, [])
+        recentFoodIDs = value(.recentFoodIDs, [])
+        instanTrainConnected = value(.instanTrainConnected, false)
+        stepsGoal = value(.stepsGoal, 8000)
+    }
 }
 
 /// Atomic JSON file in Application Support. Writes are debounced off the main thread.
@@ -53,7 +97,8 @@ final class LocalStore {
     }
 }
 
-/// Meal photos stay on the device (JPEG, ≤ 1 600 px). Only sent photos will be uploaded later.
+/// Meal photos stay on the device (JPEG, ≤ 1 600 px). A photo sent to friends travels once as a smaller copy
+/// (`chatJPEG`) and is deleted on the server as soon as the friend's app has fetched it.
 enum PhotoStore {
     nonisolated static var folder: URL {
         let url = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Photos")
@@ -68,6 +113,21 @@ enum PhotoStore {
             try data.write(to: folder.appendingPathComponent(name), options: .completeFileProtection)
             return name
         } catch { return nil }
+    }
+
+    static func remove(_ name: String) {
+        try? FileManager.default.removeItem(at: folder.appendingPathComponent(name))
+    }
+
+    /// A chat photo for the server: ≤ 1 024 px, JPEG ≤ 380 KB, no metadata (UIImage re-encodes without EXIF/GPS).
+    static func chatJPEG(_ name: String) -> Data? {
+        guard let image = image(name)?.resized(maxSide: 1024) else { return nil }
+        var quality: CGFloat = 0.75
+        while quality > 0.2 {
+            if let data = image.jpegData(compressionQuality: quality), data.count <= 380_000 { return data }
+            quality -= 0.1
+        }
+        return image.resized(maxSide: 720).jpegData(compressionQuality: 0.5)
     }
 
     static func image(_ name: String?) -> UIImage? {

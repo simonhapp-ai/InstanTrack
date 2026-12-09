@@ -1,0 +1,152 @@
+import SwiftUI
+
+/// Provider details (§ 5 DDG, § 18 Abs. 2 MStV) – the same as in InstanTrain.
+/// The same texts are published as web pages in `docs/` (App Store privacy URL).
+enum Impressum {
+    static let business = "Simon Happ Social Media"
+    static let owner = "Simon Happ"
+    static let street = "Henners Hof 13"
+    static let city = "21217 Seevetal"
+    static let email = "simon.happ@gmx.de"
+    static let date = "Dezember 2026"
+
+    static let sections: [(title: String, rows: [(label: String, value: String)])] = [
+        ("Angaben gemäß § 5 DDG", [
+            ("Betreiber", business),
+            ("Inhaber", owner),
+            ("Anschrift", "\(street)\n\(city)"),
+        ]),
+        ("Kontakt", [("E-Mail", email)]),
+        ("Verantwortlich für den Inhalt gemäß § 18 Abs. 2 MStV", [
+            ("Name", owner),
+            ("Anschrift", "\(street), \(city)"),
+        ]),
+        ("Haftungsausschluss", [
+            ("Ernährung", "Nährwerte sind Richtwerte, Produktangaben oder Schätzungen und können abweichen. Ziele werden nach allgemeinen Formeln berechnet. Die App ersetzt keine ärztliche oder ernährungsmedizinische Beratung – bei Essstörungen, Krankheiten, in Schwangerschaft oder Stillzeit hol dir bitte fachlichen Rat."),
+            ("KI-Erkennung", "Von der KI erkannte Lebensmittel und Mengen werden automatisch erstellt, als Schätzung gekennzeichnet und können Fehler enthalten. Du kannst alles ändern."),
+            ("Inhalte von Freunden", "Für Nachrichten und Fotos, die Nutzer:innen einander schicken, sind sie selbst verantwortlich. Unangemessene Inhalte kannst du im Chat über „Melden“ an uns schicken und die Person blockieren."),
+        ]),
+        ("Datenquellen", [
+            ("Open Food Facts", "Produktdaten zu Barcodes und der Online-Suche stammen von Open Food Facts (openfoodfacts.org) und stehen unter der Open Database License (ODbL); einzelne Inhalte unter der Database Contents License."),
+            ("Lebensmittel-Bibliothek", "Die eingebauten Richtwerte sind gerundete Durchschnittswerte für übliche Lebensmittel."),
+        ]),
+    ]
+}
+
+/// The privacy policy shown in the app and published in `docs/datenschutz.html`.
+/// Bump `version` after a material change: everyone is asked again before the next sign-in.
+enum PrivacyPolicy {
+    static let version = "1.0"
+    static let date = "9. Dezember 2026"
+    static let controller = "\(Impressum.owner), \(Impressum.business) · \(Impressum.street), \(Impressum.city) · Kontakt: \(Impressum.email)"
+
+    static let sections: [(title: String, text: String)] = [
+        ("Verantwortlich", controller),
+        ("Kurz gesagt",
+         "Dein Tagebuch bleibt auf deinem iPhone. Auf unseren Server kommt nur, was für Freunde und Chats nötig ist – und Nachrichten nur so lange, bis die App deines Freundes sie abgeholt hat. Keine Werbung, kein Tracking."),
+        ("Rechtsgrundlagen",
+         "Konto, Freunde und Chat: Nutzung der App (Art. 6 Abs. 1 lit. b DSGVO). Wenn du Check-ins mit Nährwerten oder Essensfotos an Freunde schickst, können das Gesundheitsdaten sein – das geschieht nur mit deiner ausdrücklichen Einwilligung, die du bei der Anmeldung gibst (Art. 6 Abs. 1 lit. a, Art. 9 Abs. 2 lit. a DSGVO) und jederzeit widerrufen kannst. Technisch nötige Server-Protokolle: berechtigtes Interesse an einem sicheren Betrieb (Art. 6 Abs. 1 lit. f DSGVO)."),
+        ("Lokal zuerst",
+         "Mahlzeiten, Fotos, Ziele, Körperangaben, Wasser und Aktivitäten werden nur auf deinem Gerät gespeichert. Sie sind Teil deines normalen iPhone-Backups (z. B. iCloud-Backup), wenn du das in den iOS-Einstellungen eingeschaltet hast. Ohne Konto verlässt nichts davon dein Gerät."),
+        ("Instan-Konto",
+         "Für Freunde und Chats brauchst du ein Instan-Konto – dasselbe Konto wie in unserer App InstanTrain. Wir speichern dazu deine E-Mail-Adresse bzw. die Kennung von „Mit Apple anmelden“ oder Google, deinen Anzeigenamen, einen Freundescode und eine Benutzer-ID. Von Apple oder Google erhalten wir nur, was du freigibst (in der Regel E-Mail und Name). Nutzt du auch InstanTrain, gelten dort zusätzlich dessen Datenschutzhinweise."),
+        ("Freunde und Chat",
+         "Gespeichert werden, wer mit wem befreundet ist und wen du blockiert hast. Deine Freunde sehen deinen Anzeigenamen. Nachrichten (Text, Check-ins mit Kalorien und Nährwerten, ein verkleinertes Essensfoto ohne Metadaten, „Tagesziel geschafft“) liegen nur so lange auf dem Server, bis die App deines Freundes sie abgeholt hat – danach werden sie dort sofort gelöscht, Fotos eingeschlossen. Nicht abgeholte Nachrichten werden nach spätestens 7 Tagen gelöscht. Auf den Geräten verschwinden gesehene Nachrichten, wenn der Chat geschlossen wird, außer ihr speichert sie – gespeicherte Nachrichten bleiben nur auf dem jeweiligen Gerät. Körpergewicht und Körperdaten werden nie an Freunde geschickt."),
+        ("Melden und Blockieren",
+         "Über „Melden“ im Chat öffnet sich eine vorbereitete E-Mail an uns mit dem Namen und der Nutzer-ID der Person, aber ohne Chatinhalte – was du beschreibst, entscheidest du. Blockieren beendet die Freundschaft und verhindert neue Anfragen in beide Richtungen."),
+        ("Apple Health",
+         "Gelesen werden nur Schritte, aktive Energie und Workouts – nur auf deinem Gerät, um sie im Tagebuch zu zeigen. Diese Werte werden nie hochgeladen und nie für Werbung oder Analysen genutzt. In Apple Health wird nichts geschrieben."),
+        ("Kamera, Fotos, Mikrofon",
+         "Die Kamera nutzt die App für Essensfotos und Barcodes, das Mikrofon zum Einsprechen. Die Spracherkennung von Apple läuft auf dem Gerät, wenn es das unterstützt; Aufnahmen werden nicht gespeichert. Wählst du ein Bild aus deinen Fotos, sieht die App nur dieses eine Bild."),
+        ("KI auf dem Gerät",
+         "Lebensmittel auf Fotos und in Texten erkennt Apple Intelligence direkt auf deinem iPhone. Dabei gehen keine Fotos oder Texte an uns oder an andere KI-Anbieter."),
+        ("Open Food Facts",
+         "Wenn du einen Barcode scannst oder online nach Produkten suchst, schickt die App den Barcode bzw. Suchbegriff an Open Food Facts (gemeinnütziger Verein, Frankreich). Dabei wird technisch deine IP-Adresse übertragen, aber keine Konto- oder Tagebuchdaten."),
+        ("Mitteilungen",
+         "Erinnerungen an deine Check-ins plant die App lokal auf deinem Gerät. Es gibt keine Push-Dienste von Drittanbietern."),
+        ("Empfänger und Drittländer",
+         "Auftragsverarbeiter für Konto, Freunde und Chat ist Supabase Inc. (Datenbank, Anmeldung, Dateispeicher). Supabase kann Daten auch in den USA verarbeiten; Grundlage sind EU-Standardvertragsklauseln bzw. das EU-US Data Privacy Framework. Bei „Mit Apple anmelden“ oder Google gelten zusätzlich deren Datenschutzbestimmungen. Wir verkaufen keine Daten und geben sie nicht für Werbung weiter."),
+        ("Speicherdauer",
+         "Konto, Name, Freundescode und Freundschaften bleiben, bis du sie oder dein Konto löschst. Nachrichten und Fotos auf dem Server: bis zur Abholung, höchstens 7 Tage."),
+        ("Keine Werbung, kein Tracking",
+         "Keine Werbung, keine Analyse- oder Tracking-Dienste, kein Profiling."),
+        ("Löschen",
+         "Im Profil unter „Konto löschen“ entfernst du dein Instan-Konto mit allen Server-Daten – für InstanTrack und InstanTrain. Lokale Daten löschst du, indem du die App löschst. Einzelne Freunde kannst du jederzeit entfernen oder blockieren."),
+        ("Alter",
+         "Die Freunde- und Chatfunktion richtet sich an Personen ab 16 Jahren."),
+        ("Deine Rechte",
+         "Du hast das Recht auf Auskunft, Berichtigung, Löschung, Einschränkung der Verarbeitung, Datenübertragbarkeit, Widerspruch und Widerruf deiner Einwilligung (mit Wirkung für die Zukunft) – schreib uns an \(Impressum.email). Du kannst dich außerdem bei einer Datenschutz-Aufsichtsbehörde beschweren, z. B. bei der Landesbeauftragten für den Datenschutz Niedersachsen."),
+    ]
+}
+
+struct PrivacyPolicyView: View {
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Version \(PrivacyPolicy.version) · Stand \(PrivacyPolicy.date)")
+                    .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                ForEach(PrivacyPolicy.sections, id: \.title) { section in
+                    Card {
+                        Text(section.title).font(.headline)
+                        Text(section.text).font(.subheadline).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+            .padding()
+        }
+        .background(Theme.background)
+        .navigationTitle("Datenschutz")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+struct ImpressumView: View {
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                ForEach(Impressum.sections, id: \.title) { section in
+                    Card {
+                        Text(section.title).font(.headline)
+                        ForEach(section.rows, id: \.label) { row in
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(row.label).font(.caption.weight(.bold)).foregroundStyle(.secondary)
+                                Text(row.value).font(.subheadline)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .textSelection(.enabled)
+                            }
+                        }
+                    }
+                }
+                Text("Stand: \(Impressum.date)").font(.caption).foregroundStyle(.secondary)
+            }
+            .padding()
+        }
+        .background(Theme.background)
+        .navigationTitle("Impressum")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// A legal page as a sheet (from screens without a navigation stack, e.g. the welcome step).
+struct LegalSheet: View {
+    enum Page: String, Identifiable {
+        case privacy, impressum
+        var id: String { rawValue }
+    }
+
+    let page: Page
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                switch page {
+                case .privacy: PrivacyPolicyView()
+                case .impressum: ImpressumView()
+                }
+            }
+            .doneButton { dismiss() }
+        }
+    }
+}

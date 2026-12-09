@@ -44,9 +44,10 @@ enum DemoData {
                                                                  : PersonDay(sentSlots: Set(DaySlot.allCases), goalMet: true)
                 guard !missed.contains(offset) else { continue }
                 for slot in DaySlot.allCases {
-                    data.messages.append(ChatMessage(friendID: friend.id, fromMe: false,
-                                                     date: at(day, hour: hour(slot) + 1, calendar: calendar),
-                                                     kind: .checkIn(friendMeals[slot]!)))
+                    // Seen long ago; only yesterday's were saved – the rest vanished when the chat was closed.
+                    let date = at(day, hour: hour(slot) + 1, calendar: calendar)
+                    data.messages.append(ChatMessage(friendID: friend.id, fromMe: false, date: date,
+                                                     kind: .checkIn(friendMeals[slot]!), openedAt: date, saved: offset == 1))
                 }
             }
             // Today: the friend already sent the morning check-in.
@@ -81,7 +82,8 @@ enum DemoData {
                 data.meals.append(meal)
                 for id in recipients {
                     data.messages.append(ChatMessage(friendID: id, fromMe: true, date: meal.date,
-                                                     kind: .checkIn(CheckInSnapshot(meal: meal, dayKcal: Double(hour) * 100, goals: data.goals))))
+                                                     kind: .checkIn(CheckInSnapshot(meal: meal, dayKcal: Double(hour) * 100, goals: data.goals)),
+                                                     openedAt: meal.date, saved: offset == 1 && hour == 19))
                 }
             }
             data.water[day.description] = [1750, 2250, 2500, 2000][offset % 4]

@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		BB0000000000000000000061 /* InstanTrackKit in Frameworks */ = {isa = PBXBuildFile; productRef = BB0000000000000000000070 /* InstanTrackKit */; };
+		BB0000000000000000000062 /* Supabase in Frameworks */ = {isa = PBXBuildFile; productRef = BB0000000000000000000071 /* Supabase */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -48,6 +49,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				BB0000000000000000000061 /* InstanTrackKit in Frameworks */,
+				BB0000000000000000000062 /* Supabase in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -112,6 +114,7 @@
 			name = InstanTrack;
 			packageProductDependencies = (
 				BB0000000000000000000070 /* InstanTrackKit */,
+				BB0000000000000000000071 /* Supabase */,
 			);
 			productName = InstanTrack;
 			productReference = BB0000000000000000000030 /* InstanTrack.app */;
@@ -169,6 +172,7 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				BB0000000000000000000080 /* XCLocalSwiftPackageReference "Packages/InstanTrackKit" */,
+				BB0000000000000000000081 /* XCRemoteSwiftPackageReference "supabase-swift" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = BB0000000000000000000003 /* Products */;
@@ -303,6 +307,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "Config/InstanTrack-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = "$(APP_DISPLAY_NAME)";
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.healthcare-fitness";
 				INFOPLIST_KEY_NSCameraUsageDescription = "Zum Fotografieren deines Essens und zum Scannen von Barcodes. Fotos bleiben auf deinem Gerät, solange du sie nicht an Freunde schickst.";
 				INFOPLIST_KEY_NSHealthShareUsageDescription = "InstanTrack zeigt deine Schritte, aktiven Kalorien und Workouts in deinem Tagebuch. Die Daten bleiben auf deinem Gerät.";
@@ -317,7 +322,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.1.0;
+				MARKETING_VERSION = 1.0.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "$(APP_BUNDLE_ID)";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -341,6 +346,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "Config/InstanTrack-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = "$(APP_DISPLAY_NAME)";
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.healthcare-fitness";
 				INFOPLIST_KEY_NSCameraUsageDescription = "Zum Fotografieren deines Essens und zum Scannen von Barcodes. Fotos bleiben auf deinem Gerät, solange du sie nicht an Freunde schickst.";
 				INFOPLIST_KEY_NSHealthShareUsageDescription = "InstanTrack zeigt deine Schritte, aktiven Kalorien und Workouts in deinem Tagebuch. Die Daten bleiben auf deinem Gerät.";
@@ -355,7 +361,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.1.0;
+				MARKETING_VERSION = 1.0.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "$(APP_BUNDLE_ID)";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -374,7 +380,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 0.1.0;
+				MARKETING_VERSION = 1.0.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "$(APP_BUNDLE_ID).tests";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -391,7 +397,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 0.1.0;
+				MARKETING_VERSION = 1.0.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "$(APP_BUNDLE_ID).tests";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -440,11 +446,27 @@
 		};
 /* End XCLocalSwiftPackageReference section */
 
+/* Begin XCRemoteSwiftPackageReference section */
+		BB0000000000000000000081 /* XCRemoteSwiftPackageReference "supabase-swift" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/supabase/supabase-swift";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 2.55.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
 /* Begin XCSwiftPackageProductDependency section */
 		BB0000000000000000000070 /* InstanTrackKit */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = BB0000000000000000000080 /* XCLocalSwiftPackageReference "Packages/InstanTrackKit" */;
 			productName = InstanTrackKit;
+		};
+		BB0000000000000000000071 /* Supabase */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = BB0000000000000000000081 /* XCRemoteSwiftPackageReference "supabase-swift" */;
+			productName = Supabase;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

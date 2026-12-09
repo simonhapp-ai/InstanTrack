@@ -5,6 +5,10 @@ struct ChatView: View {
     @Environment(AppModel.self) private var model
     let friend: Friend
     @State private var draft = ""
+    @State private var confirmBlock = false
+    @State private var confirmRemove = false
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         let messages = model.messages(with: friend.id)
@@ -13,13 +17,23 @@ struct ChatView: View {
             ScrollView {
                 LazyVStack(spacing: 10) {
                     FlameStatusCard(friend: friend, flame: flame)
+                    Label("Gesehenes verschwindet, wenn du den Chat schließt. Lang drücken = speichern.", systemImage: "eye.slash")
+                        .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
                         .padding(.bottom, 6)
                     ForEach(Array(messages.enumerated()), id: \.element.id) { index, message in
                         if index == 0 || !model.calendar.isDate(messages[index - 1].date, inSameDayAs: message.date) {
                             Text(message.date.formatted(.relative(presentation: .named, unitsStyle: .wide)).capitalized)
                                 .font(.caption.weight(.heavy)).foregroundStyle(.secondary).padding(.top, 8)
                         }
-                        MessageBubble(message: message, friend: friend).id(message.id)
+                        MessageBubble(message: message, friend: friend) { model.open(message.id) }
+                            .contextMenu {
+                                Button(message.saved ? "Nicht mehr speichern" : "Im Chat speichern",
+                                       systemImage: message.saved ? "bookmark.slash" : "bookmark") {
+                                    model.toggleSaved(message.id)
+                                }
+                            }
+                            .id(message.id)
                     }
                 }
                 .padding(16)
@@ -33,6 +47,46 @@ struct ChatView: View {
         .toolbar(.hidden, for: .tabBar)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) { FlameBadge(count: flame.count, atRisk: flame.atRisk) }
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Button("Freund entfernen", systemImage: "person.badge.minus") { confirmRemove = true }
+                    if !friend.isDemo {
+                        Button("Melden", systemImage: "exclamationmark.bubble") {
+                            if let url = model.reportURL(for: friend) { openURL(url) }
+                        }
+                        Button("Blockieren", systemImage: "hand.raised", role: .destructive) { confirmBlock = true }
+                    }
+                } label: {
+                    Image(systemName: "ellipsis").font(.headline.weight(.heavy)).frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("Mehr")
+            }
+        }
+        .confirmationDialog("\(friend.name) blockieren?", isPresented: $confirmBlock, titleVisibility: .visible) {
+            Button("Blockieren", role: .destructive) {
+                dismiss()
+                Task { await model.block(friend.id) }
+            }
+        } message: {
+            Text("Eure Freundschaft und euer Chat enden, eure Flamme geht verloren. \(friend.name) kann dich mit deinem Code nicht mehr hinzufügen und erfährt nichts davon.")
+        }
+        .confirmationDialog("\(friend.name) entfernen?", isPresented: $confirmRemove, titleVisibility: .visible) {
+            Button("Entfernen", role: .destructive) {
+                dismiss()
+                Task { await model.removeFriend(friend.id) }
+            }
+        } message: {
+            Text("Euer Chat und eure Flamme verschwinden. Ihr könnt euch später wieder über euren Code hinzufügen.")
+        }
+        .onAppear { model.markSentSeen(with: friend.id) }
+        .onChange(of: messages.count) { model.markSentSeen(with: friend.id) }
+        .onDisappear { model.closeChat(with: friend.id) }
+        // New messages arrive while the chat is open (no push yet – a quiet poll).
+        .task {
+            while !Task.isCancelled {
+                await model.syncSocial()
+                try? await Task.sleep(for: .seconds(15))
+            }
         }
     }
 
@@ -99,12 +153,52 @@ struct FlameStatusCard: View {
 struct MessageBubble: View {
     let message: ChatMessage
     let friend: Friend
+    var open: () -> Void = {}
 
     var body: some View {
         HStack(alignment: .bottom, spacing: 8) {
             if message.fromMe { Spacer(minLength: 50) } else { Avatar(friend: friend, size: 28) }
-            content
+            VStack(alignment: message.fromMe ? .trailing : .leading, spacing: 4) {
+                if message.isUnopened { unopened } else { content }
+                if message.saved {
+                    Label("Gespeichert", systemImage: "bookmark.fill")
+                        .font(.caption2.weight(.heavy)).foregroundStyle(.secondary)
+                        .accessibilityLabel("Im Chat gespeichert")
+                }
+            }
             if !message.fromMe { Spacer(minLength: 50) }
+        }
+    }
+
+    /// A new message waits closed – tap to open (Snapchat-like). Then it is gone when the chat closes.
+    private var unopened: some View {
+        Button(action: open) {
+            HStack(spacing: 10) {
+                Image(systemName: icon).font(.headline.weight(.heavy))
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title).font(.subheadline.weight(.heavy))
+                    Text("Tippen zum Öffnen").font(.caption.weight(.semibold)).opacity(0.85)
+                }
+            }
+            .padding(.horizontal, 16).padding(.vertical, 12)
+        }
+        .buttonStyle(.chunky(.teal))
+        .accessibilityHint("Öffnet die Nachricht. Nach dem Schließen des Chats ist sie weg, außer du speicherst sie.")
+    }
+
+    private var title: String {
+        switch message.kind {
+        case .text: "Neue Nachricht"
+        case .checkIn(let snapshot): "\(snapshot.slot.title)s-Check-in"
+        case .goalReached: "Neuigkeit"
+        }
+    }
+
+    private var icon: String {
+        switch message.kind {
+        case .text: "bubble.left.fill"
+        case .checkIn(let snapshot): snapshot.photoFile == nil ? snapshot.slot.symbol : "photo.fill"
+        case .goalReached: "checkmark.seal.fill"
         }
     }
 

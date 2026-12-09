@@ -1,23 +1,25 @@
-# Backend plan (not built yet)
+# Backend
 
-The app runs fully on the device today. These pieces turn the demo friends into real ones.
+## 1. Account, friends, chat – built (Dec 2026)
 
-## 1. Database + auth (Supabase, recommended: the same project as InstanTrain)
+InstanTrack has **no Supabase project of its own**: it uses InstanTrain's project (one Instan account for both apps).
+Schema **`track`**, migration `../InstanTrain/supabase/migrations/20261209000018_instantrack_social.sql`,
+RLS tests `../InstanTrain/supabase/tests/rls/track.test.mjs`, remote smoke test in `remote-smoke.test.mjs`.
 
-One Instan account for both apps makes "Mit InstanTrain verbinden" trivial (same `auth.uid()`).
-
-| Table | What | RLS |
+| Table / RPC | What | Access |
 | --- | --- | --- |
-| `instan_profiles` | handle, display name, avatar colour | owner writes; friends read |
-| `friendships` | requester, addressee, status, since | both parties read; addressee accepts |
-| `meals` | id, user, eaten_at, slot, items (jsonb), nutrients, photo_path | owner only |
-| `check_ins` | sender, recipient, day, slot, snapshot (jsonb), photo_path | sender + recipient |
-| `messages` | sender, recipient, body, created_at | sender + recipient |
-| `daily_status` | user, day, goal_met, slots sent per friend | owner writes; friends read |
+| `track.profiles` | display name, friend code (server-generated) | own + friends read; own name editable |
+| `track.friendships` | one row per pair | members read/end; created only by `add_friend(code)` |
+| `track.blocks` | blocker → blocked | blocker reads/lifts; created only by `block_user(id)` |
+| `track.messages` | **delivery queue**: text / check-in / goal reached + optional photo path | sender + recipient; insert only to friends |
+| bucket `track-chat` | `<sender>/<message>.jpg`, JPEG ≤ 512 KB, private | upload own folder; sender + recipient read/delete |
+| `my_friends()`, `add_friend(code)`, `block_user(id)` | RPCs (security definer) | signed-in users |
 
-* Flames are computed on the device from `check_ins` + `daily_status` (same `FlameEngine`) – no server logic needed.
-* Photos: Storage bucket `checkins/<sender>/<id>.jpg`, readable only by sender and recipients; deleted after 30 days.
-* Push: an Edge Function on insert into `check_ins`/`messages` → APNs ("Lea hat ihren Mittags-Check-in geschickt 🔥").
+* The diary never goes to the server. Flames are computed on the device (`FlameEngine`) from what was sent and received.
+* A message lives on the server until the recipient's app fetched it (then row + photo are deleted) – at most 7 days.
+* Not built yet: **push** (an Edge Function on insert into `track.messages` → APNs). Until then the app syncs at launch,
+  when it becomes active, on the Freunde tab and every 15 s in an open chat.
+* Possibly later: `pg_cron` job that deletes expired rows server-side (today the sender's app cleans up).
 
 ## 2. Server AI (optional – the on-device model is the default)
 
