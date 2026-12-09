@@ -43,7 +43,7 @@ ALLES AUF EINEN BLICK
 
 ZUSAMMEN MIT FREUNDEN
 • Schickt euch morgens, mittags und abends euren Check-in
-• Schafft ihr beide euer Ziel, wächst eure Flamme 🔥
+• Schafft ihr beide euer Ziel, wächst eure Flamme
 • Ein Freeze pro Woche rettet einen verpassten Tag
 • Gesehene Nachrichten verschwinden – was ihr behalten wollt, speichert ihr
 
