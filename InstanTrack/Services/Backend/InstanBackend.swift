@@ -38,12 +38,38 @@ nonisolated struct RemoteFriend: Decodable, Hashable, Sendable {
     }
 }
 
+nonisolated struct RemoteGroup: Decodable, Hashable, Sendable {
+    struct Member: Decodable, Hashable, Sendable {
+        var id: UUID
+        var displayName: String
+        enum CodingKeys: String, CodingKey {
+            case id
+            case displayName = "display_name"
+        }
+    }
+
+    var id: UUID
+    var name: String
+    var ownerID: UUID?
+    var createdAt: Date
+    /// Everyone, me included.
+    var members: [Member]
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, members
+        case ownerID = "owner_id"
+        case createdAt = "created_at"
+    }
+}
+
 enum BackendError: LocalizedError, Equatable {
     case notSignedIn
     case friendCodeNotFound
     case ownCode
     /// No photo scans left today (this account or everyone).
     case dailyLimit
+    /// The server will never take this message (friendship ended, left the group) – retrying is pointless.
+    case rejected
     case message(String)
 
     var errorDescription: String? {
@@ -52,6 +78,7 @@ enum BackendError: LocalizedError, Equatable {
         case .friendCodeNotFound: "Diesen Code gibt es nicht. Prüf ihn noch einmal."
         case .ownCode: "Das ist dein eigener Code."
         case .dailyLimit: "Für heute ist die genaue Foto-Erkennung aufgebraucht."
+        case .rejected: "Diese Nachricht konnte nicht zugestellt werden."
         case .message(let text): text
         }
     }
@@ -80,6 +107,16 @@ protocol SocialBackend: AnyObject {
     /// Ends the friendship and blocks friend codes both ways (App Store guideline 1.2).
     func block(_ id: UUID) async throws
 
+    /// My groups with all members.
+    func groups() async throws -> [RemoteGroup]
+    /// `id` comes from the app, a retry finds the same group.
+    func createGroup(id: UUID, name: String, people: [UUID]) async throws
+    func addToGroup(_ id: UUID, people: [UUID]) async throws
+    func renameGroup(_ id: UUID, to name: String) async throws
+    /// `person` nil = I leave; otherwise I remove someone (owner only).
+    func leaveGroup(_ id: UUID, person: UUID?) async throws
+
+    /// To a friend, or (with `groupID`) to everyone in the group. Throws `rejected` when it can never arrive.
     func send(_ message: WireMessage, photo: Data?) async throws
     /// Messages waiting for me, oldest first.
     func inbox(me: UUID) async throws -> [WireMessage]
@@ -98,6 +135,7 @@ final class SupabaseSocialBackend: SocialBackend {
     static let redirectURL = URL(string: "instantrack://auth-callback")!
     private static let bucket = "track-chat"
     private let client: SupabaseClient
+    private var lastSweep = Date.distantPast
 
     init(configuration: BackendConfiguration) {
         client = SupabaseClient(supabaseURL: configuration.url, supabaseKey: configuration.publishableKey,
@@ -171,7 +209,7 @@ final class SupabaseSocialBackend: SocialBackend {
             if let me = try? await client.auth.session.user.id {
                 let pending: [PhotoRow] = (try? await track.from("messages").select("photo_path").eq("sender_id", value: me)
                     .not("photo_path", operator: .is, value: "null").execute().value) ?? []
-                let paths = pending.compactMap(\.photoPath)
+                let paths = Array(Set(pending.compactMap(\.photoPath)))
                 if !paths.isEmpty { _ = try? await client.storage.from(Self.bucket).remove(paths: paths) }
             }
             try await client.rpc("delete_my_account").execute()
@@ -252,12 +290,93 @@ final class SupabaseSocialBackend: SocialBackend {
             try await client.storage.from(Self.bucket).upload(path, data: photo,
                                                               options: FileOptions(cacheControl: "3600", contentType: "image/jpeg", upsert: true))
         }
-        // Retries of the same outbox item are ignored (ON CONFLICT DO NOTHING).
-        try await track.from("messages").upsert(message, onConflict: "id", returning: .minimal, ignoreDuplicates: true).execute()
+        do {
+            // Retries of the same outbox item are ignored (ON CONFLICT DO NOTHING).
+            if let group = message.groupID, let id = message.messageID {
+                try await track.rpc("send_to_group", params: GroupSend(gid: group, mid: id, message_kind: message.kind, message_body: message.body,
+                                                                       photo: message.photoPath, sent: message.sentAt)).execute()
+            } else {
+                try await track.from("messages").upsert(message, onConflict: "id", returning: .minimal, ignoreDuplicates: true).execute()
+            }
+        } catch let error as PostgrestError where Self.isFinal(error) {
+            if let path = message.photoPath { _ = try? await client.storage.from(Self.bucket).remove(paths: [path]) }
+            throw BackendError.rejected
+        }
+    }
+
+    /// Refused by the rules, not by a missing session (that one says "permission denied" and is worth a retry).
+    private static func isFinal(_ error: PostgrestError) -> Bool {
+        let text = error.message.lowercased()
+        return text.contains("row-level security") || text.contains("not a member") || text.contains("violates check constraint")
+    }
+
+    private nonisolated struct GroupSend: Encodable {
+        var gid: UUID
+        var mid: UUID
+        var message_kind: String
+        var message_body: WireMessage.Body
+        var photo: String?
+        var sent: Date
+
+        enum CodingKeys: String, CodingKey { case gid, mid, message_kind, message_body, photo, sent }
+
+        /// The function has no defaults: a missing photo must be an explicit null.
+        func encode(to encoder: Encoder) throws {
+            var c = encoder.container(keyedBy: CodingKeys.self)
+            try c.encode(gid, forKey: .gid)
+            try c.encode(mid, forKey: .mid)
+            try c.encode(message_kind, forKey: .message_kind)
+            try c.encode(message_body, forKey: .message_body)
+            try c.encode(photo, forKey: .photo)
+            try c.encode(sent, forKey: .sent)
+        }
+    }
+
+    // MARK: Groups
+
+    private nonisolated struct GroupPeople: Encodable {
+        var gid: UUID
+        var group_name: String?
+        var people: [UUID]
+    }
+
+    func groups() async throws -> [RemoteGroup] {
+        try await track.rpc("my_groups").execute().value
+    }
+
+    func createGroup(id: UUID, name: String, people: [UUID]) async throws {
+        try await group { try await track.rpc("create_group", params: GroupPeople(gid: id, group_name: name, people: people)).execute() }
+    }
+
+    func addToGroup(_ id: UUID, people: [UUID]) async throws {
+        try await group { try await track.rpc("add_to_group", params: GroupPeople(gid: id, people: people)).execute() }
+    }
+
+    func renameGroup(_ id: UUID, to name: String) async throws {
+        try await group { try await track.rpc("rename_group", params: ["gid": id.uuidString, "group_name": name]).execute() }
+    }
+
+    func leaveGroup(_ id: UUID, person: UUID?) async throws {
+        var params = ["gid": id.uuidString]
+        if let person { params["person"] = person.uuidString }
+        try await group { try await track.rpc("leave_group", params: params).execute() }
+    }
+
+    private func group(_ call: () async throws -> some Any) async throws {
+        do {
+            _ = try await call()
+        } catch {
+            let text = String(describing: error).lowercased()
+            if text.contains("group is full") { throw BackendError.message("In eine Gruppe passen höchstens \(ChatGroup.maxPeople) Personen.") }
+            if text.contains("cannot be added") { throw BackendError.message("Eine der Personen kann nicht in diese Gruppe.") }
+            if text.contains("only friends") { throw BackendError.message("Du kannst nur deine Freunde hinzufügen.") }
+            if text.contains("pgrst202") { throw BackendError.message("Gruppen sind auf dem Server noch nicht freigeschaltet.") }
+            throw BackendError.message(Self.friendly(error))
+        }
     }
 
     func inbox(me: UUID) async throws -> [WireMessage] {
-        try await track.from("messages").select("id, sender_id, recipient_id, kind, body, photo_path, sent_at")
+        try await track.from("messages").select("*")
             .eq("recipient_id", value: me).order("sent_at").limit(200).execute().value
     }
 
@@ -266,17 +385,34 @@ final class SupabaseSocialBackend: SocialBackend {
     }
 
     func acknowledge(_ message: WireMessage) async throws {
+        // A group photo can only be deleted by the last member who fetched it, the server refuses it before.
         if let path = message.photoPath { _ = try? await client.storage.from(Self.bucket).remove(paths: [path]) }
         try await track.from("messages").delete().eq("id", value: message.id).execute()
     }
 
     func cleanUpExpired(me: UUID) async throws {
+        try await sweepPhotos(me: me)
         let expired: [PhotoRowWithID] = try await track.from("messages").select("id, photo_path").eq("sender_id", value: me)
             .lt("expires_at", value: Date()).execute().value
         guard !expired.isEmpty else { return }
-        let paths = expired.compactMap(\.photoPath)
+        let paths = Array(Set(expired.compactMap(\.photoPath)))
         if !paths.isEmpty { _ = try? await client.storage.from(Self.bucket).remove(paths: paths) }
         try await track.from("messages").delete().in("id", values: expired.map(\.id)).execute()
+    }
+
+    /// Photos of mine that no waiting message needs any more (two members fetched a group photo at the same moment,
+    /// or someone left the group). Once an hour is plenty; fresh uploads are left alone.
+    private func sweepPhotos(me: UUID) async throws {
+        guard Date().timeIntervalSince(lastSweep) > 3600 else { return }
+        lastSweep = Date()
+        let folder = me.uuidString.lowercased()
+        let files = try await client.storage.from(Self.bucket).list(path: folder)
+        let old = files.filter { ($0.createdAt ?? .now).timeIntervalSinceNow < -3600 }.map { "\(folder)/\($0.name)" }
+        guard !old.isEmpty else { return }
+        let waiting: [PhotoRow] = try await track.from("messages").select("photo_path").eq("sender_id", value: me)
+            .not("photo_path", operator: .is, value: "null").execute().value
+        let orphans = Set(old).subtracting(waiting.compactMap(\.photoPath))
+        if !orphans.isEmpty { _ = try await client.storage.from(Self.bucket).remove(paths: Array(orphans)) }
     }
 
     private nonisolated struct PhotoRowWithID: Decodable {

@@ -81,6 +81,17 @@ Product thesis: *Snap it. Done.* Free food, drink and micronutrient tracker of t
   seen once shown; seen + not saved = gone when the chat closes (and at launch), received photos too. Long press =
   "Im Chat speichern" (only on this phone, no limit – it costs no server space). Flame records survive the messages
   (`AppData.sentSlots`, `friendDays` via `FlameLog`).
+* **Messages as cards** (`CheckInCard`): with a photo = picture + nutrition values attached (`NutritionStrip`: kcal, protein,
+  carbs, fat, share of the day), a tap on the title shows the foods; without a photo = the list of foods with the values as its
+  sum. `CheckInSnapshot.items` (≤ 8, unknown kcal stay `nil`) travels in the message body (limit 4 KB).
+* **Reactions** (`MessageReaction`, long press on someone else's message → `ReactionBar` right above it, saving is in the same
+  bar): one per person, the same emoji again takes it back. They travel as messages of kind `reaction` and attach to the target;
+  if my message already vanished here, a line tells me (`ChatMessage.Kind.reacted`).
+* **Groups** (`ChatGroup`, `AppModel+Groups`, up to 10 people): a chat's key is `ChatMessage.friendID` = friend **or** group id,
+  `senderID` = who wrote it. The server distributes (`track.send_to_group`, one row per member, shared `message_id`, one photo
+  that the last member deletes). Members see each other's names without being friends; you only add your own friends.
+  A check-in to a group also counts for the flames with friends in it; groups have no flame of their own.
+* A message the server will never take (`BackendError.rejected`) leaves the outbox, so it never blocks the others.
 * Sync runs at launch, when the app becomes active, on the Freunde tab (pull to refresh) and every 15 s in an open chat.
 
 ## Flames (deterministic, `FlameEngine`)
@@ -100,7 +111,7 @@ Flames orange (`Theme.flame`), freeze blue, water blue. No gradients, no glow.
 
 ## Debug screenshots
 
-Launch with `-uiPreview capture|capture-barcode|capture-voice|capture-search|photo|photo-consent|photo-parts|photo-loading|review|profile|profile-account|diary|everyday|calendar|social|social-account|add-friend|chat|welcome|onboarding-goals|permissions`.
+Launch with `-uiPreview capture|capture-barcode|capture-voice|capture-search|photo|photo-consent|photo-parts|photo-loading|review|profile|profile-account|diary|everyday|calendar|social|social-account|add-friend|chat|chat-react|group|group-new|group-info|welcome|onboarding-goals|permissions`.
 After every UI change render the affected previews in light **and** dark mode and look at them.
 
 ## Verify after every change

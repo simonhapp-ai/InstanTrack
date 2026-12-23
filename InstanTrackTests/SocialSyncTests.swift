@@ -47,8 +47,23 @@ final class FakeBackend: SocialBackend {
         blocked.append(id)
         friendList.removeAll { $0.id == id }
     }
+    var groupList: [RemoteGroup] = []
+    var failGroups = false
+    var rejectOnce = false
+    func groups() async throws -> [RemoteGroup] {
+        if failGroups { throw URLError(.notConnectedToInternet) }
+        return groupList
+    }
+    func createGroup(id: UUID, name: String, people: [UUID]) async throws {
+        groupList.append(RemoteGroup(id: id, name: name, ownerID: me, createdAt: Date(),
+                                     members: ([me] + people).map { .init(id: $0, displayName: $0 == lea ? "Lea" : "Person") }))
+    }
+    func addToGroup(_ id: UUID, people: [UUID]) async throws {}
+    func renameGroup(_ id: UUID, to name: String) async throws {}
+    func leaveGroup(_ id: UUID, person: UUID?) async throws { groupList.removeAll { $0.id == id && person == nil } }
     func send(_ message: WireMessage, photo: Data?) async throws {
         if failSends { throw URLError(.notConnectedToInternet) }
+        if rejectOnce { rejectOnce = false; throw BackendError.rejected }
         if let path = message.photoPath, let photo { photos[path] = photo }
         sent.append(message)
     }

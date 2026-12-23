@@ -7,21 +7,33 @@ struct SocialView: View {
     @State private var path: [UUID] = []
     @State private var showRules = false
     @State private var showSignIn = false
+    @State private var showNewGroup = UIPreview.name == "group-new"
 
     var body: some View {
+        let chats = model.chats
         NavigationStack(path: $path) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     if model.account == nil { AccountCard { showSignIn = true } }
                     FlameRulesCard(expanded: $showRules)
-                    if model.friends.isEmpty {
+                    if chats.isEmpty {
                         emptyState
                     } else {
                         Card(padding: 8) {
-                            ForEach(Array(sortedFriends.enumerated()), id: \.element.id) { index, friend in
-                                NavigationLink(value: friend.id) { FriendRow(friend: friend) }.buttonStyle(.plain)
-                                if index < sortedFriends.count - 1 { Rectangle().fill(Theme.border).frame(height: 1.5).padding(.horizontal, 8) }
+                            ForEach(Array(chats.enumerated()), id: \.element.id) { index, partner in
+                                NavigationLink(value: partner.id) {
+                                    switch partner {
+                                    case .friend(let friend): FriendRow(friend: friend)
+                                    case .group(let group): GroupRow(group: group)
+                                    }
+                                }
+                                .buttonStyle(.plain)
+                                if index < chats.count - 1 { Rectangle().fill(Theme.border).frame(height: 1.5).padding(.horizontal, 8) }
                             }
+                        }
+                        if !model.friends.isEmpty {
+                            Button { showNewGroup = true } label: { Label("Neue Gruppe", systemImage: "person.2.fill").frame(maxWidth: .infinity) }
+                                .buttonStyle(.secondary)
                         }
                         if model.friends.contains(where: \.isDemo) {
                             Text(model.account == nil ? "Demo-Chats – echte Freunde kommen mit dem Instan-Konto."
@@ -48,11 +60,17 @@ struct SocialView: View {
                 KeyToolbarItem(placement: .topBarTrailing) { ProfileKey() }
             }
             .navigationDestination(for: UUID.self) { id in
-                if let friend = model.friends.first(where: { $0.id == id }) { ChatView(friend: friend) }
+                if let partner = model.partner(id) { ChatView(partner: partner) }
             }
             .onAppear {
-                if UIPreview.name == "chat", path.isEmpty, let first = model.friends.first { path = [first.id] }
+                guard path.isEmpty else { return }
+                switch UIPreview.name {
+                case "chat": path = model.friends.prefix(1).map(\.id)
+                case "group", "group-info", "chat-react": path = model.groups.prefix(1).map(\.id)
+                default: break
+                }
             }
+            .sheet(isPresented: $showNewGroup) { NewGroupSheet { path = [$0] } }
             .sheet(isPresented: $showSignIn) { SignInSheet() }
             .alert("Datenschutz aktualisiert", isPresented: Binding(get: { model.needsPrivacyConsent && UIPreview.name == nil },
                                                                      set: { _ in })) {
@@ -76,14 +94,6 @@ struct SocialView: View {
         if model.account == nil { showSignIn = true } else { model.pendingFriendCode = "" }
     }
 
-    private var sortedFriends: [Friend] {
-        model.friends.sorted { lhs, rhs in
-            let l = model.messages(with: lhs.id).last?.date ?? .distantPast
-            let r = model.messages(with: rhs.id).last?.date ?? .distantPast
-            return l > r
-        }
-    }
-
     private var emptyState: some View {
         Card {
             EmptyHint(symbol: "flame.fill", title: "Zusammen macht's mehr Spaß",
@@ -103,23 +113,18 @@ struct FriendRow: View {
 
     var body: some View {
         let flame = model.flame(for: friend)
-        let last = model.messages(with: friend.id).last
         let unopened = model.unopenedCount(with: friend.id)
         HStack(spacing: 12) {
             Avatar(friend: friend, size: 50)
             VStack(alignment: .leading, spacing: 4) {
                 Text(friend.name).font(.headline)
-                if unopened > 0 {
-                    Label(unopened == 1 ? "1 neue Nachricht" : "\(unopened) neue Nachrichten", systemImage: "square.fill")
-                        .font(.subheadline.weight(.heavy)).foregroundStyle(Theme.teal).lineLimit(1)
-                } else {
-                    Text(preview(last)).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
-                }
+                ChatPreviewLine(partnerID: friend.id, unopened: unopened)
                 HStack(spacing: 10) {
                     SlotDots(sent: flame.todayMine.sentSlots, color: Theme.accent)
                     SlotDots(sent: flame.todayFriend.sentSlots, color: Theme.teal)
                 }
             }
+            .layoutPriority(1)
             Spacer(minLength: 6)
             VStack(alignment: .trailing, spacing: 6) {
                 FlameBadge(count: flame.count, atRisk: flame.atRisk)
@@ -132,14 +137,32 @@ struct FriendRow: View {
         .padding(10)
         .contentShape(Rectangle())
     }
+}
 
-    private func preview(_ message: ChatMessage?) -> String {
-        guard let message else { return "Schick deinen nächsten Check-in 📸" }
-        let prefix = message.fromMe ? "Du: " : ""
+/// Second line of a chat in the list: what is new, or the last message with its reactions.
+struct ChatPreviewLine: View {
+    @Environment(AppModel.self) private var model
+    let partnerID: UUID
+    let unopened: Int
+
+    var body: some View {
+        if unopened > 0 {
+            Label(unopened == 1 ? "1 Neuigkeit" : "\(unopened) Neuigkeiten", systemImage: "square.fill")
+                .font(.subheadline.weight(.heavy)).foregroundStyle(Theme.teal).lineLimit(1)
+        } else {
+            Text(text).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+        }
+    }
+
+    private var text: String {
+        guard let message = model.messages(with: partnerID).last else { return "Schick deinen nächsten Check-in 📸" }
+        let prefix = message.fromMe ? "Du: " : message.senderID == nil ? "" : "\(model.sender(of: message)?.firstName ?? ""): "
+        let reactions = message.reactions.isEmpty ? "" : "  " + message.reactions.map(\.emoji).joined()
         switch message.kind {
-        case .text(let text): return prefix + text
-        case .checkIn(let snapshot): return prefix + "\(snapshot.slot.title)s-Check-in \(snapshot.emojis)"
-        case .goalReached: return prefix + "Tagesziel geschafft ✅"
+        case .text(let text): return prefix + text + reactions
+        case .checkIn(let snapshot): return prefix + "\(snapshot.slot.title)s-Check-in \(snapshot.emojis)" + reactions
+        case .goalReached: return prefix + "Tagesziel geschafft ✅" + reactions
+        case .reacted(let emoji, _): return prefix + "\(emoji) auf deine Nachricht"
         }
     }
 }
@@ -177,7 +200,7 @@ struct FlameRulesCard: View {
                     Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.caption.weight(.heavy)).foregroundStyle(.secondary)
                 }
                 if expanded {
-                    rule("sunrise.fill", "Schickt euch jeden Tag alle drei Check-ins: Morgen, Mittag, Abend.")
+                    rule("sunrise.fill", "Schickt euch jeden Tag alle drei Check-ins: Morgen, Mittag, Abend. Eine gemeinsame Gruppe zählt auch.")
                     rule("target", "Ihr erreicht beide euer Tagesziel (Kalorien im Rahmen, genug Eiweiß).")
                     rule("flame.fill", "Dann wächst die Flamme um 1. Heute zählt erst, wenn ihr beide fertig seid.")
                     rule("snowflake", "Jede:r hat 1 Freeze pro Woche – er rettet automatisch einen verpassten Tag.")

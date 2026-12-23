@@ -36,14 +36,14 @@ enum Impressum {
 /// The privacy policy shown in the app and published in `docs/datenschutz.html`.
 /// Bump `version` after a material change: everyone is asked again before the next sign-in.
 enum PrivacyPolicy {
-    static let version = "1.1"
+    static let version = "1.2"
     static let date = "23. Dezember 2026"
     static let controller = "\(Impressum.owner), \(Impressum.business) · \(Impressum.street), \(Impressum.city) · Kontakt: \(Impressum.email)"
 
     static let sections: [(title: String, text: String)] = [
         ("Verantwortlich", controller),
         ("Kurz gesagt",
-         "Dein Tagebuch bleibt auf deinem iPhone. Auf unseren Server kommt nur, was für Freunde und Chats nötig ist – und Nachrichten nur so lange, bis die App deines Freundes sie abgeholt hat. Essensfotos gehen nur zur Erkennung an den Server, wenn du das erlaubst. Keine Werbung, kein Tracking."),
+         "Dein Tagebuch bleibt auf deinem iPhone. Auf unseren Server kommt nur, was für Freunde und Chats nötig ist – und Nachrichten nur so lange, bis die App deines Freundes oder deiner Gruppe sie abgeholt hat. Essensfotos gehen nur zur Erkennung an den Server, wenn du das erlaubst. Keine Werbung, kein Tracking."),
         ("Rechtsgrundlagen",
          "Konto, Freunde und Chat: Nutzung der App (Art. 6 Abs. 1 lit. b DSGVO). Wenn du Check-ins mit Nährwerten oder Essensfotos an Freunde schickst, können das Gesundheitsdaten sein – das geschieht nur mit deiner ausdrücklichen Einwilligung, die du bei der Anmeldung gibst (Art. 6 Abs. 1 lit. a, Art. 9 Abs. 2 lit. a DSGVO) und jederzeit widerrufen kannst. Technisch nötige Server-Protokolle: berechtigtes Interesse an einem sicheren Betrieb (Art. 6 Abs. 1 lit. f DSGVO)."),
         ("Lokal zuerst",
@@ -51,9 +51,11 @@ enum PrivacyPolicy {
         ("Instan-Konto",
          "Für Freunde und Chats brauchst du ein Instan-Konto – dasselbe Konto wie in unserer App InstanTrain. Wir speichern dazu deine E-Mail-Adresse bzw. die Kennung von „Mit Apple anmelden“ oder Google, deinen Anzeigenamen, einen Freundescode und eine Benutzer-ID. Von Apple oder Google erhalten wir nur, was du freigibst (in der Regel E-Mail und Name). Nutzt du auch InstanTrain, gelten dort zusätzlich dessen Datenschutzhinweise."),
         ("Freunde und Chat",
-         "Gespeichert werden, wer mit wem befreundet ist und wen du blockiert hast. Deine Freunde sehen deinen Anzeigenamen. Nachrichten (Text, Check-ins mit Kalorien und Nährwerten, ein verkleinertes Essensfoto ohne Metadaten, „Tagesziel geschafft“) liegen nur so lange auf dem Server, bis die App deines Freundes sie abgeholt hat – danach werden sie dort sofort gelöscht, Fotos eingeschlossen. Nicht abgeholte Nachrichten werden nach spätestens 7 Tagen gelöscht. Auf den Geräten verschwinden gesehene Nachrichten, wenn der Chat geschlossen wird, außer ihr speichert sie – gespeicherte Nachrichten bleiben nur auf dem jeweiligen Gerät. Körpergewicht und Körperdaten werden nie an Freunde geschickt."),
+         "Gespeichert werden, wer mit wem befreundet ist und wen du blockiert hast. Deine Freunde sehen deinen Anzeigenamen. Nachrichten (Text, Check-ins mit der Liste deiner Lebensmittel, Mengen, Kalorien und Nährwerten, ein verkleinertes Essensfoto ohne Metadaten, Reaktionen, „Tagesziel geschafft“) liegen nur so lange auf dem Server, bis die App deines Freundes sie abgeholt hat – danach werden sie dort sofort gelöscht, Fotos eingeschlossen. Nicht abgeholte Nachrichten werden nach spätestens 7 Tagen gelöscht. Auf den Geräten verschwinden gesehene Nachrichten, wenn der Chat geschlossen wird, außer ihr speichert sie – gespeicherte Nachrichten bleiben nur auf dem jeweiligen Gerät. Körpergewicht und Körperdaten werden nie an Freunde geschickt."),
+        ("Gruppen",
+         "Für Gruppen speichern wir den Gruppennamen, wer dazugehört, seit wann und wer die Gruppe verwaltet (höchstens 10 Personen). Alle in einer Gruppe sehen die Anzeigenamen der anderen und alles, was hineingeschickt wird – auch wenn sie nicht miteinander befreundet sind. Jedes Mitglied kann eigene Freunde dazuholen, du kannst jederzeit gehen. Für die Zustellung gilt dasselbe wie im Chat zu zweit: Jede Nachricht wird gelöscht, sobald die jeweilige App sie abgeholt hat, das gemeinsame Foto mit der letzten Abholung oder beim nächsten Aufräumen durch die App der absendenden Person, nicht Abgeholtes nach spätestens 7 Tagen. Verlässt die letzte Person die Gruppe, wird sie gelöscht."),
         ("Melden und Blockieren",
-         "Über „Melden“ im Chat öffnet sich eine vorbereitete E-Mail an uns mit dem Namen und der Nutzer-ID der Person, aber ohne Chatinhalte – was du beschreibst, entscheidest du. Blockieren beendet die Freundschaft und verhindert neue Anfragen in beide Richtungen."),
+         "Über „Melden“ im Chat öffnet sich eine vorbereitete E-Mail an uns mit dem Namen und der Nutzer-ID der Person (bei Gruppen auch der Gruppen-ID), aber ohne Chatinhalte – was du beschreibst, entscheidest du. Blockieren beendet die Freundschaft, verhindert neue Anfragen in beide Richtungen und stoppt die Nachrichten zwischen euch auch in gemeinsamen Gruppen."),
         ("Apple Health",
          "Gelesen werden nur Schritte, aktive Energie und Workouts – nur auf deinem Gerät, um sie im Tagebuch zu zeigen und dein Tagesziel an deine Bewegung anzupassen. Diese Werte werden nie hochgeladen, nicht ins Backup übernommen und nie für Werbung oder Analysen genutzt. Freunde sehen höchstens, dass du dein Tagesziel geschafft hast – nie deine Schritte oder Workouts. In Apple Health wird nichts geschrieben."),
         ("Kamera, Fotos, Mikrofon",
@@ -69,7 +71,7 @@ enum PrivacyPolicy {
         ("Empfänger und Drittländer",
          "Auftragsverarbeiter für Konto, Freunde und Chat ist Supabase Inc. (Datenbank, Anmeldung, Dateispeicher), für die freiwillige genaue Foto-Erkennung zusätzlich Cloudflare, Inc. Beide können Daten auch in den USA verarbeiten; Grundlage sind EU-Standardvertragsklauseln bzw. das EU-US Data Privacy Framework. Bei „Mit Apple anmelden“ oder Google gelten zusätzlich deren Datenschutzbestimmungen. Wir verkaufen keine Daten und geben sie nicht für Werbung weiter."),
         ("Speicherdauer",
-         "Konto, Name, Freundescode und Freundschaften bleiben, bis du sie oder dein Konto löschst. Nachrichten und Fotos auf dem Server: bis zur Abholung, höchstens 7 Tage."),
+         "Konto, Name, Freundescode, Freundschaften und Gruppenmitgliedschaften bleiben, bis du sie oder dein Konto löschst. Nachrichten und Fotos auf dem Server: bis zur Abholung, höchstens 7 Tage."),
         ("Keine Werbung, kein Tracking",
          "Keine Werbung, keine Analyse- oder Tracking-Dienste, kein Profiling."),
         ("Löschen",

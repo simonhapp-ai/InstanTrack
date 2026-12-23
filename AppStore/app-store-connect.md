@@ -101,7 +101,7 @@ Das Tagebuch selbst wird nicht erfasst (bleibt lokal).
 
 | Frage | Antwort |
 |---|---|
-| Nutzergenerierte Inhalte / Kommunikation zwischen Nutzern | **Ja** – Nachrichten und Fotos nur zwischen Freunden (per Code), mit Melden und Blockieren |
+| Nutzergenerierte Inhalte / Kommunikation zwischen Nutzern | **Ja** – Nachrichten, Fotos und Reaktionen zwischen Freunden (per Code) und in Gruppen bis 10 Personen (nur eigene Freunde hinzufügbar), mit Melden und Blockieren |
 | Medizinische oder Behandlungsinformationen | Nein (allgemeine Ernährungsinfos, Hinweis: keine Beratung) |
 | Gesundheits-/Wellness-Themen | Ja, selten |
 | Uneingeschränkter Webzugriff | Nein |
@@ -133,8 +133,8 @@ InstanTrain). The review account above is already friends with a second test acc
 shows a chat. To try without an account: Freunde → "Demo-Chats ansehen".
 
 User-generated content (guideline 1.2): chats are only possible between friends who exchanged a personal
-friend code. In a chat, "…" (top right) → "Melden" (report by e-mail) or "Blockieren" (ends the friendship,
-blocks the code both ways). Account deletion: Profile (top right) → Instan-Konto → "Konto löschen".
+friend code, and in groups of up to 10 people that members can only fill with their own friends. In a chat, "…" (top right) → "Melden" (report by e-mail) or "Blockieren" (ends the friendship,
+blocks the code both ways). In a group: people icon (top right) → "…" next to a member → "Melden" or "Blockieren". Account deletion: Profile (top right) → Instan-Konto → "Konto löschen".
 
 Food recognition uses Apple Foundation Models on device (iOS 26+). HealthKit is read-only (steps, active energy,
 workouts) and only shown in the diary; nothing leaves the device.

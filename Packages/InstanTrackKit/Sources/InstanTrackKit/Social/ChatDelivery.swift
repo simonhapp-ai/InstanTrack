@@ -3,6 +3,7 @@ import Foundation
 /// A row of `track.messages` (InstanTrain's Supabase project, schema `track`).
 /// The server is a delivery queue: the recipient's app fetches a message, keeps it on the phone and
 /// deletes it on the server (photo included). Snake_case keys = the column names.
+/// In a group the server writes one row per member (`track.send_to_group`): `id` differs, `messageID` is the same.
 public struct WireMessage: Codable, Hashable, Sendable {
     public var id: UUID
     public var senderID: UUID
@@ -11,6 +12,8 @@ public struct WireMessage: Codable, Hashable, Sendable {
     public var body: Body
     public var photoPath: String?
     public var sentAt: Date
+    public var groupID: UUID?
+    public var messageID: UUID?
 
     public struct Body: Codable, Hashable, Sendable {
         public var text: String?
@@ -22,9 +25,17 @@ public struct WireMessage: Codable, Hashable, Sendable {
         public var carbs: Double?
         public var fat: Double?
         public var dayProgress: Double?
+        public var items: [CheckInSnapshot.Item]?
+        public var moreItems: Int?
+        /// Reaction: the message, the emoji (nil = taken back) and who wrote the message.
+        public var target: UUID?
+        public var emoji: String?
+        public var author: UUID?
 
         public init(text: String? = nil, slot: DaySlot? = nil, title: String? = nil, emojis: String? = nil, kcal: Double? = nil,
-                    protein: Double? = nil, carbs: Double? = nil, fat: Double? = nil, dayProgress: Double? = nil) {
+                    protein: Double? = nil, carbs: Double? = nil, fat: Double? = nil, dayProgress: Double? = nil,
+                    items: [CheckInSnapshot.Item]? = nil, moreItems: Int? = nil, target: UUID? = nil, emoji: String? = nil,
+                    author: UUID? = nil) {
             self.text = text
             self.slot = slot
             self.title = title
@@ -34,11 +45,17 @@ public struct WireMessage: Codable, Hashable, Sendable {
             self.carbs = carbs
             self.fat = fat
             self.dayProgress = dayProgress
+            self.items = items
+            self.moreItems = moreItems
+            self.target = target
+            self.emoji = emoji
+            self.author = author
         }
 
         enum CodingKeys: String, CodingKey {
-            case text, slot, title, emojis, kcal, protein, carbs, fat
+            case text, slot, title, emojis, kcal, protein, carbs, fat, items, target, emoji, author
             case dayProgress = "day_progress"
+            case moreItems = "more_items"
         }
     }
 
@@ -48,9 +65,12 @@ public struct WireMessage: Codable, Hashable, Sendable {
         case recipientID = "recipient_id"
         case photoPath = "photo_path"
         case sentAt = "sent_at"
+        case groupID = "group_id"
+        case messageID = "message_id"
     }
 
-    public init(id: UUID, senderID: UUID, recipientID: UUID, kind: String, body: Body, photoPath: String?, sentAt: Date) {
+    public init(id: UUID, senderID: UUID, recipientID: UUID, kind: String, body: Body, photoPath: String?, sentAt: Date,
+                groupID: UUID? = nil, messageID: UUID? = nil) {
         self.id = id
         self.senderID = senderID
         self.recipientID = recipientID
@@ -58,7 +78,13 @@ public struct WireMessage: Codable, Hashable, Sendable {
         self.body = body
         self.photoPath = photoPath
         self.sentAt = sentAt
+        self.groupID = groupID
+        self.messageID = messageID
     }
+
+    /// The chat on the receiving phone, and the id everyone shares.
+    public var chatID: UUID { groupID ?? senderID }
+    public var sharedID: UUID { messageID ?? id }
 
     /// Storage path of a message photo – must match the server check (lowercase UUIDs).
     public static func photoPath(sender: UUID, message: UUID) -> String {
@@ -68,7 +94,8 @@ public struct WireMessage: Codable, Hashable, Sendable {
     public static let maxTextLength = 1000
 
     /// What I send (nil for nothing to send). Text is trimmed and capped, the photo only travels with a check-in.
-    public init?(outgoing message: ChatMessage, from me: UUID) {
+    /// `toGroup`: the message goes to the group `message.friendID`; the server knows the members.
+    public init?(outgoing message: ChatMessage, from me: UUID, toGroup: Bool = false) {
         guard message.fromMe else { return nil }
         var hasPhoto = false
         switch message.kind {
@@ -80,17 +107,52 @@ public struct WireMessage: Codable, Hashable, Sendable {
         case .checkIn(let s):
             kind = "check_in"
             body = Body(slot: s.slot, title: String(s.title.prefix(120)), emojis: String(s.emojis.prefix(16)), kcal: s.kcal,
-                        protein: s.protein, carbs: s.carbs, fat: s.fat, dayProgress: s.dayProgress)
+                        protein: s.protein, carbs: s.carbs, fat: s.fat, dayProgress: s.dayProgress,
+                        items: s.items.map { Array($0.prefix(CheckInSnapshot.maxItems)) }, moreItems: s.moreItems)
             hasPhoto = s.photoFile != nil
         case .goalReached:
             kind = "goal_reached"
             body = Body()
+        case .reacted:
+            return nil
         }
         id = message.id
         senderID = me
         recipientID = message.friendID
         sentAt = message.date
         photoPath = hasPhoto ? Self.photoPath(sender: me, message: message.id) : nil
+        groupID = toGroup ? message.friendID : nil
+        messageID = toGroup ? message.id : nil
+    }
+
+    /// My reaction to a received message; `emoji` nil takes it back.
+    public init(reaction emoji: String?, to message: ChatMessage, from me: UUID, inGroup: Bool, date: Date) {
+        var slot: DaySlot?
+        if case .checkIn(let snapshot) = message.kind { slot = snapshot.slot }
+        let id = UUID()
+        self.init(id: id, senderID: me, recipientID: message.friendID, kind: "reaction",
+                  body: Body(slot: slot, target: message.id, emoji: emoji, author: message.senderID ?? message.friendID),
+                  photoPath: nil, sentAt: date, groupID: inGroup ? message.friendID : nil, messageID: inGroup ? id : nil)
+    }
+
+    public struct Reaction: Hashable, Sendable {
+        public var target: UUID
+        public var emoji: String?
+        public var author: UUID?
+        public var slot: DaySlot?
+
+        public init(target: UUID, emoji: String?, author: UUID?, slot: DaySlot?) {
+            self.target = target
+            self.emoji = emoji
+            self.author = author
+            self.slot = slot
+        }
+    }
+
+    /// Set when this row is a reaction (an unreadable emoji counts as taken back).
+    public var reaction: Reaction? {
+        guard kind == "reaction", let target = body.target else { return nil }
+        return Reaction(target: target, emoji: MessageReaction.clean(body.emoji), author: body.author, slot: body.slot)
     }
 
     /// What I received (nil for unknown kinds from a newer app version). `photoFile` = the downloaded photo on this phone.
@@ -104,20 +166,22 @@ public struct WireMessage: Codable, Hashable, Sendable {
             guard let slot = body.slot else { return nil }
             kind = .checkIn(CheckInSnapshot(slot: slot, title: body.title ?? slot.title, emojis: body.emojis ?? "🍽️",
                                             kcal: body.kcal, protein: body.protein, carbs: body.carbs, fat: body.fat,
-                                            dayProgress: max(0, body.dayProgress ?? 0), photoFile: photoFile))
+                                            dayProgress: max(0, body.dayProgress ?? 0), photoFile: photoFile,
+                                            items: body.items.map { Array($0.prefix(CheckInSnapshot.maxItems)) },
+                                            moreItems: body.moreItems.flatMap { $0 > 0 ? $0 : nil }))
         case "goal_reached":
             kind = .goalReached
         default:
             return nil
         }
-        return ChatMessage(id: id, friendID: senderID, fromMe: false, date: sentAt, kind: kind)
+        return ChatMessage(id: sharedID, friendID: chatID, senderID: groupID == nil ? nil : senderID, fromMe: false, date: sentAt, kind: kind)
     }
 }
 
 /// Snapchat-like chats: a message is there until it was seen and the chat is closed – unless it was saved.
 /// Received messages wait unopened (tap to open); sent ones count as seen once they were shown.
 public enum ChatRetention {
-    /// What remains after closing the chat with `friendID` (or after a restart, for every chat: `friendID` nil).
+    /// What remains after closing the chat `friendID` (a friend's or a group's id; or after a restart, for every chat: `friendID` nil).
     public static func afterClosing(_ messages: [ChatMessage], friendID: UUID?) -> [ChatMessage] {
         messages.filter { message in
             if let friendID, message.friendID != friendID { return true }
@@ -140,7 +204,7 @@ public enum FlameLog {
         switch message.kind {
         case .checkIn(let snapshot): days[key, default: PersonDay()].sentSlots.insert(snapshot.slot)
         case .goalReached: days[key, default: PersonDay()].goalMet = true
-        case .text: break
+        case .text, .reacted: break
         }
     }
 }

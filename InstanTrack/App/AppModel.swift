@@ -115,7 +115,7 @@ final class AppModel {
 
     var draftNutrients: Nutrients { Nutrients.sum(draft.map(\.nutrients)) }
 
-    /// Saves the draft as a meal (logbook) and sends the check-in to the chosen friends.
+    /// Saves the draft as a meal (logbook) and sends the check-in to the chosen friends and groups.
     func sendDraft(to friendIDs: [UUID]) {
         guard !draft.isEmpty else { return }
         let date = now()
@@ -130,7 +130,7 @@ final class AppModel {
             post(ChatMessage(friendID: id, fromMe: true, date: date, kind: .checkIn(snapshot)))
             if goalJustReached { post(ChatMessage(friendID: id, fromMe: true, date: date.addingTimeInterval(1), kind: .goalReached)) }
         }
-        let names = friendIDs.compactMap { id in data.friends.first { $0.id == id }?.name }
+        let names = friendIDs.compactMap { id in data.friends.first { $0.id == id }?.name ?? data.groups.first { $0.id == id }?.name }
         toast = names.isEmpty ? "Im Tagebuch gespeichert" : "Im Tagebuch · an \(ListFormatter.localizedString(byJoining: names)) gesendet"
         discardDraft()
     }
@@ -264,6 +264,7 @@ final class AppModel {
                 data.friendDays[id] = nil
                 data.sentSlots[id] = nil
             }
+            data.removeGroups(Set(data.groups.filter(\.isDemo).map(\.id)))
         }
     }
 }

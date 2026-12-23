@@ -57,7 +57,12 @@ enum UIPreview {
         case "diary", "calendar": model.tab = .diary
         case "diary-question", "everyday": model.tab = .diary; model.mutate { $0.profile?.everyday = nil }
         case "profile": model.tab = .diary; model.isProfilePresented = true
-        case "social", "chat": model.tab = .social
+        case "social": model.tab = .social
+        case "chat", "group", "group-new", "group-info", "chat-react":
+            model.tab = .social
+            #if DEBUG
+            model.mutate { DemoData.openChats(in: &$0, now: .now, calendar: calendar) }
+            #endif
         case "profile-account":
             model.tab = .diary
             model.isProfilePresented = true

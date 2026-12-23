@@ -54,8 +54,8 @@ struct ReviewView: View {
                 didPreselect = true
                 // Friends of the last check-in are preselected – sending stays one tap.
                 let last = model.data.meals.max { $0.date < $1.date }?.sentTo ?? []
-                let known = Set(model.friends.map(\.id))
-                recipients = last.isEmpty ? known : Set(last).intersection(known)
+                let friends = Set(model.friends.map(\.id))
+                recipients = last.isEmpty ? friends : Set(last).intersection(friends.union(model.groups.map(\.id)))
             }
         }
     }
@@ -85,7 +85,7 @@ struct ReviewView: View {
     }
 
     private func send() {
-        model.sendDraft(to: model.friends.map(\.id).filter(recipients.contains))
+        model.sendDraft(to: (model.groups.map(\.id) + model.friends.map(\.id)).filter(recipients.contains))
         dismiss()
     }
 }
@@ -237,11 +237,36 @@ struct SendToSection: View {
                 Text("Füg Freunde hinzu, um Flammen zu sammeln – im Tab Freunde.").font(.caption).foregroundStyle(.secondary)
             } else {
                 Rectangle().fill(Theme.border).frame(height: 1.5)
+                if !model.groups.isEmpty {
+                    Text("Gruppen").font(.subheadline.weight(.bold))
+                    ForEach(model.groups) { group in
+                        let selected = recipients.contains(group.id)
+                        Button {
+                            if selected { recipients.remove(group.id) } else { recipients.insert(group.id) }
+                        } label: {
+                            HStack(spacing: 12) {
+                                GroupAvatar(group: group, size: 38)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(group.name).font(.headline).lineLimit(1)
+                                    Text(group.members.map(\.firstName).formatted(.list(type: .and))).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                }
+                                Spacer()
+                                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                                    .font(.title2).foregroundStyle(selected ? Theme.accent : Theme.border)
+                            }
+                            .padding(10)
+                        }
+                        .buttonStyle(.tile(selected: selected))
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                    }
+                }
+                let friendIDs = Set(model.friends.map(\.id))
+                let allSelected = friendIDs.isSubset(of: recipients)
                 HStack {
                     Text("Freunde").font(.subheadline.weight(.bold))
                     Spacer()
-                    Button(recipients.count == model.friends.count ? "Keine" : "Alle") {
-                        recipients = recipients.count == model.friends.count ? [] : Set(model.friends.map(\.id))
+                    Button(allSelected ? "Keine" : "Alle") {
+                        if allSelected { recipients.subtract(friendIDs) } else { recipients.formUnion(friendIDs) }
                     }
                     .font(.subheadline.weight(.bold))
                 }

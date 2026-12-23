@@ -13,16 +13,21 @@ extension AppModel {
 
     // MARK: Chat (local)
 
-    /// Adds my message to the chat, records the flame slot and queues it for the server (real friends only).
+    /// Adds my message to the chat, records the flame slot and queues it for the server (real friends and groups only).
+    /// A check-in to a group also counts for the flames with friends in it – they got it, after all.
     func post(_ message: ChatMessage) {
         let friend = data.friends.first { $0.id == message.friendID }
+        let group = group(message.friendID)
+        let isReal = friend?.isDemo == false || group?.isDemo == false
         mutate { data in
             data.messages.append(message)
             if case .checkIn(let snapshot) = message.kind {
-                data.sentSlots[message.friendID, default: [:]][LocalDay(message.date, calendar: calendar).description, default: []]
-                    .insert(snapshot.slot)
+                let friendIDs = Set(data.friends.map(\.id))
+                let reached = [message.friendID] + (group?.members.map(\.id).filter(friendIDs.contains) ?? [])
+                let day = LocalDay(message.date, calendar: calendar).description
+                for id in reached { data.sentSlots[id, default: [:]][day, default: []].insert(snapshot.slot) }
             }
-            if let me = data.account?.userID, friend?.isDemo == false, let wire = WireMessage(outgoing: message, from: me) {
+            if let me = data.account?.userID, isReal, let wire = WireMessage(outgoing: message, from: me, toGroup: group != nil) {
                 data.outbox.append(OutboxItem(message: wire, photoFile: message.photoFile))
             }
         }
@@ -50,13 +55,32 @@ extension AppModel {
         }
     }
 
-    /// My own messages count as seen once the chat showed them.
+    /// My reaction to a received message: the same emoji again takes it back.
+    func react(to messageID: UUID, with emoji: String) {
+        guard let index = data.messages.firstIndex(where: { $0.id == messageID }), !data.messages[index].fromMe else { return }
+        let message = data.messages[index]
+        let next = message.myReaction == emoji ? nil : emoji
+        let friend = data.friends.first { $0.id == message.friendID }
+        let group = group(message.friendID)
+        mutate { data in
+            data.messages[index].react(personID: nil, emoji: next)
+            guard let me = data.account?.userID, friend?.isDemo == false || group?.isDemo == false else { return }
+            // Only the last choice matters when several wait.
+            data.outbox.removeAll { $0.message.kind == "reaction" && $0.message.body.target == messageID }
+            data.outbox.append(OutboxItem(message: WireMessage(reaction: next, to: message, from: me, inGroup: group != nil, date: now())))
+        }
+        if !data.outbox.isEmpty { Task { await flushOutbox() } }
+    }
+
+    /// My own messages (and the lines about reactions) count as seen once the chat showed them.
     func markSentSeen(with friendID: UUID) {
-        guard data.messages.contains(where: { $0.friendID == friendID && $0.fromMe && $0.openedAt == nil }) else { return }
+        func isNew(_ message: ChatMessage) -> Bool {
+            message.friendID == friendID && (message.fromMe || message.isNotice) && message.openedAt == nil
+        }
+        guard data.messages.contains(where: isNew) else { return }
         let date = now()
         mutate { data in
-            for index in data.messages.indices where data.messages[index].friendID == friendID && data.messages[index].fromMe
-                && data.messages[index].openedAt == nil {
+            for index in data.messages.indices where isNew(data.messages[index]) {
                 data.messages[index].openedAt = date
             }
         }
@@ -152,6 +176,7 @@ extension AppModel {
                 data.friendDays[id] = nil
                 data.sentSlots[id] = nil
             }
+            data.removeGroups(Set(data.groups.filter { !$0.isDemo }.map(\.id)))
             data.account = nil
             data.photoAIConsent = nil
             data.outbox = []
@@ -199,6 +224,7 @@ extension AppModel {
     func block(_ id: UUID) async {
         if let backend, data.account != nil { try? await backend.block(id) }
         forget(id)
+        hideMessages(of: id)
     }
 
     private func forget(_ id: UUID) {
@@ -214,13 +240,13 @@ extension AppModel {
     }
 
     /// "Melden": a prepared e-mail to the provider (the user sends it themselves). Contains no message content.
-    func reportURL(for friend: Friend) -> URL? {
+    func reportURL(for friend: Friend, in group: ChatGroup? = nil) -> URL? {
         var components = URLComponents()
         components.scheme = "mailto"
         components.path = Impressum.email
         components.queryItems = [
             URLQueryItem(name: "subject", value: "InstanTrack: Meldung"),
-            URLQueryItem(name: "body", value: "Ich möchte eine Person melden.\n\nName in der App: \(friend.name)\nNutzer-ID: \(friend.id.uuidString)\n\nWas ist passiert?\n"),
+            URLQueryItem(name: "body", value: "Ich möchte eine Person melden.\n\nName in der App: \(friend.name)\nNutzer-ID: \(friend.id.uuidString)\(group.map { "\nGruppen-ID: \($0.id.uuidString)" } ?? "")\n\nWas ist passiert?\n"),
         ]
         return components.url
     }
@@ -259,17 +285,32 @@ extension AppModel {
                 mutate { data in
                     data.friends.removeAll { gone.contains($0.id) }
                     data.messages.removeAll { gone.contains($0.friendID) && !$0.saved }
+                    data.outbox.removeAll { gone.contains($0.message.recipientID) }
                 }
             }
         }
+        // nil = offline or the server does not know groups yet: keep what is here.
+        let groupsBefore = Set(data.groups.map(\.id))
+        let remoteGroups = try? await backend.groups()
+        if let remoteGroups { mergeGroups(remoteGroups, me: me, before: groupsBefore) }
         if let inbox = try? await backend.inbox(me: me) {
-            for wire in inbox { await receive(wire, backend: backend) }
+            for wire in inbox {
+                // The group is not here yet – the message waits on the server.
+                if let id = wire.groupID, remoteGroups == nil, group(id) == nil { continue }
+                await receive(wire, me: me, backend: backend)
+            }
         }
         try? await backend.cleanUpExpired(me: me)
     }
 
-    private func receive(_ wire: WireMessage, backend: SocialBackend) async {
-        guard !data.receivedIDs.contains(wire.id), !data.messages.contains(where: { $0.id == wire.id }) else {
+    private func receive(_ wire: WireMessage, me: UUID, backend: SocialBackend) async {
+        guard !data.receivedIDs.contains(wire.sharedID), !data.messages.contains(where: { $0.id == wire.sharedID }) else {
+            try? await backend.acknowledge(wire)
+            return
+        }
+        let isKnown = wire.groupID.map { group($0) != nil } ?? data.friends.contains { $0.id == wire.senderID }
+        if wire.kind == "reaction" {
+            if isKnown { receiveReaction(wire, me: me) }
             try? await backend.acknowledge(wire)
             return
         }
@@ -279,16 +320,35 @@ extension AppModel {
             guard let bytes = try? await backend.downloadPhoto(path: path), let image = UIImage(data: bytes) else { return }
             photoFile = PhotoStore.save(image)
         }
-        if let message = wire.incoming(photoFile: photoFile), data.friends.contains(where: { $0.id == message.friendID }) {
+        if let message = wire.incoming(photoFile: photoFile), isKnown {
             mutate { data in
                 data.messages.append(message)
-                FlameLog.record(message, in: &data.friendDays[message.friendID, default: [:]], calendar: calendar)
+                if data.friends.contains(where: { $0.id == wire.senderID }) {
+                    FlameLog.record(message, in: &data.friendDays[wire.senderID, default: [:]], calendar: calendar)
+                }
+                if let group = wire.groupID {
+                    FlameLog.record(message, in: &data.groupDays[group, default: [:]][wire.senderID, default: [:]], calendar: calendar)
+                }
                 data.receivedIDs = Array((data.receivedIDs + [message.id]).suffix(500))
             }
         } else if let photoFile {
             PhotoStore.remove(photoFile)
         }
         try? await backend.acknowledge(wire)
+    }
+
+    /// Attaches a reaction to its message. If my message is already gone here, a short line tells me about it.
+    private func receiveReaction(_ wire: WireMessage, me: UUID) {
+        guard let reaction = wire.reaction else { return }
+        mutate { data in
+            if let index = data.messages.firstIndex(where: { $0.id == reaction.target && $0.friendID == wire.chatID }) {
+                data.messages[index].react(personID: wire.senderID, emoji: reaction.emoji)
+            } else if reaction.author == me, let emoji = reaction.emoji {
+                data.messages.append(ChatMessage(id: wire.sharedID, friendID: wire.chatID, senderID: wire.groupID == nil ? nil : wire.senderID,
+                                                 fromMe: false, date: wire.sentAt, kind: .reacted(emoji: emoji, slot: reaction.slot)))
+            }
+            data.receivedIDs = Array((data.receivedIDs + [wire.sharedID]).suffix(500))
+        }
     }
 
     func flushOutbox() async {
@@ -301,6 +361,8 @@ extension AppModel {
             if photo == nil { message.photoPath = nil }
             do {
                 try await backend.send(message, photo: photo)
+            } catch BackendError.rejected {
+                // Not friends any more or no longer in the group: this one never arrives, the others still do.
             } catch {
                 return
             }

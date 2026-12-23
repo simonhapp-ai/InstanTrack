@@ -18,15 +18,21 @@ enum DemoData {
         return Meal(date: date, slot: DaySlot(date: date, calendar: calendar), items: parts.compactMap { item($0.0, $0.1) }, sentTo: sentTo)
     }
 
-    static func snapshot(_ slot: DaySlot, title: String, emojis: String, kcal: Double, protein: Double, progress: Double) -> CheckInSnapshot {
+    static func snapshot(_ slot: DaySlot, title: String, emojis: String, kcal: Double, protein: Double, progress: Double,
+                         items: [CheckInSnapshot.Item]) -> CheckInSnapshot {
         CheckInSnapshot(slot: slot, title: title, emojis: emojis, kcal: kcal, protein: protein, carbs: kcal * 0.11, fat: kcal * 0.035,
-                        dayProgress: progress)
+                        dayProgress: progress, items: items)
     }
 
     static let friendMeals: [DaySlot: CheckInSnapshot] = [
-        .morning: snapshot(.morning, title: "Skyr, Heidelbeeren +1", emojis: "🥄🫐🥣", kcal: 420, protein: 32, progress: 0.22),
-        .midday: snapshot(.midday, title: "Bowl mit Hähnchen", emojis: "🥗", kcal: 640, protein: 41, progress: 0.55),
-        .evening: snapshot(.evening, title: "Lachs, Kartoffeln +1", emojis: "🐟🥔🥦", kcal: 690, protein: 45, progress: 0.94),
+        .morning: snapshot(.morning, title: "Skyr, Heidelbeeren +1", emojis: "🥄🫐🥣", kcal: 420, protein: 32, progress: 0.22,
+                           items: [.init(emoji: "🥣", name: "Skyr", amount: "250 g", kcal: 158), .init(emoji: "🫐", name: "Heidelbeeren", amount: "100 g", kcal: 57),
+                                   .init(emoji: "🌾", name: "Haferflocken", amount: "55 g", kcal: 205)]),
+        .midday: snapshot(.midday, title: "Bowl mit Hähnchen", emojis: "🥗", kcal: 640, protein: 41, progress: 0.55,
+                          items: [.init(emoji: "🥗", name: "Bowl mit Hähnchen", amount: "≈ 420 g", kcal: 640)]),
+        .evening: snapshot(.evening, title: "Lachs, Kartoffeln +1", emojis: "🐟🥔🥦", kcal: 690, protein: 45, progress: 0.94,
+                           items: [.init(emoji: "🐟", name: "Lachs", amount: "180 g", kcal: 374), .init(emoji: "🥔", name: "Kartoffeln", amount: "300 g", kcal: 231),
+                                   .init(emoji: "🥦", name: "Brokkoli", amount: "250 g", kcal: 85)]),
     ]
 
     static func hour(_ slot: DaySlot) -> Int { slot == .morning ? 8 : slot == .midday ? 13 : 19 }
@@ -58,7 +64,58 @@ enum DemoData {
             data.messages.append(ChatMessage(friendID: friend.id, fromMe: false, date: min(now, at(today, hour: 8, calendar: calendar)).addingTimeInterval(30),
                                              kind: .text(name.hasPrefix("Lea") ? "Guten Morgen! Heute Beine 🦵 – du?" : "Moin 👋")))
         }
+        addGroup(to: &data, today: today, now: now, calendar: calendar)
     }
+
+    /// A group with the demo friends: two check-ins and a text wait in it.
+    private static func addGroup(to data: inout AppData, today: LocalDay, now: Date, calendar: Calendar) {
+        let members = Array(data.friends.filter(\.isDemo).suffix(3))
+        guard members.count == 3 else { return }
+        let group = ChatGroup(name: "Frühstücks-Crew", members: members, createdAt: at(today, hour: 7, calendar: calendar), isDemo: true)
+        data.groups.append(group)
+        let start = min(now, at(today, hour: 9, calendar: calendar))
+        func add(_ index: Int, _ kind: ChatMessage.Kind, minute: Double) {
+            data.messages.append(ChatMessage(friendID: group.id, senderID: members[index].id, fromMe: false,
+                                             date: start.addingTimeInterval(minute * 60 - 1200), kind: kind))
+        }
+        add(0, .checkIn(friendMeals[.morning]!), minute: 0)
+        add(2, .text("Sieht gut aus! Ich hatte nur Kaffee ☕️"), minute: 4)
+        add(1, .checkIn(snapshot(.morning, title: "Vollkornbrot, Ei +1", emojis: "🍞🥚🥑", kcal: 465, protein: 22, progress: 0.18,
+                                 items: [.init(emoji: "🍞", name: "Vollkornbrot", amount: "100 g", kcal: 213), .init(emoji: "🥚", name: "Ei", amount: "120 g", kcal: 164),
+                                         .init(emoji: "🥑", name: "Avocado", amount: "≈ 55 g", kcal: 88)])), minute: 9)
+        data.groupDays[group.id] = [members[0].id: [today.description: PersonDay(sentSlots: [.morning], goalMet: false)],
+                                    members[1].id: [today.description: PersonDay(sentSlots: [.morning], goalMet: false)]]
+    }
+
+    #if DEBUG
+    /// Screenshots of the chats: everything opened, a photo check-in, my own list, reactions.
+    static func openChats(in data: inout AppData, now: Date, calendar: Calendar) {
+        guard let group = data.groups.first else { return }
+        let photo = PhotoStore.save(previewPhoto("🥗"))
+        for index in data.messages.indices where data.messages[index].friendID == group.id || data.messages[index].friendID == data.friends[0].id {
+            data.messages[index].openedAt = now
+        }
+        var lunch = friendMeals[.midday]!
+        lunch.photoFile = photo
+        lunch.title = "Hähnchen, Reis +2"
+        lunch.items = [.init(emoji: "🍗", name: "Hähnchen", amount: "≈ 150 g", kcal: 165), .init(emoji: "🍚", name: "Reis", amount: "≈ 200 g", kcal: 260),
+                       .init(emoji: "🥬", name: "Salat", amount: "≈ 80 g", kcal: 12), .init(emoji: "🥜", name: "Erdnusssoße", amount: "≈ 35 g", kcal: nil)]
+        let mine = CheckInSnapshot(meal: meal(DemoData.lunch, day: LocalDay(now, calendar: calendar), hour: 13, calendar: calendar, sentTo: []),
+                                   dayKcal: 1240, goals: data.goals)
+        for chat in [group.id, data.friends[0].id] {
+            let isGroup = chat == group.id
+            data.messages.append(ChatMessage(friendID: chat, fromMe: true, date: now.addingTimeInterval(-300), kind: .checkIn(mine),
+                                             reactions: isGroup ? [.init(personID: group.members[0].id, emoji: "🔥"), .init(personID: group.members[2].id, emoji: "🔥"),
+                                                                   .init(personID: group.members[1].id, emoji: "😋")]
+                                                                : [.init(personID: chat, emoji: "💪")]))
+            data.messages.append(ChatMessage(friendID: chat, senderID: isGroup ? group.members[0].id : nil, fromMe: false,
+                                             date: now.addingTimeInterval(-120), kind: .checkIn(lunch), openedAt: now,
+                                             reactions: isGroup ? [.init(personID: nil, emoji: "❤️")] : []))
+            data.messages.append(ChatMessage(friendID: chat, senderID: isGroup ? group.members[1].id : nil, fromMe: false,
+                                             date: now.addingTimeInterval(-60), kind: .reacted(emoji: "👏", slot: .evening)))
+        }
+    }
+    #endif
 
     static func at(_ day: LocalDay, hour: Int, calendar: Calendar) -> Date {
         calendar.date(from: DateComponents(year: day.year, month: day.month, day: day.day, hour: hour, minute: 10)) ?? day.date(calendar: calendar)

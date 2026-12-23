@@ -23,10 +23,13 @@ nonisolated struct AppData: Codable, Sendable {
     var water: [String: Double] = [:]
     var activities: [Activity] = []
     var friends: [Friend] = []
+    var groups: [ChatGroup] = []
     var messages: [ChatMessage] = []
+    /// What the members sent into a group: group → person → day (the messages themselves vanish).
+    var groupDays: [UUID: [UUID: [String: PersonDay]]] = [:]
     /// The friend's side per day, recorded when their check-ins arrive (demo friends are simulated).
     var friendDays: [UUID: [String: PersonDay]] = [:]
-    /// My check-in slots per friend and day – kept although the chat messages vanish.
+    /// My check-in slots per friend or group and day – kept although the chat messages vanish.
     var sentSlots: [UUID: [String: Set<DaySlot>]] = [:]
     /// The Instan account (shared with InstanTrain) – nil = no account, friends are demo only.
     var account: Account?
@@ -59,7 +62,9 @@ nonisolated struct AppData: Codable, Sendable {
         water = value(.water, [:])
         activities = value(.activities, [])
         friends = value(.friends, [])
+        groups = value(.groups, [])
         messages = value(.messages, [])
+        groupDays = value(.groupDays, [:])
         friendDays = value(.friendDays, [:])
         sentSlots = value(.sentSlots, [:])
         account = value(.account, nil)
@@ -122,6 +127,7 @@ enum PhotoStore {
     }
 
     static func remove(_ name: String) {
+        thumbnails.removeObject(forKey: name as NSString)
         try? FileManager.default.removeItem(at: folder.appendingPathComponent(name))
     }
 
@@ -136,6 +142,18 @@ enum PhotoStore {
             quality -= 0.1
         }
         return image.resized(maxSide: 720).jpegData(compressionQuality: 0.5)
+    }
+
+    private static let thumbnails = NSCache<NSString, UIImage>()
+
+    /// For the chat: small and kept in memory, so scrolling and the 15 s poll never decode again.
+    static func thumbnail(_ name: String?) -> UIImage? {
+        guard let name else { return nil }
+        if let cached = thumbnails.object(forKey: name as NSString) { return cached }
+        guard let small = image(name)?.resized(maxSide: 900) else { return nil }
+        let ready = small.preparingForDisplay() ?? small
+        thumbnails.setObject(ready, forKey: name as NSString)
+        return ready
     }
 
     static func image(_ name: String?) -> UIImage? {
