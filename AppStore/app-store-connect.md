@@ -30,7 +30,7 @@ Snap it. Done.
 InstanTrack ist der schnellste Weg, dein Essen zu tracken: Foto machen, „Weiter“, „Senden“ – fertig.
 
 ERFASSEN, WIE DU WILLST
-• Foto: Apple Intelligence erkennt dein Essen direkt auf dem iPhone
+• Foto: die App erkennt dein Essen und schätzt auf Wunsch auch die Menge
 • Barcode: über 3 Millionen Produkte aus Open Food Facts
 • Sprechen: „Zwei Scheiben Vollkornbrot mit Frischkäse und ein Cappuccino“
 • Suchen: eingebaute Lebensmittel-Bibliothek, auch offline
@@ -38,6 +38,7 @@ ERFASSEN, WIE DU WILLST
 ALLES AUF EINEN BLICK
 • Kalorien, Eiweiß, Kohlenhydrate und Fett mit deinem persönlichen Tagesziel
 • Mikronährstoffe: die Top 5 deiner Mahlzeit
+• Flexibles Ziel: Schritte und Sport erhöhen deine Kalorien von selbst
 • Wasser, Schritte und Aktivitäten im Tagebuch
 • Jeder Wert zeigt, woher er kommt – und lässt sich ändern
 
@@ -87,7 +88,7 @@ Text in `Legal.swift` geändert? Dann auch `docs/*.html` anpassen.
 | Kontaktinformationen → **Name** | Ja | Anzeigename für Freunde |
 | Kontaktinformationen → **E-Mail-Adresse** | Ja | Instan-Konto |
 | Gesundheit und Fitness → **Gesundheit** | Ja | Check-ins mit Kalorien/Nährwerten an Freunde (liegen bis zur Abholung auf dem Server) |
-| Benutzerinhalte → **Fotos oder Videos** | Ja | Essensfoto in Check-ins an Freunde |
+| Benutzerinhalte → **Fotos oder Videos** | Ja | Essensfoto in Check-ins an Freunde; genaue Foto-Erkennung (nur mit Einwilligung, nicht gespeichert) |
 | Benutzerinhalte → **Andere Benutzerinhalte** | Ja | Chat-Texte |
 | Identifikatoren → **Benutzer-ID** | Ja | Konto-ID, Freundescode |
 | Suchverlauf | Nein | Barcode/Suchbegriff an Open Food Facts (vorsichtshalber angeben) |

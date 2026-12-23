@@ -109,14 +109,19 @@ struct AmountSheet: View {
     }
 
     private var chips: [(label: String, amount: Double)] {
-        var list = food.portions.map { (label: "1 \($0.name) · \(Int($0.amount)) \(food.unit.rawValue)", amount: $0.amount) }
+        var list: [(label: String, amount: Double)] = []
+        // The photo left room: three taps instead of typing.
+        if let existing, existing.isUnsure, let low = existing.estimate?.low, let high = existing.estimate?.high {
+            list = [("Wenig", low), ("Mittel", existing.amount), ("Viel", high)].map { ("\($0.0) · \(Int($0.1.rounded())) \(food.unit.rawValue)", $0.1.rounded()) }
+        }
+        list += food.portions.map { (label: "1 \($0.name) · \(Int($0.amount)) \(food.unit.rawValue)", amount: $0.amount) }
         if let first = food.portions.first {
             list.append((label: "½ \(first.name)", amount: (first.amount / 2).rounded()))
             list.append((label: "2 \(first.name)", amount: first.amount * 2))
         }
         list.append((label: "100 \(food.unit.rawValue)", amount: 100))
-        var seen = Set<String>()
-        return list.filter { seen.insert($0.label).inserted }
+        var seen = Set<Double>()
+        return list.filter { seen.insert($0.amount.rounded()).inserted }
     }
 
     private func set(_ value: Double) {

@@ -27,6 +27,26 @@ public enum FoodLibrary {
         return best.0
     }
 
+    /// Only when the whole query is a name of the food – "Lachs-Nigiri" is not "Lachs", "Apfelsaft" is not "Orangensaft".
+    /// For AI results that bring own values.
+    public static func exactMatch(_ query: String, in foods: [FoodItem] = FoodLibrary.foods) -> FoodItem? {
+        let q = TextNormalizer.normalize(query), stem = stemmed(query)
+        guard !q.isEmpty else { return nil }
+        func names(_ food: FoodItem) -> [String] { food.aliases.map(TextNormalizer.normalize).filter { !similarNames.contains($0) } }
+        // As written first: the stem of "Brötchen" is "Brot". Then plurals and "Reis, gekocht" without its addition.
+        return foods.first { TextNormalizer.normalize($0.name) == q }
+            ?? foods.first { names($0).contains(q) }
+            ?? foods.first { stemmed($0.name) == stem || stemmed(String($0.name.prefix { $0 != "," && $0 != "(" })) == stem }
+            ?? foods.first { names($0).contains { stemmed($0) == stem } }
+    }
+
+    private static func stemmed(_ text: String) -> String {
+        TextNormalizer.normalize(text).split(separator: " ").map { TextNormalizer.stem(String($0)) }.joined(separator: " ")
+    }
+
+    /// Words that connect foods but never name one ("Nudeln mit Tomatensoße").
+    private static let fillers: Set<String> = ["mit", "und", "ohne", "auf", "aus", "dem", "der", "die", "das", "von", "vom", "zum"]
+
     static func score(_ query: String, _ food: FoodItem) -> Int {
         let names = [food.name] + food.aliases
         var best = 0
@@ -41,7 +61,7 @@ public enum FoodLibrary {
             else if name.split(separator: " ").contains(where: { $0.hasPrefix(query) || TextNormalizer.stem(String($0)) == qStem }) { s = 70 }
             else if query.split(separator: " ").contains(where: { word in
                 let w = TextNormalizer.stem(String(word))
-                return w.count >= 3 && nStem.split(separator: " ").contains { $0 == w }
+                return w.count >= 3 && !fillers.contains(String(word)) && nStem.split(separator: " ").contains { $0 == w }
             }) { s = 55 }
             else if query.count >= 3 && name.contains(query) { s = 45 }
             else if qStem.count >= 4 && nStem.contains(qStem) { s = 40 }
@@ -50,12 +70,17 @@ public enum FoodLibrary {
         return best
     }
 
-    private static func load() -> [FoodItem] {
+    private static func load() -> [FoodItem] { entries.map(\.item) }
+
+    /// Names that only lead to something close ("Cheddar" → Gouda): good for searching, wrong as an identity.
+    private static let similarNames = Set(entries.flatMap { $0.similar ?? [] }.map(TextNormalizer.normalize))
+
+    private static let entries: [Entry] = {
         guard let url = Bundle.module.url(forResource: "food_library", withExtension: "json"),
               let data = try? Data(contentsOf: url),
               let entries = try? JSONDecoder().decode([Entry].self, from: data) else { return [] }
-        return entries.map(\.item)
-    }
+        return entries
+    }()
 
     /// Compact JSON row – easy to edit and review by hand.
     struct Entry: Decodable {
@@ -74,6 +99,8 @@ public enum FoodLibrary {
         var micros: [String: Double]?
         var portions: [[String: Double]]?
         var aliases: [String]?
+        /// Found by the search too, but not the same food.
+        var similar: [String]?
 
         var item: FoodItem {
             var micro: [Micronutrient: Double] = [:]
@@ -82,7 +109,7 @@ public enum FoodLibrary {
             return FoodItem(id: "lib:\(id)", name: name, emoji: emoji, category: cat, unit: unit ?? .gram,
                             per100: Nutrients(kcal: kcal, protein: p, carbs: c, fat: f, sugar: sug, saturatedFat: sat,
                                               salt: salt, micros: micro),
-                            portions: portionList, aliases: aliases ?? [], source: .library)
+                            portions: portionList, aliases: (aliases ?? []) + (similar ?? []), source: .library)
         }
     }
 }

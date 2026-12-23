@@ -19,7 +19,11 @@ struct InstanTrackApp: App {
                 }
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { Task { await model.syncSocial() } }
+            if phase == .active {
+                Task { await model.syncSocial() }
+                // A week back: a watch often delivers yesterday's workouts later.
+                Task { await model.refreshMovement(days: AppModel.settleAfterDays) }
+            }
         }
     }
 }
@@ -35,14 +39,23 @@ enum UIPreview {
     }
 
     static func makeModel() -> AppModel {
-        guard let name else { return AppModel(backend: BackendConfiguration.load().map { SupabaseSocialBackend(configuration: $0) }) }
+        guard let name else { 
+            let model = AppModel(backend: BackendConfiguration.load().map { SupabaseSocialBackend(configuration: $0) },
+                                 movementStore: MovementStore())
+            model.readMovement = { [weak model] date in
+                await HealthService.shared.movement(on: date, weightKg: model?.data.profile?.weightKg ?? 70)
+            }
+            return model
+        }
         let calendar = Calendar.current
         if name.hasPrefix("onboarding") || name == "welcome" || name == "permissions" {
             return AppModel(store: LocalStore(fileName: "preview.json"), data: AppData())
         }
         let model = AppModel(store: LocalStore(fileName: "preview.json"), data: DemoData.preview(now: .now, calendar: calendar))
+        model.movement = DemoData.movement(today: model.today)
         switch name {
         case "diary", "calendar": model.tab = .diary
+        case "diary-question", "everyday": model.tab = .diary; model.mutate { $0.profile?.everyday = nil }
         case "profile": model.tab = .diary; model.isProfilePresented = true
         case "social", "chat": model.tab = .social
         case "profile-account":
@@ -56,6 +69,8 @@ enum UIPreview {
             model.tab = .social
             model.mutate { $0.account = Account(userID: UUID(), email: "lea@example.com", displayName: "Lea", friendCode: "K7PX4M2Q") }
             model.pendingFriendCode = ""
+        case "photo-consent":
+            model.mutate { $0.account = Account(userID: UUID(), email: "lea@example.com", displayName: "Lea", friendCode: "K7PX4M2Q") }
         case "review": model.draft = DemoData.previewDraft
         default: model.tab = .capture
         }

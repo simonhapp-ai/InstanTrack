@@ -99,31 +99,10 @@ private struct GoalsStep: View {
             VStack(alignment: .leading, spacing: 18) {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Dein Tagesziel").font(.largeTitle.weight(.heavy))
-                    Text("Fünf Angaben – daraus rechnen wir dein Ziel. Du kannst es jederzeit ändern.")
+                    Text("Ein paar Angaben – daraus schätzen wir deinen Grundbedarf. Deine Schritte und dein Sport erhöhen das Ziel dann jeden Tag von selbst.")
                         .font(.body).foregroundStyle(.secondary)
                 }
-                CardSection("Ziel") {
-                    SegmentTiles(options: WeightGoal.allCases, title: \.title, selection: $profile.goal)
-                }
-                CardSection("Du") {
-                    SegmentTiles(options: BiologicalSex.allCases, title: \.title, selection: $profile.sex)
-                    stepperRow("Alter", value: Binding(get: { Double(profile.age) }, set: { profile.age = Int($0) }), range: 14...99, step: 1, unit: "Jahre")
-                    stepperRow("Größe", value: $profile.heightCm, range: 120...220, step: 1, unit: "cm")
-                    stepperRow("Gewicht", value: $profile.weightKg, range: 35...250, step: 0.5, unit: "kg", showsDivider: false)
-                }
-                CardSection("Wie aktiv bist du?") {
-                    ForEach(ActivityLevel.allCases, id: \.self) { level in
-                        Button { profile.activity = level } label: {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(level.title).font(.headline)
-                                Text(level.detail).font(.caption).foregroundStyle(.secondary)
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(12)
-                        }
-                        .buttonStyle(.tile(selected: profile.activity == level))
-                    }
-                }
+                BodyProfileFields(profile: $profile)
                 GoalSummaryCard(goals: goals)
             }
             .padding(20)
@@ -134,26 +113,6 @@ private struct GoalsStep: View {
         }
         .onChange(of: profile) { _, new in goals = GoalCalculator.goals(for: new) }
     }
-
-    private func stepperRow(_ title: String, value: Binding<Double>, range: ClosedRange<Double>, step: Double, unit: String,
-                            showsDivider: Bool = true) -> some View {
-        CardRow(title: title, showsDivider: showsDivider) {
-            HStack(spacing: 10) {
-                Button { value.wrappedValue = max(range.lowerBound, value.wrappedValue - step) } label: {
-                    Image(systemName: "minus").frame(width: 40)
-                }
-                .buttonStyle(.secondary)
-                .accessibilityLabel("\(title) weniger")
-                Text(step < 1 ? "\(value.wrappedValue.formatted(.number.precision(.fractionLength(1)))) \(unit)" : "\(Int(value.wrappedValue)) \(unit)")
-                    .font(.headline.weight(.heavy)).monospacedDigit().frame(minWidth: 78)
-                Button { value.wrappedValue = min(range.upperBound, value.wrappedValue + step) } label: {
-                    Image(systemName: "plus").frame(width: 40)
-                }
-                .buttonStyle(.secondary)
-                .accessibilityLabel("\(title) mehr")
-            }
-        }
-    }
 }
 
 struct GoalSummaryCard: View {
@@ -163,14 +122,16 @@ struct GoalSummaryCard: View {
         Card {
             HStack(alignment: .firstTextBaseline) {
                 Text(goals.kcal.kcalText).font(.system(size: 40, weight: .heavy, design: .rounded)).foregroundStyle(Theme.kcal)
-                Text("kcal am Tag").font(.headline).foregroundStyle(.secondary)
+                Text("kcal Grundziel").font(.headline).foregroundStyle(.secondary)
             }
             HStack {
                 MacroColumn(title: "Eiweiß", value: goals.protein, goal: nil, color: Theme.protein)
                 MacroColumn(title: "Kohlenhydrate", value: goals.carbs, goal: nil, color: Theme.carbs)
                 MacroColumn(title: "Fett", value: goals.fat, goal: nil, color: Theme.fat)
             }
-            Text("Berechnet mit der Mifflin-St-Jeor-Formel – ein Richtwert, kein medizinischer Rat.")
+            Label("Schritte und Sport kommen jeden Tag dazu.", systemImage: "plus.circle.fill")
+                .font(.caption.weight(.bold)).foregroundStyle(Theme.activity)
+            Text("Geschätzt mit der Mifflin-St-Jeor-Formel – ein Richtwert, kein medizinischer Rat.")
                 .font(.caption2).foregroundStyle(.secondary)
         }
     }

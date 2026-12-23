@@ -39,6 +39,21 @@ final class NutritionTests: XCTestCase {
         XCTAssertEqual(FoodLibrary.bestMatch("Äpfel")?.id, "lib:apfel")
         XCTAssertEqual(FoodLibrary.bestMatch("eier")?.id, "lib:ei")
         XCTAssertNil(FoodLibrary.bestMatch("xylophon"))
+        XCTAssertEqual(FoodLibrary.bestMatch("Nudeln mit Tomatensoße")?.id, "lib:nudeln", "\"mit\" names no food")
+        XCTAssertEqual(FoodLibrary.exactMatch("Kaffee")?.id, "lib:kaffee")
+        XCTAssertEqual(FoodLibrary.exactMatch("Bananen")?.id, "lib:banane")
+        XCTAssertNil(FoodLibrary.exactMatch("Lachs-Nigiri"))
+        XCTAssertNil(FoodLibrary.exactMatch("Nudeln mit Tomatensoße"))
+        // Similar foods help the search but are not the same thing.
+        XCTAssertEqual(FoodLibrary.exactMatch("Feta")?.id, "lib:feta")
+        XCTAssertEqual(FoodLibrary.exactMatch("Möhren")?.id, "lib:karotte")
+        XCTAssertEqual(FoodLibrary.exactMatch("Reis")?.id, "lib:reis")
+        XCTAssertEqual(FoodLibrary.exactMatch("Brot")?.id, "lib:vollkornbrot")
+        XCTAssertEqual(FoodLibrary.exactMatch("Hähnchen")?.id, "lib:haehnchen")
+        XCTAssertEqual(FoodLibrary.exactMatch("Kirschtomate")?.id, "lib:tomate")
+        XCTAssertEqual(FoodLibrary.bestMatch("Wasser")?.id, "lib:wasser", "not a watermelon")
+        XCTAssertEqual(FoodLibrary.bestMatch("Cheddar")?.id, "lib:gouda")
+        for name in ["Cheddar", "Apfelsaft", "Lasagne", "Käse", "Erdnüsse", "Pute", "Honigbrot"] { XCTAssertNil(FoodLibrary.exactMatch(name), name) }
     }
 
     func testBarcodeValidator() {
@@ -83,17 +98,17 @@ final class FoodTextParserTests: XCTestCase {
 
 final class GoalTests: XCTestCase {
     func testMifflinGoals() {
-        let p = BodyProfile(sex: .male, age: 30, heightCm: 180, weightKg: 80, activity: .moderate, goal: .maintain)
-        // BMR = 800 + 1125 - 150 + 5 = 1780; × 1.55 = 2759 → 2760
+        let p = BodyProfile(sex: .male, age: 30, heightCm: 180, weightKg: 80, everyday: .physical, goal: .maintain)
+        // BMR = 800 + 1125 - 150 + 5 = 1780; × 1.4 = 2492 → 2490
         let g = GoalCalculator.goals(for: p)
-        XCTAssertEqual(g.kcal, 2760)
+        XCTAssertEqual(g.kcal, 2490)
         XCTAssertEqual(g.protein, 144)
-        XCTAssertEqual(g.fat, 92)
+        XCTAssertEqual(g.fat, 83)
         XCTAssertEqual(g.waterMl, 2750)
     }
 
     func testLosingNeverBelowFloor() {
-        let p = BodyProfile(sex: .female, age: 60, heightCm: 150, weightKg: 45, activity: .low, goal: .lose)
+        let p = BodyProfile(sex: .female, age: 60, heightCm: 150, weightKg: 45, everyday: .sitting, goal: .lose)
         XCTAssertEqual(GoalCalculator.goals(for: p).kcal, 1200)
     }
 

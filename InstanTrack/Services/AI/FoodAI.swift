@@ -13,6 +13,11 @@ nonisolated struct RecognizedFood: Sendable, Hashable {
     var proteinPer100: Double?
     var carbsPer100: Double?
     var fatPer100: Double?
+    /// Realistic range of the amount, when the photo leaves room.
+    var low: Double?
+    var high: Double?
+    /// false = only suspected (hidden oil, unclear item): offered, not put on the plate.
+    var isSure = true
 }
 
 nonisolated enum FoodAIError: LocalizedError {
@@ -42,11 +47,13 @@ enum FoodAIAvailability: Equatable {
 }
 
 /// Apple Intelligence on the device (Foundation Models): free, private, offline.
-/// Text needs iOS 26, photos iOS 27 (image attachments). Server models (Gemini/Mistral) plug in here later.
+/// Text needs iOS 26, photos iOS 27 (image attachments). Other iPhones: `AppModel+PhotoAI` (server) or `VisionFoodClassifier`.
 struct AppleFoodAI: FoodRecognizer {
     static let instructions = """
     Du hilfst in einer Kalorien-App. Erkenne jedes einzelne Lebensmittel oder Getränk und schätze die gegessene Menge in Gramm \
-    (Getränke in Milliliter). Verwende kurze deutsche Namen wie "Haferflocken", "Banane", "Hähnchenbrust". \
+    (Getränke in Milliliter). Was man getrennt sehen kann, ist ein eigener Eintrag: Salat, Bowl, Teller und belegtes Brot in \
+    ihre Teile zerlegen (Blattsalat, Tomate, Feta, Dressing). Pizza, Burger, Suppe oder Curry bleiben ein Eintrag. \
+    Verwende kurze deutsche Namen in der Einzahl wie "Haferflocken", "Banane", "Hähnchenbrust". \
     Gib Nährwerte pro 100 g nur an, wenn du dir sicher bist. Erfinde nichts, was nicht zu sehen oder gesagt ist.
     """
 
@@ -103,13 +110,14 @@ struct AppleFoodAI: FoodRecognizer {
 
     /// Drops nonsense: empty names, impossible amounts and values (no invented data reaches the log).
     static func validated(_ foods: [RecognizedFood]) throws -> [RecognizedFood] {
-        let result = foods.prefix(12).compactMap { food -> RecognizedFood? in
+        let result = foods.prefix(15).compactMap { food -> RecognizedFood? in
             let name = food.name.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !name.isEmpty, name.count <= 60, food.grams > 0, food.grams <= 3000 else { return nil }
             func plausible(_ value: Double?, max: Double) -> Double? { value.flatMap { $0 >= 0 && $0 <= max ? $0 : nil } }
             return RecognizedFood(name: name, grams: food.grams.rounded(),
                                   kcalPer100: plausible(food.kcalPer100, max: 900), proteinPer100: plausible(food.proteinPer100, max: 100),
-                                  carbsPer100: plausible(food.carbsPer100, max: 100), fatPer100: plausible(food.fatPer100, max: 100))
+                                  carbsPer100: plausible(food.carbsPer100, max: 100), fatPer100: plausible(food.fatPer100, max: 100),
+                                  low: food.low, high: food.high, isSure: food.isSure)
         }
         guard !result.isEmpty else { throw FoodAIError.nothingFound }
         return result
@@ -131,6 +139,12 @@ struct AIFood {
     var name: String
     @Guide(description: "Geschätzte Menge in Gramm bzw. Milliliter")
     var grams: Double
+    @Guide(description: "Wie wenig es realistisch sein kann")
+    var minGrams: Double?
+    @Guide(description: "Wie viel es realistisch sein kann")
+    var maxGrams: Double?
+    @Guide(description: "false, wenn das Lebensmittel nur vermutet wird, z. B. nicht sichtbares Öl")
+    var isClearlyThere: Bool
     var kcalPer100g: Double?
     var proteinPer100g: Double?
     var carbsPer100g: Double?
@@ -138,13 +152,14 @@ struct AIFood {
 
     var raw: RecognizedFood {
         RecognizedFood(name: name, grams: grams, kcalPer100: kcalPer100g, proteinPer100: proteinPer100g,
-                       carbsPer100: carbsPer100g, fatPer100: fatPer100g)
+                       carbsPer100: carbsPer100g, fatPer100: fatPer100g,
+                       low: minGrams, high: maxGrams, isSure: isClearlyThere)
     }
 }
 #endif
 
 extension UIImage.Orientation {
-    var cgOrientation: CGImagePropertyOrientation {
+    nonisolated var cgOrientation: CGImagePropertyOrientation {
         switch self {
         case .up: .up
         case .down: .down
@@ -159,18 +174,25 @@ extension UIImage.Orientation {
     }
 }
 
-/// Turns AI/parser output into log entries: the library always wins over AI values.
+/// Turns AI/parser output into log entries. The library wins over AI values when it knows exactly this food; a loose match
+/// ("Nudeln mit Pesto" → "Nudeln") is only better than nothing, so it counts when the AI gave no energy.
 enum FoodResolver {
-    static func resolve(_ recognized: [RecognizedFood], known: [FoodItem], origin: CaptureOrigin) -> [LoggedFood] {
-        recognized.map { food in
-            if let match = FoodLibrary.bestMatch(food.name, in: FoodLibrary.foods + known) {
-                return LoggedFood(food: match, amount: food.grams, amountIsEstimate: true, origin: origin)
+    /// With a `learner` (photos) your corrections and usual amounts adjust the AI's guess; a spoken amount is taken as said.
+    static func resolve(_ recognized: [RecognizedFood], known: [FoodItem], origin: CaptureOrigin, learner: PortionLearner? = nil) -> [LoggedFood] {
+        func entry(_ item: FoodItem, _ food: RecognizedFood) -> LoggedFood {
+            learner?.entry(for: item, grams: food.grams, low: food.low, high: food.high)
+                ?? LoggedFood(food: item, amount: food.grams, amountIsEstimate: true, origin: origin)
+        }
+        return recognized.map { food in
+            let foods = FoodLibrary.foods + known
+            if let match = food.kcalPer100 == nil ? FoodLibrary.bestMatch(food.name, in: foods) : FoodLibrary.exactMatch(food.name, in: foods) {
+                return entry(match, food)
             }
             let estimate = FoodItem(id: "ai:\(TextNormalizer.normalize(food.name))", name: food.name.capitalized(with: Locale(identifier: "de_DE")),
                                     emoji: "🍽️", category: .dish,
                                     per100: Nutrients(kcal: food.kcalPer100, protein: food.proteinPer100, carbs: food.carbsPer100, fat: food.fatPer100),
                                     portions: [Portion(name: "Portion", amount: food.grams)], source: .aiEstimate)
-            return LoggedFood(food: estimate, amount: food.grams, amountIsEstimate: true, origin: origin)
+            return entry(estimate, food)
         }
     }
 

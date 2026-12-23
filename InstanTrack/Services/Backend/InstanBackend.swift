@@ -42,6 +42,8 @@ enum BackendError: LocalizedError, Equatable {
     case notSignedIn
     case friendCodeNotFound
     case ownCode
+    /// No photo scans left today (this account or everyone).
+    case dailyLimit
     case message(String)
 
     var errorDescription: String? {
@@ -49,6 +51,7 @@ enum BackendError: LocalizedError, Equatable {
         case .notSignedIn: "Melde dich zuerst an."
         case .friendCodeNotFound: "Diesen Code gibt es nicht. Prüf ihn noch einmal."
         case .ownCode: "Das ist dein eigener Code."
+        case .dailyLimit: "Für heute ist die genaue Foto-Erkennung aufgebraucht."
         case .message(let text): text
         }
     }
@@ -85,6 +88,9 @@ protocol SocialBackend: AnyObject {
     func acknowledge(_ message: WireMessage) async throws
     /// My messages nobody fetched within 7 days: delete them and their photos.
     func cleanUpExpired(me: UUID) async throws
+
+    /// What is on a food photo (≤ 380 KB JPEG without metadata). Only with the user's consent; the server keeps nothing.
+    func recognizeFood(jpeg: Data) async throws -> [RecognizedFood]
 }
 
 @MainActor
@@ -282,6 +288,18 @@ final class SupabaseSocialBackend: SocialBackend {
         }
     }
 
+    // MARK: Photo recognition
+
+    func recognizeFood(jpeg: Data) async throws -> [RecognizedFood] {
+        do {
+            let answer: FoodPhotoAnswer = try await client.functions.invoke(
+                "food-photo", options: FunctionInvokeOptions(body: ["image": jpeg.base64EncodedString()], timeoutInterval: 22))
+            return answer.foods.map(\.recognized)
+        } catch FunctionsError.httpError(let code, _) where code == 429 {
+            throw BackendError.dailyLimit
+        }
+    }
+
     // MARK: Helpers
 
     static func clean(_ name: String) -> String {
@@ -325,4 +343,26 @@ final class SupabaseSocialBackend: SocialBackend {
 private nonisolated struct ProfileInsert: Encodable {
     var id: UUID
     var display_name: String
+}
+
+/// Answer of the edge function `food-photo` (nutrients per 100 g, null when the model was not sure).
+nonisolated struct FoodPhotoAnswer: Decodable, Sendable {
+    struct Food: Decodable, Sendable {
+        var name: String
+        var grams: Double
+        var kcal: Double?
+        var protein: Double?
+        var carbs: Double?
+        var fat: Double?
+        var min: Double?
+        var max: Double?
+        var sure: Bool?
+
+        var recognized: RecognizedFood {
+            RecognizedFood(name: name, grams: grams, kcalPer100: kcal, proteinPer100: protein, carbsPer100: carbs, fatPer100: fat,
+                           low: min, high: max, isSure: sure ?? true)
+        }
+    }
+
+    var foods: [Food]
 }

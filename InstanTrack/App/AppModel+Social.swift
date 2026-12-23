@@ -153,6 +153,7 @@ extension AppModel {
                 data.sentSlots[id] = nil
             }
             data.account = nil
+            data.photoAIConsent = nil
             data.outbox = []
             data.receivedIDs = []
         }

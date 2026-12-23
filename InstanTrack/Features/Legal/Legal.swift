@@ -36,14 +36,14 @@ enum Impressum {
 /// The privacy policy shown in the app and published in `docs/datenschutz.html`.
 /// Bump `version` after a material change: everyone is asked again before the next sign-in.
 enum PrivacyPolicy {
-    static let version = "1.0"
-    static let date = "9. Dezember 2026"
+    static let version = "1.1"
+    static let date = "23. Dezember 2026"
     static let controller = "\(Impressum.owner), \(Impressum.business) · \(Impressum.street), \(Impressum.city) · Kontakt: \(Impressum.email)"
 
     static let sections: [(title: String, text: String)] = [
         ("Verantwortlich", controller),
         ("Kurz gesagt",
-         "Dein Tagebuch bleibt auf deinem iPhone. Auf unseren Server kommt nur, was für Freunde und Chats nötig ist – und Nachrichten nur so lange, bis die App deines Freundes sie abgeholt hat. Keine Werbung, kein Tracking."),
+         "Dein Tagebuch bleibt auf deinem iPhone. Auf unseren Server kommt nur, was für Freunde und Chats nötig ist – und Nachrichten nur so lange, bis die App deines Freundes sie abgeholt hat. Essensfotos gehen nur zur Erkennung an den Server, wenn du das erlaubst. Keine Werbung, kein Tracking."),
         ("Rechtsgrundlagen",
          "Konto, Freunde und Chat: Nutzung der App (Art. 6 Abs. 1 lit. b DSGVO). Wenn du Check-ins mit Nährwerten oder Essensfotos an Freunde schickst, können das Gesundheitsdaten sein – das geschieht nur mit deiner ausdrücklichen Einwilligung, die du bei der Anmeldung gibst (Art. 6 Abs. 1 lit. a, Art. 9 Abs. 2 lit. a DSGVO) und jederzeit widerrufen kannst. Technisch nötige Server-Protokolle: berechtigtes Interesse an einem sicheren Betrieb (Art. 6 Abs. 1 lit. f DSGVO)."),
         ("Lokal zuerst",
@@ -55,17 +55,19 @@ enum PrivacyPolicy {
         ("Melden und Blockieren",
          "Über „Melden“ im Chat öffnet sich eine vorbereitete E-Mail an uns mit dem Namen und der Nutzer-ID der Person, aber ohne Chatinhalte – was du beschreibst, entscheidest du. Blockieren beendet die Freundschaft und verhindert neue Anfragen in beide Richtungen."),
         ("Apple Health",
-         "Gelesen werden nur Schritte, aktive Energie und Workouts – nur auf deinem Gerät, um sie im Tagebuch zu zeigen. Diese Werte werden nie hochgeladen und nie für Werbung oder Analysen genutzt. In Apple Health wird nichts geschrieben."),
+         "Gelesen werden nur Schritte, aktive Energie und Workouts – nur auf deinem Gerät, um sie im Tagebuch zu zeigen und dein Tagesziel an deine Bewegung anzupassen. Diese Werte werden nie hochgeladen, nicht ins Backup übernommen und nie für Werbung oder Analysen genutzt. Freunde sehen höchstens, dass du dein Tagesziel geschafft hast – nie deine Schritte oder Workouts. In Apple Health wird nichts geschrieben."),
         ("Kamera, Fotos, Mikrofon",
          "Die Kamera nutzt die App für Essensfotos und Barcodes, das Mikrofon zum Einsprechen. Die Spracherkennung von Apple läuft auf dem Gerät, wenn es das unterstützt; Aufnahmen werden nicht gespeichert. Wählst du ein Bild aus deinen Fotos, sieht die App nur dieses eine Bild."),
         ("KI auf dem Gerät",
-         "Lebensmittel auf Fotos und in Texten erkennt Apple Intelligence direkt auf deinem iPhone. Dabei gehen keine Fotos oder Texte an uns oder an andere KI-Anbieter."),
+         "Texte und Fotos erkennt die App direkt auf deinem iPhone – mit der eingebauten Bilderkennung von Apple und, wenn dein iPhone das kann, mit Apple Intelligence. Dabei verlässt nichts dein Gerät. Aus den Mengen in deinem Tagebuch lernt die App deine üblichen Portionen, ebenfalls nur auf deinem iPhone."),
+        ("Genaue Foto-Erkennung (freiwillig)",
+         "Nur wenn du mit deinem Instan-Konto zustimmst: Dann geht dein Essensfoto – verkleinert, ohne Ort und andere Metadaten – über unseren Server (Supabase) an Cloudflare, Inc. (Workers AI). Dort erkennt das KI-Modell Gemma 4 die Lebensmittel und schätzt die Menge. Wir speichern weder das Foto noch das Ergebnis auf dem Server. Cloudflare bekommt nur das Foto, nicht deinen Namen oder dein Konto, bewahrt es nach eigenen Angaben nach der Auswertung nicht auf und trainiert damit keine KI. Wir zählen nur, wie viele Fotos dein Konto pro Tag erkennen lässt, und löschen diese Zahl, wenn du die Erkennung nach mehr als 7 Tagen wieder nutzt, spätestens mit deinem Konto. Rechtsgrundlage ist deine ausdrückliche Einwilligung (Art. 6 Abs. 1 lit. a, Art. 9 Abs. 2 lit. a DSGVO), denn Essensfotos können Gesundheitsdaten sein. Du kannst sie jederzeit im Profil unter „KI“ für die Zukunft widerrufen; die App erkennt Fotos dann nur noch auf deinem iPhone. KI-Ergebnisse können falsch sein – prüfe sie, bevor du sie einträgst."),
         ("Open Food Facts",
          "Wenn du einen Barcode scannst oder online nach Produkten suchst, schickt die App den Barcode bzw. Suchbegriff an Open Food Facts (gemeinnütziger Verein, Frankreich). Dabei wird technisch deine IP-Adresse übertragen, aber keine Konto- oder Tagebuchdaten."),
         ("Mitteilungen",
          "Erinnerungen an deine Check-ins plant die App lokal auf deinem Gerät. Es gibt keine Push-Dienste von Drittanbietern."),
         ("Empfänger und Drittländer",
-         "Auftragsverarbeiter für Konto, Freunde und Chat ist Supabase Inc. (Datenbank, Anmeldung, Dateispeicher). Supabase kann Daten auch in den USA verarbeiten; Grundlage sind EU-Standardvertragsklauseln bzw. das EU-US Data Privacy Framework. Bei „Mit Apple anmelden“ oder Google gelten zusätzlich deren Datenschutzbestimmungen. Wir verkaufen keine Daten und geben sie nicht für Werbung weiter."),
+         "Auftragsverarbeiter für Konto, Freunde und Chat ist Supabase Inc. (Datenbank, Anmeldung, Dateispeicher), für die freiwillige genaue Foto-Erkennung zusätzlich Cloudflare, Inc. Beide können Daten auch in den USA verarbeiten; Grundlage sind EU-Standardvertragsklauseln bzw. das EU-US Data Privacy Framework. Bei „Mit Apple anmelden“ oder Google gelten zusätzlich deren Datenschutzbestimmungen. Wir verkaufen keine Daten und geben sie nicht für Werbung weiter."),
         ("Speicherdauer",
          "Konto, Name, Freundescode und Freundschaften bleiben, bis du sie oder dein Konto löschst. Nachrichten und Fotos auf dem Server: bis zur Abholung, höchstens 7 Tage."),
         ("Keine Werbung, kein Tracking",
@@ -73,7 +75,7 @@ enum PrivacyPolicy {
         ("Löschen",
          "Im Profil unter „Konto löschen“ entfernst du dein Instan-Konto mit allen Server-Daten – für InstanTrack und InstanTrain. Lokale Daten löschst du, indem du die App löschst. Einzelne Freunde kannst du jederzeit entfernen oder blockieren."),
         ("Alter",
-         "Die Freunde- und Chatfunktion richtet sich an Personen ab 16 Jahren."),
+         "Die Freunde- und Chatfunktion und die genaue Foto-Erkennung richten sich an Personen ab 16 Jahren."),
         ("Deine Rechte",
          "Du hast das Recht auf Auskunft, Berichtigung, Löschung, Einschränkung der Verarbeitung, Datenübertragbarkeit, Widerspruch und Widerruf deiner Einwilligung (mit Wirkung für die Zukunft) – schreib uns an \(Impressum.email). Du kannst dich außerdem bei einer Datenschutz-Aufsichtsbehörde beschweren, z. B. bei der Landesbeauftragten für den Datenschutz Niedersachsen."),
     ]

@@ -21,7 +21,7 @@ struct ReviewView: View {
                             .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
                             .accessibilityLabel("Foto deines Essens")
                     }
-                    MealSummaryCard(meal: model.draftNutrients, dayBefore: model.nutrients(on: model.today), goals: model.goals)
+                    MealSummaryCard(meal: model.draftNutrients, dayBefore: model.nutrients(on: model.today), goals: model.goals(on: model.today))
                     MicrosCard(nutrients: model.draftNutrients, expanded: $microsExpanded)
                     foodList
                     SendToSection(recipients: $recipients)

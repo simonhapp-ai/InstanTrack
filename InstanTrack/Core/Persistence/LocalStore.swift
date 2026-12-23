@@ -16,6 +16,8 @@ nonisolated struct AppData: Codable, Sendable {
     var profile: BodyProfile?
     var goals: DailyGoals = .standard
     var goalRule: GoalRule = .standard
+    /// Past days whose result was fixed when the goals changed ("2026-12-08" → goal reached).
+    var settledDays: [String: Bool] = [:]
     var meals: [Meal] = []
     /// Water in ml per day ("2026-12-08").
     var water: [String: Double] = [:]
@@ -34,6 +36,8 @@ nonisolated struct AppData: Codable, Sendable {
     var receivedIDs: [UUID] = []
     /// Version of the privacy policy agreed to with the sign-in (`PrivacyPolicy.version`).
     var privacyAccepted: String?
+    /// May food photos go to the server for recognition? nil = not asked yet.
+    var photoAIConsent: Bool?
     /// Products seen via barcode/search, and foods the AI estimated – searchable offline.
     var knownFoods: [FoodItem] = []
     var recentFoodIDs: [String] = []
@@ -50,6 +54,7 @@ nonisolated struct AppData: Codable, Sendable {
         profile = value(.profile, nil)
         goals = value(.goals, .standard)
         goalRule = value(.goalRule, .standard)
+        settledDays = value(.settledDays, [:])
         meals = value(.meals, [])
         water = value(.water, [:])
         activities = value(.activities, [])
@@ -61,6 +66,7 @@ nonisolated struct AppData: Codable, Sendable {
         outbox = value(.outbox, [])
         receivedIDs = value(.receivedIDs, [])
         privacyAccepted = value(.privacyAccepted, nil)
+        photoAIConsent = value(.photoAIConsent, nil)
         knownFoods = value(.knownFoods, [])
         recentFoodIDs = value(.recentFoodIDs, [])
         instanTrainConnected = value(.instanTrainConnected, false)
@@ -119,9 +125,11 @@ enum PhotoStore {
         try? FileManager.default.removeItem(at: folder.appendingPathComponent(name))
     }
 
-    /// A chat photo for the server: ≤ 1 024 px, JPEG ≤ 380 KB, no metadata (UIImage re-encodes without EXIF/GPS).
-    static func chatJPEG(_ name: String) -> Data? {
-        guard let image = image(name)?.resized(maxSide: 1024) else { return nil }
+    /// A photo for the server (chat, recognition): ≤ 1 024 px, JPEG ≤ 380 KB, no metadata (UIImage re-encodes without EXIF/GPS).
+    static func chatJPEG(_ name: String) -> Data? { image(name).flatMap(serverJPEG) }
+
+    static func serverJPEG(_ photo: UIImage) -> Data? {
+        let image = photo.resized(maxSide: 1024)
         var quality: CGFloat = 0.75
         while quality > 0.2 {
             if let data = image.jpegData(compressionQuality: quality), data.count <= 380_000 { return data }

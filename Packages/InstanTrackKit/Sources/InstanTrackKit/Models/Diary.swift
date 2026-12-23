@@ -140,6 +140,15 @@ public enum ActivityKind: String, Codable, CaseIterable, Sendable {
         }
     }
 
+    /// Steps per minute the phone counts during this activity (0 = none worth mentioning).
+    public var stepsPerMinute: Double {
+        switch self {
+        case .walking, .football: 100
+        case .running: 160
+        default: 0
+        }
+    }
+
     /// Typical MET (Compendium of Physical Activities 2024, moderate effort).
     public var met: Double {
         switch self {
@@ -178,7 +187,13 @@ public struct Activity: Codable, Hashable, Sendable, Identifiable {
         self.source = source
     }
 
-    /// kcal ≈ MET × kg × hours.
+    /// What this activity adds to the day's goal. A MET value includes resting (1 MET), which the base goal
+    /// already covers – so estimates count without it. Measured active energy counts as it is.
+    public var extraKcal: Double {
+        kcalIsEstimate ? (kcal * (kind.met - 1) / kind.met).rounded() : kcal
+    }
+
+    /// kcal ≈ MET × kg × hours (gross, resting included).
     public static func estimatedKcal(kind: ActivityKind, minutes: Int, weightKg: Double) -> Double {
         (kind.met * weightKg * Double(minutes) / 60).rounded()
     }

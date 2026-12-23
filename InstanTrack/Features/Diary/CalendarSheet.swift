@@ -117,7 +117,7 @@ struct MealDetailSheet: View {
                         Image(uiImage: image).resizable().scaledToFill().frame(maxWidth: .infinity).frame(height: 200)
                             .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
                     }
-                    MealSummaryCard(meal: meal.nutrients, dayBefore: Nutrients(), goals: model.goals)
+                    MealSummaryCard(meal: meal.nutrients, dayBefore: Nutrients(), goals: model.goals(on: LocalDay(meal.date, calendar: model.calendar)))
                     MicrosCard(nutrients: meal.nutrients, expanded: $microsExpanded)
                     CardSection("Lebensmittel") {
                         ForEach(meal.items) { item in

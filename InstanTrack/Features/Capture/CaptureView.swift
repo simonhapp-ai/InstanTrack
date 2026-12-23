@@ -17,7 +17,7 @@ struct PhotoJob: Identifiable {
 /// Home: the big camera with the lens row. Photo · Barcode · Sprechen · Suchen → amount → review.
 struct CaptureView: View {
     @Environment(AppModel.self) private var model
-    @State private var camera = CameraController()
+    private let camera = CameraController.shared
     @State private var speech = SpeechTranscriber()
     @State private var mode: CaptureMode = {
         switch UIPreview.name {
@@ -50,11 +50,16 @@ struct CaptureView: View {
             }
         }
         .background(Theme.cameraBackground)
-        .task { await updateCamera() }
-        .onChange(of: mode) { _, _ in Task { await updateCamera() } }
-        .onChange(of: camera.flashOn) { _, _ in camera.applyTorch() }
+        .onAppear {
+            updateMode()
+            #if DEBUG
+            if UIPreview.name?.hasPrefix("photo") == true, photoJob == nil { photoJob = PhotoJob(image: DemoData.previewPhoto("🍳")) }
+            #endif
+        }
+        .onChange(of: mode) { _, _ in updateMode() }
+        .onChange(of: model.tab) { _, _ in updateMode() }
         .onChange(of: camera.lastBarcode) { _, code in if let code { Task { await lookUp(barcode: code) } } }
-        .onDisappear { camera.stop(); speech.stop() }
+        .onDisappear { speech.stop() }
         .photosPicker(isPresented: $showPicker, selection: $pickedItem, matching: .images)
         .onChange(of: pickedItem) { _, item in Task { await load(item) } }
         .fullScreenCover(item: $photoJob) { job in
@@ -79,9 +84,13 @@ struct CaptureView: View {
 
     @ViewBuilder
     private var cameraLayer: some View {
-        if camera.status == .running {
-            CameraPreview(session: camera.session).ignoresSafeArea()
-        } else {
+        switch camera.status {
+        case .idle, .running:
+            // Stays in place in every mode; speaking and searching only cover it.
+            CameraPreview(camera: camera)
+                .overlay { if mode == .voice || mode == .search { Theme.cameraBackground } }
+                .ignoresSafeArea()
+        case .denied, .unavailable:
             CameraPlaceholder(status: camera.status, mode: mode) { showPicker = true }
         }
     }
@@ -184,10 +193,10 @@ struct CaptureView: View {
     private func shutter() {
         switch mode {
         case .photo:
-            if camera.status == .running {
-                Task { if let image = await camera.capturePhoto() { photoJob = PhotoJob(image: image) } }
-            } else {
-                showPicker = true
+            switch camera.status {
+            case .running: Task { if let image = await camera.capturePhoto() { photoJob = PhotoJob(image: image) } }
+            case .idle: Task { await camera.start() }
+            case .denied, .unavailable: showPicker = true
             }
         case .barcode:
             showBarcodeEntry = true
@@ -198,15 +207,10 @@ struct CaptureView: View {
         }
     }
 
-    private func updateCamera() async {
-        camera.scansBarcodes = mode == .barcode
-        camera.applyTorch()
-        if mode == .photo || mode == .barcode {
-            await camera.start()
-        } else {
-            camera.stop()
-        }
-        if mode != .voice { speech.stop() }
+    /// The camera itself keeps running (see `CameraController`); only what it reacts to changes.
+    private func updateMode() {
+        camera.scansBarcodes = mode == .barcode && model.tab == .capture
+        if mode != .voice || model.tab != .capture { speech.stop() }
     }
 
     private func load(_ item: PhotosPickerItem?) async {

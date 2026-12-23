@@ -14,6 +14,15 @@ final class FakeBackend: SocialBackend {
     var acknowledged: [UUID] = []
     var friendList: [RemoteFriend] = []
     var failSends = false
+    var foods: [RecognizedFood] = []
+    var photoError: Error?
+    var scannedPhotos: [Data] = []
+
+    func recognizeFood(jpeg: Data) async throws -> [RecognizedFood] {
+        scannedPhotos.append(jpeg)
+        if let photoError { throw photoError }
+        return foods
+    }
 
     func restoreSession() async -> (id: UUID, email: String?)? { (me, "me@example.com") }
     func signInWithApple(idToken: String, nonce: String, fullName: String?) async throws -> (id: UUID, email: String?, name: String?) { (me, nil, fullName) }

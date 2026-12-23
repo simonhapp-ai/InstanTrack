@@ -1,4 +1,4 @@
-import Foundation
+import UIKit
 import InstanTrackKit
 
 /// Demo friends (until accounts exist) and the screenshot data set for `-uiPreview`.
@@ -64,12 +64,28 @@ enum DemoData {
         calendar.date(from: DateComponents(year: day.year, month: day.month, day: day.day, hour: hour, minute: 10)) ?? day.date(calendar: calendar)
     }
 
+    #if DEBUG
+    /// A "plate" for the photo preview: goes through the real recognition.
+    static func previewPhoto(_ emoji: String = "🍌") -> UIImage {
+        UIGraphicsImageRenderer(size: CGSize(width: 900, height: 900)).image { context in
+            UIColor(white: 0.95, alpha: 1).setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 900, height: 900))
+            (emoji as NSString).draw(at: CGPoint(x: 110, y: 90), withAttributes: [.font: UIFont.systemFont(ofSize: 600)])
+        }
+    }
+    #endif
+
+    /// Steps for the screenshots of the flexible goal.
+    static func movement(today: LocalDay) -> [String: DayMovement] {
+        [today.description: DayMovement(steps: 7_430, workouts: [])]
+    }
+
     /// Screenshot data: two weeks of my meals with check-ins to the demo friends.
     static func preview(now: Date, calendar: Calendar) -> AppData {
         var data = AppData()
         data.onboardingDone = true
         data.permissionsAsked = true
-        data.profile = BodyProfile(sex: .female, age: 29, heightCm: 168, weightKg: 64, activity: .moderate, goal: .maintain)
+        data.profile = BodyProfile(sex: .female, age: 29, heightCm: 168, weightKg: 64, everyday: .standing, goal: .maintain)
         data.goals = DailyGoals(kcal: 2000, protein: 120, carbs: 220, fat: 66, waterMl: 2250)
         let today = LocalDay(now, calendar: calendar)
         addFriends(to: &data, today: today, now: now, calendar: calendar, historyDays: 14)

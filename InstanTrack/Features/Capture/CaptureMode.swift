@@ -68,7 +68,10 @@ struct ModeCarousel: View {
                     }
                 }
                 .scrollTargetLayout()
+                .frame(height: ring + 8)
             }
+            // The active lens grows a little – never cut it off at the top and bottom.
+            .scrollClipDisabled()
             .contentMargins(.horizontal, (proxy.size.width - item) / 2, for: .scrollContent)
             .scrollTargetBehavior(.viewAligned)
             .scrollPosition(id: $scrolled, anchor: .center)
@@ -116,12 +119,32 @@ struct ModeCarousel: View {
 /// The barcode frame over the camera image.
 struct BarcodeFrame: View {
     var body: some View {
-        RoundedRectangle(cornerRadius: 22, style: .continuous)
-            .strokeBorder(Color.white, style: StrokeStyle(lineWidth: 5, lineCap: .round, dash: [44, 150], dashPhase: 22))
+        Corners(radius: 22, arm: 18)
+            .stroke(Color.white, style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round))
             .frame(width: 280, height: 170)
             .overlay {
                 Rectangle().fill(Theme.teal).frame(height: 3).padding(.horizontal, 26)
             }
             .accessibilityHidden(true)
+    }
+
+    /// Four rounded corners, each with two short arms.
+    nonisolated private struct Corners: Shape {
+        let radius: CGFloat
+        let arm: CGFloat
+
+        func path(in rect: CGRect) -> Path {
+            var path = Path()
+            let corners: [(x: CGFloat, y: CGFloat, dx: CGFloat, dy: CGFloat)] = [
+                (rect.minX, rect.minY, 1, 1), (rect.maxX, rect.minY, -1, 1), (rect.maxX, rect.maxY, -1, -1), (rect.minX, rect.maxY, 1, -1),
+            ]
+            for (x, y, dx, dy) in corners {
+                path.move(to: CGPoint(x: x, y: y + dy * (radius + arm)))
+                path.addLine(to: CGPoint(x: x, y: y + dy * radius))
+                path.addQuadCurve(to: CGPoint(x: x + dx * radius, y: y), control: CGPoint(x: x, y: y))
+                path.addLine(to: CGPoint(x: x + dx * (radius + arm), y: y))
+            }
+            return path
+        }
     }
 }

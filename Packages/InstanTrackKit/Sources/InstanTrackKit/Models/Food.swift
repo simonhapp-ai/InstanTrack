@@ -104,6 +104,20 @@ public enum CaptureOrigin: String, Codable, Sendable {
     case photo, barcode, voice, search, manual
 }
 
+/// What the photo AI said about an amount – kept next to the amount you logged, so corrections can be learned from.
+public struct AmountEstimate: Codable, Hashable, Sendable {
+    public var grams: Double
+    /// Only when the photo leaves a lot of room ("100–220 g").
+    public var low: Double?
+    public var high: Double?
+
+    public init(grams: Double, low: Double? = nil, high: Double? = nil) {
+        self.grams = grams
+        self.low = low
+        self.high = high
+    }
+}
+
 /// One food in a meal: the food (snapshot) and the amount eaten.
 public struct LoggedFood: Codable, Hashable, Sendable, Identifiable {
     public var id: UUID
@@ -112,21 +126,28 @@ public struct LoggedFood: Codable, Hashable, Sendable, Identifiable {
     /// The amount was estimated (photo/voice without a number) – shown as "≈".
     public var amountIsEstimate: Bool
     public var origin: CaptureOrigin
+    public var estimate: AmountEstimate?
 
-    public init(id: UUID = UUID(), food: FoodItem, amount: Double, amountIsEstimate: Bool = false, origin: CaptureOrigin) {
+    public init(id: UUID = UUID(), food: FoodItem, amount: Double, amountIsEstimate: Bool = false, origin: CaptureOrigin,
+                estimate: AmountEstimate? = nil) {
         self.id = id
         self.food = food
         self.amount = amount
         self.amountIsEstimate = amountIsEstimate
         self.origin = origin
+        self.estimate = estimate
     }
 
     public var nutrients: Nutrients { food.nutrients(for: amount) }
 
-    /// "150 g", "≈ 1 Stück (120 g)", "330 ml".
+    /// The amount is a guess with a lot of room – worth a look.
+    public var isUnsure: Bool { amountIsEstimate && estimate?.low != nil && estimate?.high != nil }
+
+    /// "150 g", "≈ 1 Stück (120 g)", "330 ml", "≈ 150 g (100–220)" when the photo leaves room.
     public var amountText: String {
         let unit = food.unit.rawValue
         let base = "\(Int(amount.rounded())) \(unit)"
+        if isUnsure, let low = estimate?.low, let high = estimate?.high { return "≈ \(base) (\(Int(low.rounded()))–\(Int(high.rounded())))" }
         if let portion = food.portions.first(where: { abs($0.amount - amount) < 0.5 }) {
             return (amountIsEstimate ? "≈ " : "") + "1 \(portion.name) · \(base)"
         }

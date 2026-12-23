@@ -16,6 +16,7 @@ struct DiaryView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     WeekStrip(selected: Binding(get: { selected }, set: { day = $0 }))
+                    if model.data.profile != nil && !model.hasFlexibleGoal { FlexibleGoalCard() }
                     DaySummaryCard(day: selected)
                     MicrosCard(nutrients: model.nutrients(on: selected), expanded: $microsExpanded)
                     mealsCard
@@ -39,6 +40,7 @@ struct DiaryView: View {
                 }
                 KeyToolbarItem(placement: .topBarTrailing) { ProfileKey() }
             }
+            .task(id: selected) { await model.refreshMovement(from: selected) }
             .sheet(isPresented: $showCalendar) {
                 CalendarSheet { day = $0 }
             }
@@ -129,22 +131,27 @@ struct DaySummaryCard: View {
 
     var body: some View {
         let eaten = model.nutrients(on: day)
-        let goals = model.goals
+        let budget = model.budget(on: day)
+        let goals = budget.goals
         let kcal = eaten.kcal ?? 0
-        let burned = model.activities(on: day).reduce(0) { $0 + $1.kcal }
         Card {
             HStack(spacing: 18) {
                 ProgressRing(value: kcal / goals.kcal, color: Theme.kcal, lineWidth: 13) {
                     VStack(spacing: 0) {
-                        Text(max(0, goals.kcal - kcal).kcalText).font(.title.weight(.heavy)).monospacedDigit()
-                        Text(kcal <= goals.kcal ? "übrig" : "drüber").font(.caption.weight(.bold)).foregroundStyle(.secondary)
+                        Text(abs(goals.kcal - kcal).kcalText).font(.title.weight(.heavy)).monospacedDigit()
+                        Text(kcal <= goals.kcal ? "kcal übrig" : "kcal drüber").font(.caption.weight(.bold)).foregroundStyle(.secondary)
                     }
                 }
                 .frame(width: 128, height: 128)
-                VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 8) {
+                    if model.hasFlexibleGoal {
+                        summaryLine("Grundziel", budget.base.kcal, symbol: "person.fill", tint: Theme.accent)
+                        summaryLine("Schritte", budget.stepKcal, symbol: "figure.walk", tint: Theme.activity, prefix: "+ ")
+                        summaryLine("Sport", budget.sportKcal, symbol: "dumbbell.fill", tint: Theme.activity, prefix: "+ ")
+                        Rectangle().fill(Theme.border).frame(height: 1.5)
+                    }
                     summaryLine("Ziel", goals.kcal, symbol: "target", tint: Theme.accent)
                     summaryLine("Gegessen", kcal, symbol: "fork.knife", tint: Theme.kcal)
-                    summaryLine("Bewegung", burned, symbol: "flame.fill", tint: Theme.activity)
                 }
             }
             if model.goalMet(on: day) {
@@ -158,12 +165,12 @@ struct DaySummaryCard: View {
         }
     }
 
-    private func summaryLine(_ title: String, _ value: Double, symbol: String, tint: Color) -> some View {
+    private func summaryLine(_ title: String, _ value: Double, symbol: String, tint: Color, prefix: String = "") -> some View {
         HStack(spacing: 8) {
             Image(systemName: symbol).font(.caption.weight(.heavy)).foregroundStyle(tint).frame(width: 18)
-            Text(title).font(.subheadline).foregroundStyle(.secondary)
+            Text(title).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
             Spacer(minLength: 4)
-            Text("\(value.kcalText) kcal").font(.subheadline.weight(.heavy)).monospacedDigit()
+            Text("\(prefix)\(value.kcalText)").font(.subheadline.weight(.heavy)).monospacedDigit().lineLimit(1)
         }
         .accessibilityElement(children: .combine)
     }
@@ -208,11 +215,12 @@ struct WaterCard: View {
 struct ActivityCard: View {
     @Environment(AppModel.self) private var model
     let day: LocalDay
-    @State private var steps: Double?
     @State private var showAdd = false
 
     var body: some View {
         let activities = model.activities(on: day)
+        let steps = model.steps(on: day)
+        let sportSteps = model.budget(on: day).sportSteps
         CardSection(title: "Aktivität") {
             Button { showAdd = true } label: { Label("Sport", systemImage: "plus").font(.subheadline.weight(.bold)) }
                 .foregroundStyle(Theme.accent)
@@ -227,6 +235,9 @@ struct ActivityCard: View {
                         Text("Ziel \(Int(model.data.stepsGoal).formatted())").font(.caption).foregroundStyle(.secondary)
                     }
                     ChunkyProgressBar(value: (steps ?? 0) / model.data.stepsGoal, color: Theme.activity, height: 9)
+                    if model.hasFlexibleGoal && sportSteps > 0 {
+                        Text("Davon ca. \(Int(sportSteps).formatted()) beim Sport – sie zählen dort.").font(.caption2).foregroundStyle(.secondary)
+                    }
                     if steps == nil { Text("Aus Apple Health – wenn erlaubt.").font(.caption2).foregroundStyle(.secondary) }
                 }
             }
@@ -239,15 +250,15 @@ struct ActivityCard: View {
                         Text("\(activity.minutes) min · \(sourceText(activity))").font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Text("\(activity.kcalIsEstimate ? "≈ " : "")\(activity.kcal.kcalText) kcal").font(.subheadline.weight(.heavy)).monospacedDigit()
+                    Text("+ \(activity.extraKcal.kcalText) kcal").font(.subheadline.weight(.heavy)).monospacedDigit()
                 }
-                .contextMenu { Button("Löschen", role: .destructive) { model.deleteActivity(activity.id) } }
+                .contextMenu {
+                    if activity.source != .appleHealth {
+                        Button("Löschen", role: .destructive) { model.deleteActivity(activity.id) }
+                    }
+                }
                 .accessibilityElement(children: .combine)
             }
-        }
-        .task(id: day) {
-            guard UIPreview.name == nil else { steps = 7_430; return }
-            steps = await HealthService.shared.steps(on: day.date(calendar: model.calendar))
         }
         .sheet(isPresented: $showAdd) { AddActivitySheet(day: day) }
     }
@@ -255,7 +266,7 @@ struct ActivityCard: View {
     private func sourceText(_ activity: Activity) -> String {
         switch activity.source {
         case .manual: "geschätzt"
-        case .appleHealth: "Apple Health"
+        case .appleHealth: activity.kcalIsEstimate ? "Apple Health, geschätzt" : "Apple Health"
         case .instanTrain: "aus InstanTrain"
         }
     }
@@ -292,8 +303,9 @@ struct AddActivitySheet: View {
                                 Button { minutes = min(600, minutes + 5) } label: { Image(systemName: "plus").frame(width: 40) }.buttonStyle(.secondary)
                             }
                         }
-                        let kcal = Activity.estimatedKcal(kind: kind, minutes: minutes, weightKg: model.data.profile?.weightKg ?? 70)
-                        Text("≈ \(kcal.kcalText) kcal – geschätzt aus Dauer, Sportart und Gewicht.").font(.caption).foregroundStyle(.secondary)
+                        let gross = Activity.estimatedKcal(kind: kind, minutes: minutes, weightKg: model.data.profile?.weightKg ?? 70)
+                        let extra = Activity(date: .now, kind: kind, minutes: minutes, kcal: gross, kcalIsEstimate: true, source: .manual).extraKcal
+                        Text("≈ + \(extra.kcalText) kcal für dein Tagesziel – geschätzt aus Dauer, Sportart und Gewicht. Was dein Körper in Ruhe verbraucht, steckt schon im Grundziel.").font(.caption).foregroundStyle(.secondary)
                     }
                 }
                 .padding(20)

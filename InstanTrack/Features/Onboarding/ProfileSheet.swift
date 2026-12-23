@@ -28,7 +28,8 @@ struct ProfileSheet: View {
                 VStack(alignment: .leading, spacing: 18) {
                     accountSection
                     GoalSummaryCard(goals: goals)
-                    CardSection("Tagesziel anpassen") {
+                    BodyProfileFields(profile: $profile)
+                    CardSection("Grundziel anpassen") {
                         goalRow("Kalorien", value: $goals.kcal, step: 50, unit: "kcal")
                         goalRow("Eiweiß", value: $goals.protein, step: 5, unit: "g")
                         goalRow("Kohlenhydrate", value: $goals.carbs, step: 5, unit: "g")
@@ -39,16 +40,23 @@ struct ProfileSheet: View {
                     }
                     CardSection("Ziel erreicht heißt") {
                         let rule = model.data.goalRule
-                        Text("Kalorien zwischen \(Int(rule.minKcalFraction * 100)) und \(Int(rule.maxKcalFraction * 100)) % deines Ziels und mindestens \(Int(rule.minProteinFraction * 100)) % Eiweiß.")
+                        Text("Kalorien zwischen \(Int(rule.minKcalFraction * 100)) und \(Int(rule.maxKcalFraction * 100)) % deines Tagesziels (mit Schritten und Sport) und mindestens \(Int(rule.minProteinFraction * 100)) % Eiweiß.")
                             .font(.subheadline)
                         Text("Gilt für deine Flammen mit Freunden.").font(.caption).foregroundStyle(.secondary)
                     }
                     CardSection("KI") {
+                        CardRow(title: "Genaue Foto-Erkennung", subtitle: serverPhotoText) {
+                            Toggle("Genaue Foto-Erkennung", isOn: Binding(get: { model.usesServerPhotos }, set: { model.setPhotoAIConsent($0) }))
+                                .labelsHidden().tint(Theme.teal).disabled(!model.serverPhotosAvailable)
+                        }
+                        CardRow(title: "Foto-Erkennung auf dem iPhone", subtitle: "Immer da, auch ohne Internet – erkennt, was auf dem Teller ist.") {
+                            Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.teal)
+                        }
                         CardRow(title: "Apple Intelligence", subtitle: aiText, showsDivider: false) {
-                            Image(systemName: ai.availability.isReady ? "checkmark.circle.fill" : "xmark.circle")
+                            Image(systemName: ai.availability.isReady ? "checkmark.circle.fill" : "minus.circle")
                                 .foregroundStyle(ai.availability.isReady ? Theme.teal : .secondary)
                         }
-                        Text("Erkennung läuft auf deinem iPhone. Ohne KI funktionieren Barcode, Suche und Sprechen trotzdem.")
+                        Text("Korrigierst du eine Menge, schätzt die App beim nächsten Mal näher an dir – das passiert nur auf deinem iPhone. Ohne die genaue Erkennung bleiben deine Fotos beim Erkennen auf dem iPhone. Hat es Apple Intelligence für Fotos, wird immer das genutzt.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     CardSection("Berechtigungen") {
@@ -75,8 +83,7 @@ struct ProfileSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Sichern") {
-                        model.update(goals: goals)
-                        model.update(profile: profile)
+                        model.update(goals: goals, profile: profile)
                         let newName = name
                         Task { await model.rename(to: newName) }
                         dismiss()
@@ -86,9 +93,11 @@ struct ProfileSheet: View {
             }
             .onAppear {
                 goals = model.goals
-                profile = model.data.profile ?? BodyProfile()
+                profile = model.data.profile ?? BodyProfile(everyday: nil)
                 name = model.account?.displayName ?? ""
             }
+            // New body data → new base goal; opening the sheet itself changes nothing.
+            .onChange(of: profile) { _, new in if new != model.data.profile { goals = GoalCalculator.goals(for: new) } }
             .sheet(isPresented: $showSignIn) { SignInSheet() }
             .sheet(isPresented: $showAddFriend) { AddFriendSheet() }
             .confirmationDialog("Instan-Konto löschen?", isPresented: $confirmDelete, titleVisibility: .visible) {
@@ -101,6 +110,12 @@ struct ProfileSheet: View {
                 Text("Das löscht dein Konto für InstanTrack und InstanTrain – auch deine InstanTrain-Daten in der Cloud. Das kann man nicht rückgängig machen. Dein Tagebuch auf diesem iPhone bleibt.")
             }
         }
+    }
+
+    private var serverPhotoText: String {
+        model.serverPhotosAvailable
+            ? "Schätzt auch die Menge. Dein Essensfoto geht dafür an unseren Server und an Cloudflare (auch USA) und wird dort nicht gespeichert."
+            : "Schätzt auch die Menge. Dafür brauchst du ein Instan-Konto."
     }
 
     @ViewBuilder

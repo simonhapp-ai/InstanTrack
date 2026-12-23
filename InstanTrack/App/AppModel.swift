@@ -29,12 +29,23 @@ final class AppModel {
     /// A friend code from an invite link, waiting for the add-friend sheet.
     var pendingFriendCode: String?
 
+    /// Steps and workouts per day from Apple Health (see `AppModel+Energy`).
+    var movement: [String: DayMovement] = [:]
+    @ObservationIgnored let movementStore: MovementStore?
+    /// Reads one day from Apple Health (nil in previews and tests).
+    @ObservationIgnored var readMovement: ((Date) async -> DayMovement?)?
+
+    /// The daily share of server photo scans is used up until then (`AppModel+PhotoAI`).
+    @ObservationIgnored var serverPhotosPausedUntil = Date.distantPast
+
     @ObservationIgnored private let store: LocalStore
     @ObservationIgnored let calendar = Calendar.current
     @ObservationIgnored var now: () -> Date = { Date() }
 
-    init(store: LocalStore = LocalStore(), data: AppData? = nil, backend: SocialBackend? = nil) {
+    init(store: LocalStore = LocalStore(), data: AppData? = nil, backend: SocialBackend? = nil, movementStore: MovementStore? = nil) {
         self.store = store
+        self.movementStore = movementStore
+        self.movement = movementStore?.load() ?? [:]
         self.data = data ?? store.load()
         self.backend = backend
         backfillSentSlots()
@@ -47,6 +58,7 @@ final class AppModel {
     }
 
     var today: LocalDay { LocalDay(now(), calendar: calendar) }
+    /// The fixed base goal; what counts on a day is `goals(on:)`.
     var goals: DailyGoals { data.goals }
 
     // MARK: Onboarding & settings
@@ -60,8 +72,18 @@ final class AppModel {
     }
 
     func markPermissionsAsked() { mutate { $0.permissionsAsked = true } }
-    func update(goals: DailyGoals) { mutate { $0.goals = goals } }
-    func update(profile: BodyProfile) { mutate { $0.profile = profile } }
+
+    /// New goals count from today: past days keep how they went, so no flame breaks afterwards.
+    func update(goals: DailyGoals, profile: BodyProfile) {
+        let past = loggedDays.filter { $0 < today && data.settledDays[$0.description] == nil }
+        let results = past.map { ($0.description, goalMet(on: $0)) }
+        mutate {
+            for (key, met) in results { $0.settledDays[key] = met }
+            $0.goals = goals
+            $0.profile = profile
+        }
+    }
+
     func setInstanTrainConnected(_ on: Bool) { mutate { $0.instanTrainConnected = on } }
 
     // MARK: Draft (capture → review)
@@ -101,6 +123,7 @@ final class AppModel {
         let meal = Meal(date: date, slot: DaySlot(date: date, calendar: calendar), items: draft, photoFile: photo, sentTo: friendIDs)
         mutate { $0.meals.append(meal) }
         let dayKcal = nutrients(on: today).kcal ?? 0
+        // Friends see the progress against the base goal: the flexible one would reveal steps and workouts from Health.
         let snapshot = CheckInSnapshot(meal: meal, dayKcal: dayKcal, goals: goals)
         let goalJustReached = meal.slot == .evening && goalMet(on: today)
         for id in friendIDs {
@@ -112,11 +135,17 @@ final class AppModel {
         discardDraft()
     }
 
-    func deleteMeal(_ id: UUID) { mutate { $0.meals.removeAll { $0.id == id } } }
+    func deleteMeal(_ id: UUID) {
+        mutate { data in
+            for meal in data.meals where meal.id == id { data.settledDays[LocalDay(meal.date, calendar: calendar).description] = nil }
+            data.meals.removeAll { $0.id == id }
+        }
+    }
 
     func updateMeal(_ meal: Meal) {
         mutate { data in
             if let index = data.meals.firstIndex(where: { $0.id == meal.id }) { data.meals[index] = meal }
+            data.settledDays[LocalDay(meal.date, calendar: calendar).description] = nil
         }
     }
 
@@ -128,7 +157,10 @@ final class AppModel {
 
     func nutrients(on day: LocalDay) -> Nutrients { Nutrients.sum(meals(on: day).map(\.nutrients)) }
 
-    func goalMet(on day: LocalDay) -> Bool { data.goalRule.isMet(nutrients(on: day), goals: goals) }
+    func goalMet(on day: LocalDay) -> Bool {
+        if day < today, let settled = data.settledDays[day.description] { return settled }
+        return data.goalRule.isMet(nutrients(on: day), goals: goals(on: day))
+    }
 
     var loggedDays: Set<LocalDay> { Set(data.meals.map { LocalDay($0.date, calendar: calendar) }) }
     var diaryStreak: Int { DiaryStreak.current(loggedDays: loggedDays, today: today, calendar: calendar) }
@@ -139,7 +171,7 @@ final class AppModel {
         mutate { $0.water[day.description] = max(0, ($0.water[day.description] ?? 0) + ml) }
     }
 
-    func activities(on day: LocalDay) -> [Activity] {
+    func loggedActivities(on day: LocalDay) -> [Activity] {
         data.activities.filter { LocalDay($0.date, calendar: calendar) == day }.sorted { $0.date < $1.date }
     }
 

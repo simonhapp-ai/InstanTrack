@@ -36,7 +36,9 @@ final class SpeechTranscriber {
     private(set) var levels: [Double] = Array(repeating: 0, count: 28)
     private(set) var isOnDevice = false
 
-    @ObservationIgnored private let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "de-DE"))
+    @ObservationIgnored private lazy var recognizer = SFSpeechRecognizer(locale: Locale(identifier: "de-DE"))
+    /// Switching the audio session on and off can take a second – never on the main thread, always in order.
+    nonisolated private static let audioQueue = DispatchQueue(label: "instantrack.audio-session", qos: .userInitiated)
     @ObservationIgnored private var engine: AVAudioEngine?
     @ObservationIgnored private let requests = RequestBox()
     @ObservationIgnored private var task: SFSpeechRecognitionTask?
@@ -77,12 +79,16 @@ final class SpeechTranscriber {
         }
         do {
             committed = transcript
+            try await Self.activateAudioSession()
+            // Left the screen or stopped while the session was starting.
+            guard state == .requesting else { Self.deactivateAudioSession(); return }
             try startAudio()
             startRecognition(with: recognizer)
             state = .listening
             lastActivity = .now
         } catch {
             stopAudio()
+            Self.deactivateAudioSession()
             state = .unavailable("Das Mikrofon konnte nicht gestartet werden.")
         }
     }
@@ -137,9 +143,6 @@ final class SpeechTranscriber {
     // MARK: Audio + recognition
 
     private func startAudio() throws {
-        let session = AVAudioSession.sharedInstance()
-        try session.setCategory(.record, mode: .measurement, options: .duckOthers)
-        try session.setActive(true, options: .notifyOthersOnDeactivation)
         let engine = AVAudioEngine()
         let input = engine.inputNode
         let format = input.outputFormat(forBus: 0)
@@ -196,15 +199,33 @@ final class SpeechTranscriber {
         startRecognition(with: recognizer)
     }
 
+    nonisolated private static func activateAudioSession() async throws {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            audioQueue.async {
+                continuation.resume(with: Result {
+                    let session = AVAudioSession.sharedInstance()
+                    try session.setCategory(.record, mode: .measurement, options: .duckOthers)
+                    try session.setActive(true, options: .notifyOthersOnDeactivation)
+                })
+            }
+        }
+    }
+
+    nonisolated private static func deactivateAudioSession() {
+        audioQueue.async { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
+    }
+
+    /// Does nothing when the microphone is not running – `stop()` is called on every mode and tab change.
     private func stopAudio() {
-        engine?.stop()
-        engine?.inputNode.removeTap(onBus: 0)
-        engine = nil
+        guard let engine else { return }
+        engine.stop()
+        engine.inputNode.removeTap(onBus: 0)
+        self.engine = nil
         generation += 1
         task?.cancel()
         task = nil
         requests.set(nil)
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        Self.deactivateAudioSession()
     }
 
     // MARK: Background callbacks (never main-actor isolated)
