@@ -16,7 +16,7 @@ enum AppleNonce {
 }
 
 /// One Instan account for InstanTrack and InstanTrain: Apple, Google or e-mail.
-/// Only friends and chat need it – the diary works without an account.
+/// Only the AI, friends and chat need it – the diary works without an account.
 struct SignInSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
@@ -32,6 +32,14 @@ struct SignInSheet: View {
     private enum Field { case email, password }
 
     var body: some View {
+        if model.needsAIAnswer {
+            AIConsentPage { dismiss() }.transition(.move(edge: .trailing).combined(with: .opacity))
+        } else {
+            signIn
+        }
+    }
+
+    private var signIn: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
@@ -85,7 +93,7 @@ struct SignInSheet: View {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("Mit dem Fortfahren stimmst du der Datenschutzerklärung zu – auch ausdrücklich, dass Check-ins mit Nährwerten und Essensfotos, die du Freunden schickst, über unseren Server zugestellt werden (Art. 9 DSGVO). Widerruf jederzeit durch Löschen des Kontos.")
                         NavigationLink("Datenschutzerklärung lesen") { PrivacyPolicyView() }.font(.caption.weight(.bold))
-                        Text("Dein Tagebuch bleibt auf dem iPhone. Auf den Server gehen nur dein Name, dein Freundescode und Nachrichten an Freunde – bis ihre App sie abgeholt hat.")
+                        Text("Dein Tagebuch bleibt auf dem iPhone. Auf den Server gehen nur dein Name, dein Profilbild, dein Track Score, dein Freundescode und Nachrichten an Freunde und Gruppen – bis ihre App sie abgeholt hat. Was die KI erkennen soll, geht nur dorthin, wenn du es gleich erlaubst.")
                     }
                     .font(.caption).foregroundStyle(.secondary)
                 }
@@ -97,7 +105,8 @@ struct SignInSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } }
             }
-            .onChange(of: model.account) { _, account in if account != nil { dismiss() } }
+            // Signed in: the one question about the AI follows right here, unless it was answered before.
+            .onChange(of: model.account) { _, account in if account != nil, !model.needsAIAnswer { dismiss() } }
         }
     }
 

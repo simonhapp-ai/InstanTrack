@@ -1,12 +1,12 @@
 import SwiftUI
 import InstanTrackKit
 
-/// Left tab: the logbook – streak, calendar, the day's full summary, water, activity, InstanTrain.
+/// Left tab: the day at a glance – how much is left, what was eaten. Everything else is one line each under "Mehr vom Tag"
+/// and unfolds on tap (one at a time), so nobody faces all numbers at once.
 struct DiaryView: View {
     @Environment(AppModel.self) private var model
     @State private var day: LocalDay?
     @State private var showCalendar = UIPreview.name == "calendar"
-    @State private var microsExpanded = false
     @State private var editingMeal: Meal?
 
     private var selected: LocalDay { day ?? model.today }
@@ -18,11 +18,8 @@ struct DiaryView: View {
                     WeekStrip(selected: Binding(get: { selected }, set: { day = $0 }))
                     if model.data.profile != nil && !model.hasFlexibleGoal { FlexibleGoalCard() }
                     DaySummaryCard(day: selected)
-                    MicrosCard(nutrients: model.nutrients(on: selected), expanded: $microsExpanded)
                     mealsCard
-                    WaterCard(day: selected)
-                    ActivityCard(day: selected)
-                    InstanTrainCard()
+                    DayExtrasCard(day: selected)
                 }
                 .padding(.horizontal, 20)
                 .padding(.bottom, 24)
@@ -31,19 +28,17 @@ struct DiaryView: View {
             .navigationTitle(selected == model.today ? "Heute" : selected.date(calendar: model.calendar).formatted(.dateTime.weekday(.wide).day().month(.wide)))
             .navigationBarTitleDisplayMode(.large)
             .toolbar {
-                // Calendar and your own flame side by side, profile top right – each its own key.
-                KeyToolbarItem(placement: .topBarLeading) {
-                    IconKey(symbol: "calendar", label: "Kalender", tint: Theme.accent) { showCalendar = true }
-                }
                 KeyToolbarItem(placement: .topBarLeading) {
                     StreakKey(count: model.diaryStreak, todayDone: !model.meals(on: model.today).isEmpty) { showCalendar = true }
                 }
-                KeyToolbarItem(placement: .topBarTrailing) { ProfileKey() }
+                ProfileToolbarItem(needsAttention: !model.openPoints.isEmpty)
             }
             .task(id: selected) { await model.refreshMovement(from: selected) }
             .sheet(isPresented: $showCalendar) {
                 CalendarSheet { day = $0 }
             }
+            .onAppear { if UIPreview.name == "diary-past" { day = model.today.adding(days: -12) } }
+            .onAppear { if UIPreview.name == "diary-meal" { editingMeal = model.meals(on: model.today).first } }
             .sheet(item: $editingMeal) { meal in MealDetailSheet(meal: meal) }
         }
     }
@@ -51,13 +46,33 @@ struct DiaryView: View {
     private var mealsCard: some View {
         let meals = model.meals(on: selected)
         return CardSection("Mahlzeiten") {
-            if meals.isEmpty {
-                EmptyHint(symbol: "camera.fill", title: "Noch nichts eingetragen", message: "Tippe unten auf Erfassen – ein Foto reicht.")
-            }
+            // Always all three with a "+": the way to add something later is the same as for today.
             ForEach(DaySlot.allCases, id: \.self) { slot in
                 let inSlot = meals.filter { $0.slot == slot }
-                if !inSlot.isEmpty {
-                    Label(slot.title, systemImage: slot.symbol).font(.caption.weight(.heavy)).foregroundStyle(.secondary)
+                if inSlot.isEmpty {
+                    Button { model.startMeal(slot, on: selected) } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: slot.symbol).font(.headline.weight(.bold)).foregroundStyle(.secondary).frame(width: 28)
+                            Text(slot.title).font(.headline)
+                            Spacer()
+                            Image(systemName: "plus").font(.headline.weight(.heavy)).foregroundStyle(Theme.accent)
+                        }
+                        .padding(.horizontal, 14).frame(maxWidth: .infinity, minHeight: 52)
+                    }
+                    .buttonStyle(.tile(selected: false, corner: 14))
+                    .accessibilityLabel(selected == model.today ? "\(slot.title) eintragen" : "\(slot.title) nachtragen")
+                } else {
+                    HStack {
+                        Label(slot.title, systemImage: slot.symbol).font(.subheadline.weight(.heavy)).foregroundStyle(.secondary)
+                        Spacer()
+                        Button { model.startMeal(slot, on: selected) } label: {
+                            Image(systemName: "plus").font(.subheadline.weight(.heavy)).foregroundStyle(Theme.accent)
+                                .frame(width: 34, height: 34).background(Circle().fill(Theme.accentSoft))
+                                .frame(width: 44, height: 44).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Mehr zu \(slot.title) eintragen")
+                    }
                     ForEach(inSlot) { meal in
                         Button { editingMeal = meal } label: { MealRow(meal: meal) }.buttonStyle(.plain)
                     }
@@ -67,36 +82,41 @@ struct DiaryView: View {
     }
 }
 
+extension Meal {
+    /// The time it was logged; for something added later that would be the wrong time.
+    var whenText: String { isAddedLater() ? "nachgetragen" : date.formatted(date: .omitted, time: .shortened) }
+}
+
 struct MealRow: View {
     let meal: Meal
 
     var body: some View {
         HStack(spacing: 12) {
-            if let image = PhotoStore.image(meal.photoFile) {
+            if let image = PhotoStore.thumbnail(meal.photoFile) {
                 Image(uiImage: image).resizable().scaledToFill().frame(width: 48, height: 48)
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             } else {
-                Text(meal.items.first?.food.emoji ?? "🍽️").font(.title2).frame(width: 48, height: 48)
+                FoodIcon(emoji: meal.items.first?.food.emoji ?? "", name: meal.items.first?.food.name ?? "?", size: 22).frame(width: 48, height: 48)
                     .background(RoundedRectangle(cornerRadius: 12).fill(Theme.background))
             }
             VStack(alignment: .leading, spacing: 3) {
                 Text(meal.title).font(.headline).lineLimit(1)
                 HStack(spacing: 6) {
-                    Text(meal.date.formatted(date: .omitted, time: .shortened)).font(.caption).foregroundStyle(.secondary)
+                    Text(meal.whenText).font(.caption).foregroundStyle(.secondary)
                     if !meal.sentTo.isEmpty {
                         Label("\(meal.sentTo.count)", systemImage: "paperplane.fill").font(.caption.weight(.bold)).foregroundStyle(Theme.accent)
                     }
                 }
             }
             Spacer()
-            Text("\((meal.nutrients.kcal ?? 0).kcalText) kcal").font(.subheadline.weight(.heavy)).monospacedDigit()
+            Text("\(meal.nutrients.kcal?.kcalText ?? "–") kcal").font(.subheadline.weight(.heavy)).monospacedDigit()
         }
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
 }
 
-/// Seven days around the selected one – tap to switch.
+/// The last seven days – tap to switch (diary, and the day of a meal when sending).
 struct WeekStrip: View {
     @Environment(AppModel.self) private var model
     @Binding var selected: LocalDay
@@ -124,18 +144,20 @@ struct WeekStrip: View {
     }
 }
 
-/// The day's whole summary table: kcal ring, remaining, macros vs goal, burned.
+/// The one card that matters: what is left today, eaten of goal, the three macros. How the goal comes about unfolds.
 struct DaySummaryCard: View {
     @Environment(AppModel.self) private var model
     let day: LocalDay
+    @State private var showsGoal = false
 
     var body: some View {
-        let eaten = model.nutrients(on: day)
+        // Nothing logged is really zero, not unknown.
+        let eaten = model.meals(on: day).isEmpty ? Nutrients(kcal: 0, protein: 0, carbs: 0, fat: 0) : model.nutrients(on: day)
         let budget = model.budget(on: day)
         let goals = budget.goals
         let kcal = eaten.kcal ?? 0
         Card {
-            HStack(spacing: 18) {
+            HStack(spacing: 20) {
                 ProgressRing(value: kcal / goals.kcal, color: Theme.kcal, lineWidth: 13) {
                     VStack(spacing: 0) {
                         Text(abs(goals.kcal - kcal).kcalText).font(.title.weight(.heavy)).monospacedDigit()
@@ -143,17 +165,19 @@ struct DaySummaryCard: View {
                     }
                 }
                 .frame(width: 128, height: 128)
-                VStack(alignment: .leading, spacing: 8) {
-                    if model.hasFlexibleGoal {
-                        summaryLine("Grundziel", budget.base.kcal, symbol: "person.fill", tint: Theme.accent)
-                        summaryLine("Schritte", budget.stepKcal, symbol: "figure.walk", tint: Theme.activity, prefix: "+ ")
-                        summaryLine("Sport", budget.sportKcal, symbol: "dumbbell.fill", tint: Theme.activity, prefix: "+ ")
-                        Rectangle().fill(Theme.border).frame(height: 1.5)
+                VStack(alignment: .leading, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("Gegessen").font(.subheadline).foregroundStyle(.secondary)
+                        Text("\(kcal.kcalText) kcal").font(.title3.weight(.heavy)).monospacedDigit()
                     }
-                    summaryLine("Ziel", goals.kcal, symbol: "target", tint: Theme.accent)
-                    summaryLine("Gegessen", kcal, symbol: "fork.knife", tint: Theme.kcal)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("Tagesziel").font(.subheadline).foregroundStyle(.secondary)
+                        Text("\(goals.kcal.kcalText) kcal").font(.title3.weight(.heavy)).monospacedDigit()
+                    }
                 }
+                Spacer(minLength: 0)
             }
+            .accessibilityElement(children: .combine)
             if model.goalMet(on: day) {
                 Label("Tagesziel erreicht", systemImage: "checkmark.seal.fill").font(.subheadline.weight(.heavy)).foregroundStyle(Theme.teal)
             }
@@ -161,6 +185,18 @@ struct DaySummaryCard: View {
                 MacroColumn(title: "Eiweiß", value: eaten.protein, goal: goals.protein, color: Theme.protein)
                 MacroColumn(title: "Kohlenh.", value: eaten.carbs, goal: goals.carbs, color: Theme.carbs)
                 MacroColumn(title: "Fett", value: eaten.fat, goal: goals.fat, color: Theme.fat)
+            }
+            if model.hasFlexibleGoal {
+                Rectangle().fill(Theme.border).frame(height: 1.5)
+                FoldHeader(symbol: "target", tint: Theme.accent, title: "So entsteht dein Ziel",
+                           detail: budget.stepKcal + budget.sportKcal > 0 ? "+ \((budget.stepKcal + budget.sportKcal).kcalText) kcal durch Bewegung" : "Grundziel, wächst mit Bewegung",
+                           isOpen: showsGoal) { showsGoal.toggle() }
+                if showsGoal {
+                    summaryLine("Grundziel", budget.base.kcal, symbol: "person.fill", tint: Theme.accent)
+                    summaryLine(budget.stepsAreEstimate ? "Schritte, geschätzt" : "Schritte", budget.stepKcal, symbol: "figure.walk", tint: Theme.activity, prefix: "+ ")
+                    summaryLine("Sport", budget.sportKcal, symbol: "dumbbell.fill", tint: Theme.activity, prefix: "+ ")
+                    summaryLine("Tagesziel", goals.kcal, symbol: "target", tint: Theme.accent, prefix: "= ")
+                }
             }
         }
     }
@@ -170,49 +206,89 @@ struct DaySummaryCard: View {
             Image(systemName: symbol).font(.caption.weight(.heavy)).foregroundStyle(tint).frame(width: 18)
             Text(title).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
             Spacer(minLength: 4)
-            Text("\(prefix)\(value.kcalText)").font(.subheadline.weight(.heavy)).monospacedDigit().lineLimit(1)
+            Text("\(prefix)\(value.kcalText) kcal").font(.subheadline.weight(.heavy)).monospacedDigit().lineLimit(1)
         }
         .accessibilityElement(children: .combine)
     }
 }
 
-/// Glasses of water: one tap per glass, long-press to remove one.
-struct WaterCard: View {
+/// Water, movement and micronutrients: one line each with the value that counts; a tap unfolds one of them.
+struct DayExtrasCard: View {
+    private enum Extra { case water, movement, micros }
+
     @Environment(AppModel.self) private var model
     let day: LocalDay
-    private let glass: Double = 250
+    @State private var open: Extra? = UIPreview.name == "diary-water" ? .water : UIPreview.name == "diary-movement" ? .movement : nil
 
     var body: some View {
-        let ml = model.water(on: day)
-        let goal = model.goals.waterMl
-        let glasses = Int((goal / glass).rounded(.up))
-        let filled = Int((ml / glass).rounded(.down))
-        CardSection(title: "Wasser") {
-            Text("\(String(format: "%.2f", ml / 1000).replacingOccurrences(of: ".", with: ",")) / \(String(format: "%.1f", goal / 1000).replacingOccurrences(of: ".", with: ",")) l")
-                .font(.subheadline.weight(.heavy)).monospacedDigit().foregroundStyle(Theme.water)
-        } content: {
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 5), spacing: 10) {
-                ForEach(0..<max(glasses, filled + 1), id: \.self) { index in
-                    let full = index < filled
-                    Button {
-                        withAnimation(Theme.Motion.standard) { model.addWater(full && index == filled - 1 ? -glass : glass, on: day) }
-                    } label: {
-                        Image(systemName: full ? "drop.fill" : "drop")
-                            .font(.system(size: 22, weight: .bold))
-                            .foregroundStyle(full ? Color.white : Theme.water)
-                            .frame(maxWidth: .infinity, minHeight: 46)
-                    }
-                    .buttonStyle(.chunky(full ? .water : .neutral))
-                    .accessibilityLabel(full ? "Glas \(index + 1) getrunken" : "Glas Wasser hinzufügen")
-                }
+        let nutrients = model.nutrients(on: day)
+        let micros = MicroRanking.all(nutrients)
+        let budget = model.budget(on: day)
+        CardSection("Mehr vom Tag") {
+            HStack(spacing: 10) {
+                FoldHeader(symbol: "drop.fill", tint: Theme.water, title: "Wasser",
+                           detail: "\(liters(model.water(on: day))) von \(liters(model.goals.waterMl)) l", isOpen: open == .water) { toggle(.water) }
+                Button { withAnimation(Theme.Motion.standard) { model.addWater(WaterGlasses.glass, on: day) } } label: { Label("Glas", systemImage: "plus") }
+                    .buttonStyle(.chunky(.water))
+                    .accessibilityLabel("Ein Glas Wasser hinzufügen")
             }
-            Text("Tippe ein Glas pro 250 ml – das letzte volle Glas nimmt eins weg.").font(.caption2).foregroundStyle(.secondary)
+            if open == .water { WaterGlasses(day: day) }
+            divider
+            FoldHeader(symbol: "figure.walk", tint: Theme.activity, title: "Bewegung",
+                       detail: movement(budget), isOpen: open == .movement) { toggle(.movement) }
+            if open == .movement { MovementDetails(day: day) }
+            divider
+            FoldHeader(symbol: "pills.fill", tint: Theme.fat, title: "Vitamine & Mineralstoffe",
+                       detail: micros.isEmpty ? "Noch keine Werte" : "\(micros.count { $0.fraction >= 1 }) von \(micros.count) gedeckt",
+                       isOpen: open == .micros, canOpen: !micros.isEmpty) { toggle(.micros) }
+            if open == .micros, !micros.isEmpty { MicroList(nutrients: nutrients) }
         }
+    }
+
+    private var divider: some View { Rectangle().fill(Theme.border).frame(height: 1.5) }
+
+    private func toggle(_ extra: Extra) { open = open == extra ? nil : extra }
+
+    private func movement(_ budget: EnergyBudget) -> String {
+        let steps = model.steps(on: day).map { "\(Int($0).formatted()) Schritte" }
+        let sport = model.activities(on: day).reduce(0) { $0 + $1.minutes }
+        let parts = [steps, sport > 0 ? "\(sport) min Sport" : nil].compactMap { $0 }
+        return parts.isEmpty ? "Schritte und Sport" : parts.joined(separator: " · ")
+    }
+
+    private func liters(_ ml: Double) -> String { (ml / 1000).formatted(.number.precision(.fractionLength(0...2)).locale(Locale(identifier: "de_DE"))) }
+}
+
+/// One drop per glass: tap an empty one = drunk, the last full one = take it back.
+struct WaterGlasses: View {
+    @Environment(AppModel.self) private var model
+    let day: LocalDay
+    static let glass: Double = 250
+
+    var body: some View {
+        let glasses = Int((model.goals.waterMl / Self.glass).rounded(.up))
+        let filled = Int((model.water(on: day) / Self.glass).rounded(.down))
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 5), spacing: 10) {
+            ForEach(0..<max(glasses, filled + 1), id: \.self) { index in
+                let full = index < filled
+                Button {
+                    withAnimation(Theme.Motion.standard) { model.addWater(full && index == filled - 1 ? -Self.glass : Self.glass, on: day) }
+                } label: {
+                    Image(systemName: full ? "drop.fill" : "drop")
+                        .font(.system(size: 22, weight: .bold))
+                        .foregroundStyle(full ? Color.white : Theme.water)
+                        .frame(maxWidth: .infinity, minHeight: 46)
+                }
+                .buttonStyle(.chunky(full ? .water : .neutral))
+                .accessibilityLabel(full ? "Glas \(index + 1) getrunken" : "Glas Wasser hinzufügen")
+            }
+        }
+        Text("Ein Tropfen ist ein Glas mit 250 ml. Tippe das letzte volle an, um es wieder wegzunehmen.").font(.caption).foregroundStyle(.secondary)
     }
 }
 
 /// Steps (Apple Health), sports (manual or InstanTrain) and burned energy.
-struct ActivityCard: View {
+struct MovementDetails: View {
     @Environment(AppModel.self) private var model
     let day: LocalDay
     @State private var showAdd = false
@@ -221,12 +297,8 @@ struct ActivityCard: View {
         let activities = model.activities(on: day)
         let steps = model.steps(on: day)
         let sportSteps = model.budget(on: day).sportSteps
-        CardSection(title: "Aktivität") {
-            Button { showAdd = true } label: { Label("Sport", systemImage: "plus").font(.subheadline.weight(.bold)) }
-                .foregroundStyle(Theme.accent)
-        } content: {
+        VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 14) {
-                IconTile(symbol: "figure.walk", tint: Theme.activity, size: 44)
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
                         Text(steps.map { Int($0).formatted() } ?? "–").font(.headline.weight(.heavy)).monospacedDigit()
@@ -238,7 +310,12 @@ struct ActivityCard: View {
                     if model.hasFlexibleGoal && sportSteps > 0 {
                         Text("Davon ca. \(Int(sportSteps).formatted()) beim Sport – sie zählen dort.").font(.caption2).foregroundStyle(.secondary)
                     }
-                    if steps == nil { Text("Aus Apple Health – wenn erlaubt.").font(.caption2).foregroundStyle(.secondary) }
+                    if steps == nil {
+                        Text(model.budget(on: day).stepsAreEstimate
+                             ? "Apple Health liefert keine Schritte. Dein Ziel rechnet deshalb mit rund \(Int(EnergyBudget.typicalSteps).formatted()) am Tag."
+                             : "Aus Apple Health – wenn erlaubt.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                 }
             }
             ForEach(activities) { activity in
@@ -251,14 +328,17 @@ struct ActivityCard: View {
                     }
                     Spacer()
                     Text("+ \(activity.extraKcal.kcalText) kcal").font(.subheadline.weight(.heavy)).monospacedDigit()
-                }
-                .contextMenu {
                     if activity.source != .appleHealth {
-                        Button("Löschen", role: .destructive) { model.deleteActivity(activity.id) }
+                        Button { withAnimation(Theme.Motion.standard) { model.deleteActivity(activity.id) } } label: {
+                            Image(systemName: "trash").font(.subheadline.weight(.bold)).foregroundStyle(Theme.negative).frame(width: 36, height: 44)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("\(activity.kind.title) löschen")
                     }
                 }
-                .accessibilityElement(children: .combine)
             }
+            Button { showAdd = true } label: { Label("Sport eintragen", systemImage: "plus").frame(maxWidth: .infinity) }
+                .buttonStyle(.secondary)
         }
         .sheet(isPresented: $showAdd) { AddActivitySheet(day: day) }
     }
@@ -321,31 +401,25 @@ struct AddActivitySheet: View {
             }
         }
         .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
     }
 }
 
-/// The box that connects the two Instan apps.
+/// The second Instan app. The connection does not exist yet, so nothing here pretends it does.
 struct InstanTrainCard: View {
-    @Environment(AppModel.self) private var model
-
     var body: some View {
         Card {
             HStack(spacing: 14) {
                 IconTile(symbol: "dumbbell.fill", tint: Theme.water, size: 48)
                 VStack(alignment: .leading, spacing: 3) {
                     Text("InstanTrain").font(.headline)
-                    Text(model.data.instanTrainConnected ? "Verbunden – deine Trainings erscheinen hier automatisch."
-                                                         : "Verbinde deine Trainings-App: Workouts und Kalorien kommen von selbst.")
+                    Text("Bald kommen deine Trainings von dort ins Tagebuch. Bis dahin zählen Apple Health und was du selbst einträgst.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 4)
+                SourceTag(text: "bald")
             }
-            if model.data.instanTrainConnected {
-                Button("Trennen") { model.setInstanTrainConnected(false) }.buttonStyle(.secondary)
-            } else {
-                Button("Verbinden") { model.setInstanTrainConnected(true) }.buttonStyle(.chunky(.water, size: .large))
-                Text("Funktioniert, sobald beide Apps dasselbe Instan-Konto nutzen.").font(.caption2).foregroundStyle(.secondary)
-            }
+            .accessibilityElement(children: .combine)
         }
     }
 }

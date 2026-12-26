@@ -17,6 +17,24 @@ public struct LocalDay: Codable, Hashable, Comparable, Sendable, CustomStringCon
         self.init(year: parts.year ?? 2000, month: parts.month ?? 1, day: parts.day ?? 1)
     }
 
+    /// From `description` ("2026-12-08").
+    public init?(_ text: String) {
+        let parts = text.split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 3, (1...12).contains(parts[1]), (1...31).contains(parts[2]) else { return nil }
+        self.init(year: parts[0], month: parts[1], day: parts[2])
+    }
+
+    /// The day someone means at that moment: until 4 in the morning it is still the evening before.
+    public static func running(at date: Date, calendar: Calendar = .current) -> LocalDay {
+        let today = LocalDay(date, calendar: calendar)
+        return calendar.component(.hour, from: date) < 4 ? today.adding(days: -1, calendar: calendar) : today
+    }
+
+    /// Whether something logged at `date` for this day is live. Everything older is added later and changes no flame.
+    public func isLive(at date: Date, calendar: Calendar = .current) -> Bool {
+        self >= .running(at: date, calendar: calendar) && self <= LocalDay(date, calendar: calendar)
+    }
+
     public func date(calendar: Calendar = .current) -> Date {
         calendar.date(from: DateComponents(year: year, month: month, day: day, hour: 12)) ?? .distantPast
     }
@@ -40,11 +58,11 @@ public struct LocalDay: Codable, Hashable, Comparable, Sendable, CustomStringCon
     public var description: String { String(format: "%04d-%02d-%02d", year, month, day) }
 }
 
-/// The three check-ins of a day.
+/// The three meals of a day. You choose the meal when sending; the time of day only suggests one.
 public enum DaySlot: String, Codable, CaseIterable, Comparable, Sendable {
     case morning, midday, evening
 
-    /// Morning until 11:00, midday until 17:00, then evening (night snacks count for the evening).
+    /// The suggestion: breakfast until 11:00, midday until 17:00, then evening.
     public init(date: Date, calendar: Calendar = .current) {
         let hour = calendar.component(.hour, from: date)
         switch hour {
@@ -56,11 +74,14 @@ public enum DaySlot: String, Codable, CaseIterable, Comparable, Sendable {
 
     public var title: String {
         switch self {
-        case .morning: "Morgen"
+        case .morning: "Frühstück"
         case .midday: "Mittag"
         case .evening: "Abend"
         }
     }
+
+    /// "Frühstücks-Check-in"
+    public var checkInTitle: String { "\(title)s-Check-in" }
 
     public var symbol: String {
         switch self {
@@ -78,7 +99,10 @@ public enum DaySlot: String, Codable, CaseIterable, Comparable, Sendable {
 /// A logbook entry = a check-in: what was eaten, optionally a photo, and who got it.
 public struct Meal: Codable, Hashable, Sendable, Identifiable {
     public var id: UUID
+    /// When it was logged.
     public var date: Date
+    /// The day it belongs to, if that is not the day of `date` (added later, or a late dinner after midnight).
+    public var forDay: LocalDay?
     public var slot: DaySlot
     public var items: [LoggedFood]
     /// File name in the app's photo folder (stays on the device until sent).
@@ -86,9 +110,10 @@ public struct Meal: Codable, Hashable, Sendable, Identifiable {
     public var sentTo: [UUID]
     public var note: String?
 
-    public init(id: UUID = UUID(), date: Date, slot: DaySlot, items: [LoggedFood], photoFile: String? = nil,
+    public init(id: UUID = UUID(), date: Date, forDay: LocalDay? = nil, slot: DaySlot, items: [LoggedFood], photoFile: String? = nil,
                 sentTo: [UUID] = [], note: String? = nil) {
         self.id = id
+        self.forDay = forDay
         self.date = date
         self.slot = slot
         self.items = items
@@ -96,6 +121,10 @@ public struct Meal: Codable, Hashable, Sendable, Identifiable {
         self.sentTo = sentTo
         self.note = note
     }
+
+    public func day(calendar: Calendar = .current) -> LocalDay { forDay ?? LocalDay(date, calendar: calendar) }
+    /// Logged after its day was over: complete in the diary, but it changes no flame.
+    public func isAddedLater(calendar: Calendar = .current) -> Bool { !day(calendar: calendar).isLive(at: date, calendar: calendar) }
 
     public var nutrients: Nutrients { Nutrients.sum(items.map(\.nutrients)) }
 

@@ -27,6 +27,10 @@ public struct WireMessage: Codable, Hashable, Sendable {
         public var dayProgress: Double?
         public var items: [CheckInSnapshot.Item]?
         public var moreItems: Int?
+        /// `CaptureOrigin` as text: an unknown one from a newer app must not spoil the message.
+        public var origin: String?
+        /// "2026-12-25" – only when the meal belongs to the day before it was sent.
+        public var day: String?
         /// Reaction: the message, the emoji (nil = taken back) and who wrote the message.
         public var target: UUID?
         public var emoji: String?
@@ -34,7 +38,7 @@ public struct WireMessage: Codable, Hashable, Sendable {
 
         public init(text: String? = nil, slot: DaySlot? = nil, title: String? = nil, emojis: String? = nil, kcal: Double? = nil,
                     protein: Double? = nil, carbs: Double? = nil, fat: Double? = nil, dayProgress: Double? = nil,
-                    items: [CheckInSnapshot.Item]? = nil, moreItems: Int? = nil, target: UUID? = nil, emoji: String? = nil,
+                    items: [CheckInSnapshot.Item]? = nil, moreItems: Int? = nil, origin: String? = nil, day: String? = nil, target: UUID? = nil, emoji: String? = nil,
                     author: UUID? = nil) {
             self.text = text
             self.slot = slot
@@ -47,13 +51,15 @@ public struct WireMessage: Codable, Hashable, Sendable {
             self.dayProgress = dayProgress
             self.items = items
             self.moreItems = moreItems
+            self.origin = origin
+            self.day = day
             self.target = target
             self.emoji = emoji
             self.author = author
         }
 
         enum CodingKeys: String, CodingKey {
-            case text, slot, title, emojis, kcal, protein, carbs, fat, items, target, emoji, author
+            case text, slot, title, emojis, kcal, protein, carbs, fat, items, origin, day, target, emoji, author
             case dayProgress = "day_progress"
             case moreItems = "more_items"
         }
@@ -108,7 +114,7 @@ public struct WireMessage: Codable, Hashable, Sendable {
             kind = "check_in"
             body = Body(slot: s.slot, title: String(s.title.prefix(120)), emojis: String(s.emojis.prefix(16)), kcal: s.kcal,
                         protein: s.protein, carbs: s.carbs, fat: s.fat, dayProgress: s.dayProgress,
-                        items: s.items.map { Array($0.prefix(CheckInSnapshot.maxItems)) }, moreItems: s.moreItems)
+                        items: s.items.map { Array($0.prefix(CheckInSnapshot.maxItems)) }, moreItems: s.moreItems, origin: s.origin?.rawValue, day: s.day?.description)
             hasPhoto = s.photoFile != nil
         case .goalReached:
             kind = "goal_reached"
@@ -168,7 +174,8 @@ public struct WireMessage: Codable, Hashable, Sendable {
                                             kcal: body.kcal, protein: body.protein, carbs: body.carbs, fat: body.fat,
                                             dayProgress: max(0, body.dayProgress ?? 0), photoFile: photoFile,
                                             items: body.items.map { Array($0.prefix(CheckInSnapshot.maxItems)) },
-                                            moreItems: body.moreItems.flatMap { $0 > 0 ? $0 : nil }))
+                                            moreItems: body.moreItems.flatMap { $0 > 0 ? $0 : nil },
+                                            origin: body.origin.flatMap(CaptureOrigin.init), day: body.day.flatMap { LocalDay($0) }))
         case "goal_reached":
             kind = .goalReached
         default:
@@ -179,7 +186,7 @@ public struct WireMessage: Codable, Hashable, Sendable {
 }
 
 /// Snapchat-like chats: a message is there until it was seen and the chat is closed – unless it was saved.
-/// Received messages wait unopened (tap to open); sent ones count as seen once they were shown.
+/// Received check-ins wait unopened (big cards); messages and sent ones count as seen once the chat showed them.
 public enum ChatRetention {
     /// What remains after closing the chat `friendID` (a friend's or a group's id; or after a restart, for every chat: `friendID` nil).
     public static func afterClosing(_ messages: [ChatMessage], friendID: UUID?) -> [ChatMessage] {
@@ -188,23 +195,20 @@ public enum ChatRetention {
             return message.saved || message.openedAt == nil
         }
     }
-
-    /// Photo files that only belonged to removed *received* messages (sent ones show the diary's meal photo).
-    public static func orphanedPhotos(before: [ChatMessage], after: [ChatMessage]) -> Set<String> {
-        let kept = Set(after.compactMap(\.photoFile))
-        return Set(before.filter { !$0.fromMe }.compactMap(\.photoFile)).subtracting(kept)
-    }
 }
 
 /// The friend's side of a flame, recorded when their messages arrive (the messages themselves may vanish).
 public enum FlameLog {
+    /// The day a check-in counts for: the day it was sent, or the evening before when it says so. Nothing older – what is
+    /// added later changes no flame, whatever a message claims.
+    public static func day(of snapshot: CheckInSnapshot, sent date: Date, calendar: Calendar = .current) -> LocalDay {
+        let sent = LocalDay(date, calendar: calendar)
+        return snapshot.day == sent.adding(days: -1, calendar: calendar) ? sent.adding(days: -1, calendar: calendar) : sent
+    }
+
     /// Updates the day record for a received (`fromMe == false`) or sent message.
     public static func record(_ message: ChatMessage, in days: inout [String: PersonDay], calendar: Calendar = .current) {
-        let key = LocalDay(message.date, calendar: calendar).description
-        switch message.kind {
-        case .checkIn(let snapshot): days[key, default: PersonDay()].sentSlots.insert(snapshot.slot)
-        case .goalReached: days[key, default: PersonDay()].goalMet = true
-        case .text, .reacted: break
-        }
+        guard case .checkIn(let snapshot) = message.kind else { return }
+        days[day(of: snapshot, sent: message.date, calendar: calendar).description, default: PersonDay()].sentSlots.insert(snapshot.slot)
     }
 }

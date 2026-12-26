@@ -13,9 +13,9 @@ struct CalendarSheet: View {
             ScrollView {
                 VStack(spacing: 18) {
                     HStack(spacing: 12) {
-                        streakTile(value: model.diaryStreak, title: "Aktuelle Serie", tint: Theme.flame, symbol: "flame.fill")
-                        streakTile(value: DiaryStreak.longest(loggedDays: model.loggedDays, calendar: model.calendar),
-                                   title: "Längste Serie", tint: Theme.gold, symbol: "trophy.fill")
+                        streakTile(value: model.diaryStreak, title: "Aktuelle Serie") { Flame3D(size: 52, lit: model.diaryStreak > 0) }
+                        streakTile(value: DiaryStreak.longest(loggedDays: model.streakDays, calendar: model.calendar),
+                                   title: "Längste Serie") { Trophy3D(size: 52) }
                     }
                     Card {
                         HStack {
@@ -38,7 +38,7 @@ struct CalendarSheet: View {
                 .padding(20)
             }
             .background(Theme.background)
-            .navigationTitle("Kalender")
+            .navigationTitle("Serie & Kalender")
             .navigationBarTitleDisplayMode(.inline)
             .doneButton { dismiss() }
         }
@@ -84,9 +84,9 @@ struct CalendarSheet: View {
         }
     }
 
-    private func streakTile(value: Int, title: String, tint: Color, symbol: String) -> some View {
+    private func streakTile(value: Int, title: String, @ViewBuilder icon: () -> some View) -> some View {
         Card {
-            Image(systemName: symbol).font(.title2.weight(.bold)).foregroundStyle(tint)
+            icon()
             Text("\(value) \(value == 1 ? "Tag" : "Tage")").font(.title2.weight(.heavy)).monospacedDigit()
             Text(title).font(.caption).foregroundStyle(.secondary)
         }
@@ -108,39 +108,57 @@ struct MealDetailSheet: View {
     @State var meal: Meal
     @State private var editing: LoggedFood?
     @State private var microsExpanded = false
+    @State private var isSearching = false
 
     var body: some View {
         NavigationStack {
+            ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    if let image = PhotoStore.image(meal.photoFile) {
+                    if let image = PhotoStore.thumbnail(meal.photoFile) {
                         Image(uiImage: image).resizable().scaledToFill().frame(maxWidth: .infinity).frame(height: 200)
                             .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
                     }
-                    MealSummaryCard(meal: meal.nutrients, dayBefore: Nutrients(), goals: model.goals(on: LocalDay(meal.date, calendar: model.calendar)))
-                    MicrosCard(nutrients: meal.nutrients, expanded: $microsExpanded)
+                    MealSummaryCard(meal: meal.nutrients, dayBefore: restOfDay, goals: model.goals(on: day), dayTitle: "Dein ganzer Tag")
                     CardSection("Lebensmittel") {
-                        ForEach(meal.items) { item in
-                            Button { editing = item } label: { FoodRow(item: item) }.buttonStyle(.plain)
+                        EditableFoodList(items: meal.items, edit: { editing = $0 },
+                                         remove: meal.items.count > 1 ? { item in change { $0.removeAll { $0.id == item.id } } } : nil)
+                    }
+                    FoodAddCard(title: "Etwas vergessen?", present: meal.items, showsRecent: false, isSearching: $isSearching, add: { item in change { $0.append(item) } }) { editing = $0 }
+                    CardSection("Welche Mahlzeit?") {
+                        SlotTiles(selection: Binding(get: { meal.slot }, set: { meal.slot = $0; model.updateMeal(meal) }), tracked: [])
+                        if !meal.sentTo.isEmpty {
+                            Text("Ändert nur dein Tagebuch – gesendet bleibt, wie es war.").font(.caption).foregroundStyle(.secondary)
                         }
                     }
+                    MicrosCard(nutrients: meal.nutrients, expanded: $microsExpanded)
                     Button("Mahlzeit löschen", role: .destructive) { model.deleteMeal(meal.id); dismiss() }
                         .buttonStyle(.chunky(.destructive, size: .large))
                 }
                 .padding(20)
             }
+            .scrollDismissesKeyboard(.interactively)
+            .foodAddScroll(isSearching, proxy)
+            }
             .background(Theme.background)
-            .navigationTitle("\(meal.slot.title) · \(meal.date.formatted(date: .omitted, time: .shortened))")
+            .navigationTitle("\(meal.slot.title) · \(meal.whenText)")
             .navigationBarTitleDisplayMode(.inline)
             .doneButton { dismiss() }
             .sheet(item: $editing) { item in
                 AmountSheet(food: item.food, origin: item.origin, existing: item) { updated in
-                    if let index = meal.items.firstIndex(where: { $0.id == updated.id }) {
-                        meal.items[index] = updated
-                        model.updateMeal(meal)
+                    change { items in
+                        if let index = items.firstIndex(where: { $0.id == updated.id }) { items[index] = updated } else { items.append(updated) }
                     }
                 }
             }
         }
+    }
+
+    private var day: LocalDay { meal.day(calendar: model.calendar) }
+    private var restOfDay: Nutrients { Nutrients.sum(model.meals(on: day).filter { $0.id != meal.id }.map(\.nutrients)) }
+
+    private func change(_ edit: (inout [LoggedFood]) -> Void) {
+        edit(&meal.items)
+        model.updateMeal(meal)
     }
 }

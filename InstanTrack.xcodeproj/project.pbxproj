@@ -302,18 +302,18 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Config/InstanTrack.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 3;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "Config/InstanTrack-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = InstanTrack;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.healthcare-fitness";
-				INFOPLIST_KEY_NSCameraUsageDescription = "Zum Fotografieren deines Essens und zum Scannen von Barcodes. Fotos bleiben auf deinem Gerät, solange du sie nicht an Freunde schickst.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Zum Fotografieren deines Essens und zum Scannen von Barcodes. Fotos verlassen dein Gerät nur, wenn du sie an Freunde schickst oder die KI-Erkennung erlaubst.";
 				INFOPLIST_KEY_NSHealthShareUsageDescription = "InstanTrack zeigt deine Schritte, aktiven Kalorien und Workouts in deinem Tagebuch. Die Daten bleiben auf deinem Gerät.";
 				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "InstanTrack schreibt keine Daten in Apple Health.";
-				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Damit du dein Essen einsprechen kannst. Die Aufnahme bleibt auf deinem Gerät.";
-				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Deine Sprache wird auf dem Gerät in Text umgewandelt, damit du Essen einsprechen kannst. Audio wird nie hochgeladen.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Damit du dein Essen einsprechen kannst. Wir speichern keine Aufnahmen.";
+				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Damit aus deiner Sprache Text wird. Das passiert auf dem Gerät, wenn das möglich ist, sonst bei Apple. Wir speichern keine Aufnahmen.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -322,7 +322,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0.1;
+				MARKETING_VERSION = 1.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "$(APP_BUNDLE_ID)";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -341,18 +341,18 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Config/InstanTrack.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 3;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "Config/InstanTrack-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = InstanTrack;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.healthcare-fitness";
-				INFOPLIST_KEY_NSCameraUsageDescription = "Zum Fotografieren deines Essens und zum Scannen von Barcodes. Fotos bleiben auf deinem Gerät, solange du sie nicht an Freunde schickst.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Zum Fotografieren deines Essens und zum Scannen von Barcodes. Fotos verlassen dein Gerät nur, wenn du sie an Freunde schickst oder die KI-Erkennung erlaubst.";
 				INFOPLIST_KEY_NSHealthShareUsageDescription = "InstanTrack zeigt deine Schritte, aktiven Kalorien und Workouts in deinem Tagebuch. Die Daten bleiben auf deinem Gerät.";
 				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "InstanTrack schreibt keine Daten in Apple Health.";
-				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Damit du dein Essen einsprechen kannst. Die Aufnahme bleibt auf deinem Gerät.";
-				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Deine Sprache wird auf dem Gerät in Text umgewandelt, damit du Essen einsprechen kannst. Audio wird nie hochgeladen.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Damit du dein Essen einsprechen kannst. Wir speichern keine Aufnahmen.";
+				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Damit aus deiner Sprache Text wird. Das passiert auf dem Gerät, wenn das möglich ist, sonst bei Apple. Wir speichern keine Aufnahmen.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -361,7 +361,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0.1;
+				MARKETING_VERSION = 1.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "$(APP_BUNDLE_ID)";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -378,9 +378,9 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 3;
 				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 1.0.1;
+				MARKETING_VERSION = 1.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "$(APP_BUNDLE_ID).tests";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -395,9 +395,9 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 3;
 				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 1.0.1;
+				MARKETING_VERSION = 1.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "$(APP_BUNDLE_ID).tests";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";

@@ -7,6 +7,8 @@ import InstanTrackKit
 enum Theme {
     /// Brand pink (asset: #FF2E7E light / #FF5A97 dark) and its darker edge.
     static let accent = Color.accentColor
+    /// The same pink as a plain colour, for shades (`Color.shade`).
+    static let pink = dynamic(light: (1.0, 0.18, 0.494), dark: (1.0, 0.353, 0.592))
     static let accentEdge = dynamic(light: (0.80, 0.11, 0.38), dark: (0.80, 0.20, 0.45))
     /// Light pink fill for selected states and highlights.
     static let accentSoft = dynamic(light: (1.0, 0.91, 0.95), dark: (0.32, 0.09, 0.19))
@@ -25,6 +27,8 @@ enum Theme {
     static let flame = dynamic(light: (1.0, 0.45, 0.10), dark: (1.0, 0.55, 0.20))
     /// Streak freeze.
     static let freeze = dynamic(light: (0.30, 0.66, 1.0), dark: (0.45, 0.75, 1.0))
+    /// Plain chat messages in the friends list.
+    static let message = dynamic(light: (0.27, 0.68, 0.98), dark: (0.36, 0.72, 1.0))
     /// Water.
     static let water = dynamic(light: (0.16, 0.58, 1.0), dark: (0.35, 0.68, 1.0))
     static let waterEdge = dynamic(light: (0.10, 0.44, 0.82), dark: (0.20, 0.50, 0.85))
@@ -41,6 +45,8 @@ enum Theme {
     /// Outlines and the edge of neutral controls.
     static let border = dynamic(light: (0.898, 0.898, 0.898), dark: (0.24, 0.24, 0.26))
     static let borderEdge = dynamic(light: (0.80, 0.80, 0.80), dark: (0.17, 0.17, 0.18))
+    /// Still open: grey flames, empty check-in marks – quiet, but visible in the dark too.
+    static let idle = dynamic(light: (0.76, 0.76, 0.78), dark: (0.40, 0.40, 0.43))
     /// Track behind progress bars and rings.
     static let track = dynamic(light: (0.93, 0.93, 0.93), dark: (0.20, 0.20, 0.22))
 
@@ -471,9 +477,14 @@ extension Color {
     }
 }
 
-/// A colourful 3D icon (Duolingo/Yazio): a soft tinted face on a darker edge, a big SF Symbol
-/// "extruded" by a darker copy underneath and a small highlight. Flat colours only.
+extension Color {
+    /// `edge` for icons: the asset colour (brand pink) cannot be darkened there, it would turn into the system blue.
+    func shade(_ amount: CGFloat) -> Color { self == Theme.accent ? Theme.pink.edge(amount) : edge(amount) }
+}
 
+/// A colourful 3D icon (Duolingo/Yazio): a face on a darker edge, a big SF Symbol "extruded" by a darker copy underneath and
+/// a small highlight. Light: soft tinted face, coloured symbol. Dark: a face in the full colour with a white symbol, like the
+/// app's keys – a tinted face on black looked dull. Steps of flat colours only.
 struct IconTile: View {
     let symbol: String
     let tint: Color
@@ -488,22 +499,25 @@ struct IconTile: View {
         let corner = size * 0.3
         let dark = colorScheme == .dark
         ZStack {
-            // Edge: in dark mode brighter and more saturated, otherwise it disappears on black.
             RoundedRectangle(cornerRadius: corner, style: .continuous)
-                .fill(dark ? tint.opacity(0.55) : tint.edge(0.45).opacity(0.55))
+                .fill(dark ? tint.shade(0.45) : tint.shade(0.45).opacity(0.55))
                 .offset(y: size * 0.07)
-            RoundedRectangle(cornerRadius: corner, style: .continuous).fill(Theme.cardBackground)
-            RoundedRectangle(cornerRadius: corner, style: .continuous).fill(tint.opacity(dark ? 0.34 : 0.2))
             if dark {
-                RoundedRectangle(cornerRadius: corner, style: .continuous).strokeBorder(tint.opacity(0.5), lineWidth: 1)
+                RoundedRectangle(cornerRadius: corner, style: .continuous).fill(tint.shade(0.2))
+                // The lit upper part of the face.
+                RoundedRectangle(cornerRadius: corner, style: .continuous).fill(tint.shade(0.06))
+                    .padding(.bottom, size * 0.07)
+            } else {
+                RoundedRectangle(cornerRadius: corner, style: .continuous).fill(Theme.cardBackground)
+                RoundedRectangle(cornerRadius: corner, style: .continuous).fill(tint.opacity(0.2))
             }
-            Capsule().fill(.white.opacity(dark ? 0.28 : 0.35))
+            Capsule().fill(.white.opacity(dark ? 0.5 : 0.35))
                 .frame(width: size * 0.32, height: size * 0.09)
                 .offset(x: -size * 0.18, y: -size * 0.33)
-            symbolImage.foregroundStyle(dark ? Color.black.opacity(0.55) : tint.edge(0.4)).offset(y: size * 0.045)
+            symbolImage.foregroundStyle(tint.shade(dark ? 0.45 : 0.4)).offset(y: size * 0.05)
             symbolImage
                 .symbolRenderingMode(accent == nil ? .monochrome : .palette)
-                .foregroundStyle(tint, accent ?? tint)
+                .foregroundStyle(dark ? .white : tint, dark ? .white.opacity(0.75) : accent ?? tint)
         }
         .frame(width: size, height: size)
         .overlay(alignment: .bottomTrailing) {

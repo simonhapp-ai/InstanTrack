@@ -18,13 +18,26 @@ final class FakeBackend: SocialBackend {
     var photoError: Error?
     var scannedPhotos: [Data] = []
 
+    var readTexts: [String] = []
+
+    func recognizeFood(text: String) async throws -> [RecognizedFood] {
+        readTexts.append(text)
+        if let photoError { throw photoError }
+        return foods
+    }
+
     func recognizeFood(jpeg: Data) async throws -> [RecognizedFood] {
         scannedPhotos.append(jpeg)
         if let photoError { throw photoError }
         return foods
     }
 
-    func restoreSession() async -> (id: UUID, email: String?)? { (me, "me@example.com") }
+    var isOffline = false
+    var isSignedOut = false
+    func restoreSession() async throws -> (id: UUID, email: String?)? {
+        if isOffline { throw URLError(.notConnectedToInternet) }
+        return isSignedOut ? nil : (me, "me@example.com")
+    }
     func signInWithApple(idToken: String, nonce: String, fullName: String?) async throws -> (id: UUID, email: String?, name: String?) { (me, nil, fullName) }
     func signInWithGoogle() async throws -> (id: UUID, email: String?, name: String?) { (me, "me@example.com", "Mo") }
     func signIn(email: String, password: String) async throws -> (id: UUID, email: String?) { (me, email) }
@@ -33,7 +46,22 @@ final class FakeBackend: SocialBackend {
     func signOut() async {}
     func deleteAccount() async throws {}
     func ensureProfile(userID: UUID, name: String) async throws -> (name: String, code: String) { (name, "K7PX4M2Q") }
-    func rename(userID: UUID, to name: String) async throws {}
+    func rename(userID: UUID, to name: String) async throws { if isOffline { throw URLError(.notConnectedToInternet) } }
+    var profile = RemoteProfile(score: 0, avatarAt: nil)
+    var avatars: [UUID: Data] = [:]
+    var avatarLoads = 0
+    func myProfile() async throws -> RemoteProfile { profile }
+    func setAvatar(_ jpeg: Data?, me: UUID) async throws -> String? {
+        if failSends { throw URLError(.notConnectedToInternet) }
+        avatars[me] = jpeg
+        profile.avatarAt = jpeg == nil ? nil : "v\(avatars.count)-\(jpeg!.count)"
+        return profile.avatarAt
+    }
+    func avatar(of person: UUID) async throws -> Data {
+        avatarLoads += 1
+        guard let data = avatars[person] else { throw URLError(.fileDoesNotExist) }
+        return data
+    }
     func friends() async throws -> [RemoteFriend] { friendList }
     func addFriend(code: String) async throws -> RemoteFriend {
         guard code == "LEAA2345" else { throw BackendError.friendCodeNotFound }
@@ -41,9 +69,13 @@ final class FakeBackend: SocialBackend {
         friendList = [friend]
         return friend
     }
-    func removeFriend(_ id: UUID, me: UUID) async throws { friendList.removeAll { $0.id == id } }
+    func removeFriend(_ id: UUID, me: UUID) async throws {
+        if isOffline { throw URLError(.notConnectedToInternet) }
+        friendList.removeAll { $0.id == id }
+    }
     var blocked: [UUID] = []
     func block(_ id: UUID) async throws {
+        if isOffline { throw URLError(.notConnectedToInternet) }
         blocked.append(id)
         friendList.removeAll { $0.id == id }
     }
@@ -146,7 +178,7 @@ final class SocialSyncTests: XCTestCase {
         XCTAssertEqual(messages.count, 1, "the same message twice is shown once")
         XCTAssertTrue(messages[0].isUnopened)
         XCTAssertNotNil(PhotoStore.image(messages[0].photoFile))
-        XCTAssertEqual(model.unopenedCount(with: backend.lea), 1)
+        XCTAssertEqual(model.news(with: backend.lea).total, 1)
         XCTAssertEqual(model.friendDays(for: backend.lea)[model.today]?.sentSlots, [.morning])
         XCTAssertTrue(backend.queue.isEmpty)
         XCTAssertTrue(backend.photos.isEmpty, "photo deleted on the server after delivery")
@@ -166,7 +198,7 @@ final class SocialSyncTests: XCTestCase {
         model.sendText("weg", to: backend.lea)
         let keep = try XCTUnwrap(model.messages(with: backend.lea).first)
         model.toggleSaved(keep.id)
-        model.markSentSeen(with: backend.lea)
+        model.markChatSeen(with: backend.lea)
         model.closeChat(with: backend.lea)
         XCTAssertEqual(model.messages(with: backend.lea).map(\.id), [keep.id])
     }
@@ -185,7 +217,7 @@ final class SocialSyncTests: XCTestCase {
     func testBlockingRemovesTheFriendAndTheChat() async throws {
         let (model, backend) = try await signedInModel()
         model.sendText("hi", to: backend.lea)
-        await model.block(backend.lea)
+        try await model.block(backend.lea)
         XCTAssertEqual(backend.blocked, [backend.lea])
         XCTAssertTrue(model.friends.isEmpty)
         XCTAssertTrue(model.data.messages.isEmpty)

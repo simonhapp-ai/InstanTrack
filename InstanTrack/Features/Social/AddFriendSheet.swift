@@ -23,10 +23,12 @@ struct AddFriendSheet: View {
                                 .textSelection(.enabled)
                                 .accessibilityLabel("Dein Code \(mine.map(String.init).joined(separator: " "))")
                             ShareLink(item: model.inviteLink(code: mine),
-                                      message: Text("Lass uns zusammen tracken und Flammen sammeln 🔥 Mein InstanTrack-Code: \(mine)")) {
-                                Label("Code teilen", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity)
+                                      message: Text("Lass uns zusammen tracken und Flammen sammeln 🔥 Über den Link holst du dir InstanTrack und fügst mich hinzu.")) {
+                                Label("Einladung schicken", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity)
                             }
                             .buttonStyle(.primary)
+                            Text("Der Link öffnet eine Seite mit zwei Knöpfen: App laden und dich hinzufügen.")
+                                .font(.caption).foregroundStyle(.secondary)
                         }
                     }
                     CardSection("Code von deinem Freund") {
@@ -51,7 +53,7 @@ struct AddFriendSheet: View {
                         .buttonStyle(.chunky(.teal, size: .large))
                         .disabled(isBusy || code.count != 8)
                     }
-                    Text("Ihr seht danach gegenseitig nur euren Namen und die Check-ins, die ihr euch schickt – nie Gewicht oder Körperdaten.")
+                    Text("Ihr seht danach gegenseitig nur euren Namen, euer Profilbild, euren Track Score und die Check-ins, die ihr euch schickt – nie Gewicht oder Körperdaten.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 .padding(20)

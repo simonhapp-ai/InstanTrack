@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Einladung · InstanTrack</title>
+<meta name="description" content="Essen tracken mit Foto oder Stimme und zusammen Flammen sammeln. Kostenlos, ohne Werbung.">
+<meta property="og:title" content="Tracke mit mir auf InstanTrack 🔥">
+<meta property="og:description" content="Essen tracken mit Foto oder Stimme und zusammen Flammen sammeln. Kostenlos.">
+<meta property="og:image" content="https://simonhapp-ai.github.io/InstanTrack/icon.png">
+<meta name="robots" content="noindex">
+<script>
+// The friend code stands behind "#", so it never reaches a server. Only this exact form is used.
+var code = (location.hash.slice(1).toUpperCase().match(/^[A-Z2-9]{8}$/) || [''])[0];
+// Apple's own banner: "Öffnen" when the app is there, "Laden" when it is not.
+var banner = document.createElement('meta');
+banner.name = 'apple-itunes-app';
+banner.content = 'app-id=6845254163' + (code ? ', app-argument=instantrack://freund/' + code : '');
+document.head.appendChild(banner);
+</script>
+<style>body{font:17px/1.5 -apple-system,"SF Pro Rounded",system-ui,sans-serif;max-width:440px;margin:0 auto;padding:36px 22px;color:#1d1d1f;background:#fafafa;text-align:center}
+img{width:104px;height:104px;border-radius:24px;border:2px solid #e8e8ed}h1{font-size:30px;line-height:1.2;margin:18px 0 6px}p{margin:6px 0}.meta{color:#6e6e73;font-size:15px}
+section{background:#fff;border:2px solid #e8e8ed;border-radius:18px;padding:18px;margin:16px 0;text-align:left}h2{font-size:18px;margin:0 0 4px}
+.key{display:block;margin-top:12px;padding:15px;border-radius:16px;text-align:center;font-weight:800;text-decoration:none;color:#fff;background:#ff2d74;box-shadow:0 4px 0 #cc1c61}
+.key.two{background:#12c2b0;box-shadow:0 4px 0 #0a9487}.key:active{transform:translateY(4px);box-shadow:none}
+.code{font:800 24px ui-monospace,monospace;letter-spacing:3px}a{color:#e8336d;font-weight:600}[hidden]{display:none}
+@media(prefers-color-scheme:dark){body{background:#000;color:#f5f5f7}section{background:#1c1c1e;border-color:#2c2c2e}img{border-color:#2c2c2e}.meta{color:#98989d}}</style></head>
+<body><img src="icon.png" alt=""><h1>Lass uns zusammen tracken!</h1><p class="meta">Foto machen, Flammen sammeln. Kostenlos und ohne Werbung.</p>
+<section><h2>1. App laden</h2><p class="meta">Hast du InstanTrack schon? Dann weiter mit Schritt 2.</p><a class="key" href="https://apps.apple.com/app/id6845254163">Im App Store laden</a></section>
+<section id="friend" hidden><h2>2. Freund hinzufügen</h2><p class="meta">Komm nach dem Laden hierher zurück und tippe:</p><a class="key two" id="open" href="#">In InstanTrack öffnen</a>
+<p class="meta" style="margin-top:16px">Oder gib den Code in der App unter „Freunde“ ein: <br><span class="code" id="code"></span></p></section>
+<p class="meta">InstanTrack gibt es für das iPhone. · <a href="datenschutz.html">Datenschutz</a> · <a href="impressum.html">Impressum</a></p>
+<script>
+if (code) {
+  document.getElementById('open').href = 'instantrack://freund/' + code;
+  document.getElementById('code').textContent = code.slice(0, 4) + ' ' + code.slice(4);
+  document.getElementById('friend').hidden = false;
+}
+</script></body></html>

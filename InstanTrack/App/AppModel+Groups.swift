@@ -68,7 +68,7 @@ extension AppModel {
 
     /// What someone sent into the group today (nil = me).
     func groupDay(_ groupID: UUID, person: UUID?) -> PersonDay {
-        guard let person else { return PersonDay(sentSlots: data.sentSlots[groupID]?[today.description] ?? [], goalMet: goalMet(on: today)) }
+        guard let person else { return PersonDay(sentSlots: data.sentSlots[groupID]?[today.description] ?? []) }
         return data.groupDays[groupID]?[person]?[today.description] ?? PersonDay()
     }
 
@@ -137,7 +137,7 @@ extension AppModel {
         let fresh = remote.map { group in
             let members = group.members.filter { $0.id != me }.map { member in
                 Friend(id: member.id, name: member.displayName, colorIndex: Self.colorIndex(for: member.id),
-                       since: LocalDay(group.createdAt, calendar: calendar))
+                       since: LocalDay(group.createdAt, calendar: calendar), avatarAt: member.avatarAt)
             }
             return ChatGroup(id: group.id, name: group.name, members: members, ownerID: group.ownerID, createdAt: group.createdAt)
         }
@@ -156,9 +156,9 @@ extension AppModel {
 
     private func dropGroups(_ ids: Set<UUID>) {
         guard !ids.isEmpty else { return }
-        let photos = data.messages.filter { ids.contains($0.friendID) && !$0.fromMe }.compactMap(\.photoFile)
+        let photos = data.messages.map(\.photoFile)
         mutate { $0.removeGroups(ids) }
-        for file in photos { PhotoStore.remove(file) }
+        removeUnusedPhotos(photos)
     }
 
     /// Blocked: what they wrote in shared groups is gone here too.
@@ -168,6 +168,6 @@ extension AppModel {
             data.messages.removeAll { $0.senderID == person }
             for index in data.messages.indices { data.messages[index].reactions.removeAll { $0.personID == person } }
         }
-        for file in photos { PhotoStore.remove(file) }
+        removeUnusedPhotos(photos)
     }
 }

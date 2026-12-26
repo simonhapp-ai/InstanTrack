@@ -32,8 +32,8 @@ public struct PortionLearner: Sendable {
         return min(2, max(0.5, exp(last.reduce(0, +) / Double(last.count + 1))))
     }
 
-    /// The photo's amount → the entry. Priority: your corrections → (amount hard to see) your usual amount → the usual
-    /// portion → the AI's middle. A usual amount only counts inside the range that the photo allows.
+    /// The AI's amount → the entry. Only what you logged yourself moves it: your corrections, or (amount hard to see) your
+    /// usual amount inside the range that the photo allows. Never a standard portion: three eggs are no "1 portion".
     public func entry(for food: FoodItem, grams: Double, low: Double?, high: Double?) -> LoggedFood {
         let factor = factor(for: food)
         var amount = grams * factor
@@ -42,7 +42,7 @@ public struct PortionLearner: Sendable {
             estimate.low = low * factor
             estimate.high = high * factor
             if corrections[food.id] == nil,
-               let usual = [usualAmount(of: food), food.portions.first?.amount].compactMap({ $0 }).first(where: { (low...high).contains($0) }) {
+               let usual = usualAmount(of: food), (low...high).contains(usual) {
                 amount = usual
             }
         }

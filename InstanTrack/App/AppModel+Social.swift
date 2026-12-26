@@ -24,7 +24,7 @@ extension AppModel {
             if case .checkIn(let snapshot) = message.kind {
                 let friendIDs = Set(data.friends.map(\.id))
                 let reached = [message.friendID] + (group?.members.map(\.id).filter(friendIDs.contains) ?? [])
-                let day = LocalDay(message.date, calendar: calendar).description
+                let day = FlameLog.day(of: snapshot, sent: message.date, calendar: calendar).description
                 for id in reached { data.sentSlots[id, default: [:]][day, default: []].insert(snapshot.slot) }
             }
             if let me = data.account?.userID, isReal, let wire = WireMessage(outgoing: message, from: me, toGroup: group != nil) {
@@ -34,11 +34,12 @@ extension AppModel {
         if !data.outbox.isEmpty { Task { await flushOutbox() } }
     }
 
-    func unopenedCount(with friendID: UUID) -> Int {
-        data.messages.filter { $0.friendID == friendID && $0.isUnopened }.count
-    }
+    func news(with friendID: UUID) -> ChatNews { ChatNews(data.messages.filter { $0.friendID == friendID }) }
 
-    /// Tap on a new message: it is shown now and vanishes when the chat is closed (unless saved).
+    /// The new check-ins of a chat, oldest first – shown as big cards before the chat (`SnapViewer`).
+    func newSnaps(with friendID: UUID) -> [ChatMessage] { messages(with: friendID).filter { $0.isUnopened && $0.isSnap } }
+
+    /// A check-in was shown as a big card. It stays in the chat until that is closed (unless saved).
     func open(_ messageID: UUID) {
         mutate { data in
             if let index = data.messages.firstIndex(where: { $0.id == messageID }), data.messages[index].openedAt == nil {
@@ -72,10 +73,10 @@ extension AppModel {
         if !data.outbox.isEmpty { Task { await flushOutbox() } }
     }
 
-    /// My own messages (and the lines about reactions) count as seen once the chat showed them.
-    func markSentSeen(with friendID: UUID) {
+    /// My own messages, texts and the lines about reactions count as seen once the chat showed them. New check-ins stay closed.
+    func markChatSeen(with friendID: UUID) {
         func isNew(_ message: ChatMessage) -> Bool {
-            message.friendID == friendID && (message.fromMe || message.isNotice) && message.openedAt == nil
+            message.friendID == friendID && (message.fromMe || !message.isSnap) && message.openedAt == nil
         }
         guard data.messages.contains(where: isNew) else { return }
         let date = now()
@@ -95,17 +96,24 @@ extension AppModel {
     private func purge(friendID: UUID?) {
         let after = ChatRetention.afterClosing(data.messages, friendID: friendID)
         guard after.count != data.messages.count else { return }
-        let orphans = ChatRetention.orphanedPhotos(before: data.messages, after: after)
+        let photos = data.messages.map(\.photoFile)
         mutate { $0.messages = after }
-        for file in orphans { PhotoStore.remove(file) }
+        removeUnusedPhotos(photos)
+    }
+
+    /// Deletes photo files that nothing shows any more (diary, chats, messages still on their way).
+    func removeUnusedPhotos(_ files: [String?]) {
+        let used = Set(data.meals.compactMap(\.photoFile) + data.messages.compactMap(\.photoFile) + data.outbox.compactMap(\.photoFile))
+        for file in Set(files.compactMap { $0 }).subtracting(used) { PhotoStore.remove(file) }
     }
 
     // MARK: Account
 
-    /// Checks at launch that the stored account still has a session (signed out elsewhere → local sign-out).
+    /// Checks at launch that the stored account still has a session (signed out elsewhere, or a new iPhone from the backup).
+    /// Offline nothing is known, so nothing changes. Chats and flames wait here for the next sign-in.
     func restoreAccount() async {
         guard let backend, data.account != nil else { return }
-        if await backend.restoreSession() == nil { signOutLocally() }
+        do { if try await backend.restoreSession() == nil { signOutLocally(keepingChats: true) } } catch {}
     }
 
     func signInWithApple(idToken: String, nonce: String, fullName: String?) async throws {
@@ -138,8 +146,11 @@ extension AppModel {
         guard let backend else { return }
         let fallback = name ?? email?.split(separator: "@").first.map { String($0).capitalized } ?? "Ich"
         let profile = try await backend.ensureProfile(userID: id, name: fallback)
+        // Someone else: what waited for the last account must not show up here.
+        if let former = data.formerAccountID, former != id { forgetFormerAccount() }
         mutate {
             $0.account = Account(userID: id, email: email, displayName: profile.name, friendCode: profile.code)
+            $0.formerAccountID = nil
             $0.privacyAccepted = PrivacyPolicy.version
         }
         toast = "Angemeldet als \(profile.name)"
@@ -150,43 +161,69 @@ extension AppModel {
         guard let backend, var account = data.account else { return }
         let clean = SupabaseSocialBackend.clean(name)
         guard clean != account.displayName else { return }
+        let before = account.displayName
         account.displayName = clean
         mutate { $0.account = account }
-        try? await backend.rename(userID: account.userID, to: clean)
+        do { try await backend.rename(userID: account.userID, to: clean) } catch {
+            // Friends would keep seeing the old name – then it must not look changed here.
+            mutate { $0.account?.displayName = before }
+            warn("Dein Name wurde nicht geändert. Bist du online?")
+        }
     }
 
     func signOut() async {
         await backend?.signOut()
-        signOutLocally()
+        signOutLocally(keepingChats: false)
     }
 
     func deleteAccount() async throws {
         guard let backend else { return }
         try await backend.deleteAccount()
-        signOutLocally()
+        signOutLocally(keepingChats: false)
+        forgetFormerAccount()
     }
 
-    /// Real friends and their chats leave this phone with the account (demo friends and the diary stay).
-    private func signOutLocally() {
+    /// Real friends leave this phone with the account, on purpose signed out also the chats (demo friends and the diary stay).
+    /// The days of the flames (only ids and check-ins) stay until someone else signs in, so a flame survives signing in again.
+    private func signOutLocally(keepingChats: Bool) {
+        let photos = data.messages.map(\.photoFile)
         mutate { data in
-            let real = Set(data.friends.filter { !$0.isDemo }.map(\.id))
+            let friends = data.friends.filter { !$0.isDemo }.map(\.id), groups = data.groups.filter { !$0.isDemo }.map(\.id)
+            let real = Set(friends + groups)
             data.friends.removeAll { real.contains($0.id) }
-            data.messages.removeAll { real.contains($0.friendID) }
-            for id in real {
-                data.friendDays[id] = nil
-                data.sentSlots[id] = nil
-            }
-            data.removeGroups(Set(data.groups.filter { !$0.isDemo }.map(\.id)))
+            data.groups.removeAll { real.contains($0.id) }
+            if !keepingChats { data.messages.removeAll { real.contains($0.friendID) } }
+            data.formerAccountID = data.account?.userID
             data.account = nil
             data.photoAIConsent = nil
+            data.textAIConsent = nil
             data.outbox = []
             data.receivedIDs = []
+            // The picture belongs to the account and comes back with the next sign-in.
+            data.avatarVersion = nil
+            data.avatarPending = false
         }
+        AvatarStore.shared.keep(only: [])
+        removeUnusedPhotos(photos)
+    }
+
+    /// Everything that waited for the last account to come back: chats and flame days without a friend or group here.
+    private func forgetFormerAccount() {
+        let photos = data.messages.map(\.photoFile)
+        mutate { data in
+            let here = Set(data.friends.map(\.id) + data.groups.map(\.id))
+            data.messages.removeAll { !here.contains($0.friendID) }
+            data.friendDays = data.friendDays.filter { here.contains($0.key) }
+            data.sentSlots = data.sentSlots.filter { here.contains($0.key) }
+            data.groupDays = data.groupDays.filter { here.contains($0.key) }
+            data.formerAccountID = nil
+        }
+        removeUnusedPhotos(photos)
     }
 
     // MARK: Friends
 
-    /// Opens `instantrack://freund/CODE` (invite link) or the e-mail confirmation link.
+    /// Opens `instantrack://freund/CODE` (from the invite page) or the e-mail confirmation link.
     func handle(url: URL) {
         guard url.scheme == "instantrack" else { return }
         if url.host == "freund", let code = url.pathComponents.dropFirst().first {
@@ -200,7 +237,9 @@ extension AppModel {
         }
     }
 
-    func inviteLink(code: String) -> URL { URL(string: "instantrack://freund/\(code)")! }
+    /// A web page (`docs/freund.html`): App Store for new people, "Freund hinzufügen" for those who have the app. The code stands
+    /// behind "#", so no server ever sees it.
+    func inviteLink(code: String) -> URL { URL(string: "https://simonhapp-ai.github.io/InstanTrack/freund.html#\(code)")! }
 
     @discardableResult
     func addFriend(code: String) async throws -> Friend {
@@ -213,22 +252,24 @@ extension AppModel {
         return friend
     }
 
-    func removeFriend(_ id: UUID) async {
+    /// Throws when the server did not hear of it: otherwise the friend would be back at the next sync, without your flame.
+    func removeFriend(_ id: UUID) async throws {
         if let backend, let me = data.account?.userID, data.friends.first(where: { $0.id == id })?.isDemo == false {
-            try? await backend.removeFriend(id, me: me)
+            try await backend.removeFriend(id, me: me)
         }
         forget(id)
     }
 
     /// Blocks a friend: friendship ends on both phones, their code no longer works, their chat is gone here.
-    func block(_ id: UUID) async {
-        if let backend, data.account != nil { try? await backend.block(id) }
+    /// Throws when it did not reach the server – nobody may believe to have blocked someone who still gets through.
+    func block(_ id: UUID) async throws {
+        if let backend, data.account != nil { try await backend.block(id) }
         forget(id)
         hideMessages(of: id)
     }
 
     private func forget(_ id: UUID) {
-        let photos = data.messages.filter { $0.friendID == id && !$0.fromMe }.compactMap(\.photoFile)
+        let photos = data.messages.map(\.photoFile)
         mutate { data in
             data.friends.removeAll { $0.id == id }
             data.messages.removeAll { $0.friendID == id }
@@ -236,7 +277,7 @@ extension AppModel {
             data.sentSlots[id] = nil
             data.outbox.removeAll { $0.message.recipientID == id }
         }
-        for file in photos { PhotoStore.remove(file) }
+        removeUnusedPhotos(photos)
     }
 
     /// "Melden": a prepared e-mail to the provider (the user sends it themselves). Contains no message content.
@@ -254,11 +295,13 @@ extension AppModel {
     @discardableResult
     private func merge(_ remote: RemoteFriend) -> Friend {
         if let index = data.friends.firstIndex(where: { $0.id == remote.id }) {
-            if data.friends[index].name != remote.displayName { mutate { $0.friends[index].name = remote.displayName } }
-            return data.friends[index]
+            var friend = data.friends[index]
+            (friend.name, friend.score, friend.avatarAt) = (remote.displayName, remote.score, remote.avatarAt)
+            if data.friends[index] != friend { mutate { $0.friends[index] = friend } }
+            return friend
         }
         let friend = Friend(id: remote.id, name: remote.displayName, colorIndex: Self.colorIndex(for: remote.id),
-                            since: LocalDay(remote.since, calendar: calendar))
+                            since: LocalDay(remote.since, calendar: calendar), score: remote.score, avatarAt: remote.avatarAt)
         mutate { $0.friends.append(friend) }
         return friend
     }
@@ -282,11 +325,13 @@ extension AppModel {
             for friend in remote { merge(friend) }
             let gone = data.friends.filter { !$0.isDemo && !ids.contains($0.id) }.map(\.id)
             if !gone.isEmpty {
+                let photos = data.messages.map(\.photoFile)
                 mutate { data in
                     data.friends.removeAll { gone.contains($0.id) }
                     data.messages.removeAll { gone.contains($0.friendID) && !$0.saved }
                     data.outbox.removeAll { gone.contains($0.message.recipientID) }
                 }
+                removeUnusedPhotos(photos)
             }
         }
         // nil = offline or the server does not know groups yet: keep what is here.
@@ -300,6 +345,7 @@ extension AppModel {
                 await receive(wire, me: me, backend: backend)
             }
         }
+        await syncProfiles()
         try? await backend.cleanUpExpired(me: me)
     }
 
@@ -367,6 +413,7 @@ extension AppModel {
                 return
             }
             mutate { $0.outbox.removeAll { $0.message.id == item.message.id } }
+            removeUnusedPhotos([item.photoFile])
         }
     }
 }

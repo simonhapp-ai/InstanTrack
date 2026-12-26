@@ -42,6 +42,12 @@ final class PortionLearnerTests: XCTestCase {
         XCTAssertEqual(learner.entry(for: food("Reis"), grams: 40, low: 20, high: 60).amount, 40, "the photo shows clearly less")
     }
 
+    func testAStandardPortionNeverReplacesTheAIsAmount() {
+        let eggs = PortionLearner().entry(for: food("Rührei"), grams: 210, low: 120, high: 300)
+        XCTAssertEqual(eggs.amount, 210)
+        XCTAssertTrue(eggs.isUnsure)
+    }
+
     func testEstimatesThatWereNeverCheckedTeachNothing() {
         let unchecked = LoggedFood(food: food("Reis"), amount: 300, amountIsEstimate: true, origin: .photo, estimate: AmountEstimate(grams: 300))
         let learner = PortionLearner(history: [unchecked, unchecked])
@@ -61,5 +67,21 @@ final class PortionLearnerTests: XCTestCase {
         object["estimate"] = nil
         let old = try JSONDecoder().decode(LoggedFood.self, from: JSONSerialization.data(withJSONObject: object))
         XCTAssertNil(old.estimate)
+    }
+
+    func testPreparationIsNotLostToTheLeanLibraryFood() {
+        func match(_ name: String, _ kcal: Double, _ p: Double?, _ c: Double?, _ f: Double?) -> String? {
+            FoodLibrary.match(name, estimate: Nutrients(kcal: kcal, protein: p, carbs: c, fat: f))?.id
+        }
+        // Real answer for crispy chicken on a curry plate.
+        XCTAssertEqual(match("Hähnchen", 250, 25, 10, 12), "lib:backhaehnchen")
+        XCTAssertEqual(match("Hähnchen", 150, 30, 0, 4), "lib:haehnchen")
+        // No fried salmon in the library: the AI's estimate stays.
+        XCTAssertNil(match("Lachs", 300, 18, 12, 20))
+        // Values that contradict themselves, belong to the whole portion or to dry rice never beat the library.
+        XCTAssertEqual(match("Hähnchen", 250, 5, 5, 2), "lib:haehnchen")
+        XCTAssertEqual(match("Hähnchen", 250, nil, nil, nil), "lib:haehnchen")
+        XCTAssertEqual(match("Hähnchen", 375, 38, 15, 18), "lib:haehnchen")
+        XCTAssertEqual(match("Reis", 350, 7, 78, 1), "lib:reis")
     }
 }

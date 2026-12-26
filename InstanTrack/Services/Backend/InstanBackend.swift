@@ -25,16 +25,34 @@ nonisolated struct Account: Codable, Hashable, Sendable {
     var email: String?
     var displayName: String
     var friendCode: String?
+    /// Track Score as the server counted it.
+    var score: Int?
+    /// Version of my profile picture on the server.
+    var avatarAt: String?
+}
+
+nonisolated struct RemoteProfile: Decodable, Hashable, Sendable {
+    var score: Int
+    var avatarAt: String?
+
+    enum CodingKeys: String, CodingKey {
+        case score
+        case avatarAt = "avatar_at"
+    }
 }
 
 nonisolated struct RemoteFriend: Decodable, Hashable, Sendable {
     var id: UUID
     var displayName: String
     var since: Date
+    /// Missing on a server without migration 22.
+    var score: Int?
+    var avatarAt: String?
 
     enum CodingKeys: String, CodingKey {
-        case id, since
+        case id, since, score
         case displayName = "display_name"
+        case avatarAt = "avatar_at"
     }
 }
 
@@ -42,9 +60,11 @@ nonisolated struct RemoteGroup: Decodable, Hashable, Sendable {
     struct Member: Decodable, Hashable, Sendable {
         var id: UUID
         var displayName: String
+        var avatarAt: String?
         enum CodingKeys: String, CodingKey {
             case id
             case displayName = "display_name"
+            case avatarAt = "avatar_at"
         }
     }
 
@@ -88,7 +108,8 @@ enum BackendError: LocalizedError, Equatable {
 /// Tables live in the schema `track` of the InstanTrain project (migrations in the InstanTrain repo).
 @MainActor
 protocol SocialBackend: AnyObject {
-    func restoreSession() async -> (id: UUID, email: String?)?
+    /// nil = really signed out. Throws when that is unknown (offline, server down).
+    func restoreSession() async throws -> (id: UUID, email: String?)?
     func signInWithApple(idToken: String, nonce: String, fullName: String?) async throws -> (id: UUID, email: String?, name: String?)
     func signInWithGoogle() async throws -> (id: UUID, email: String?, name: String?)
     func signIn(email: String, password: String) async throws -> (id: UUID, email: String?)
@@ -101,6 +122,11 @@ protocol SocialBackend: AnyObject {
     /// Creates the InstanTrack profile on first use, returns name + friend code.
     func ensureProfile(userID: UUID, name: String) async throws -> (name: String, code: String)
     func rename(userID: UUID, to name: String) async throws
+    /// My Track Score and the version of my picture.
+    func myProfile() async throws -> RemoteProfile
+    /// nil deletes the picture. Returns the new version (nil = none).
+    func setAvatar(_ jpeg: Data?, me: UUID) async throws -> String?
+    func avatar(of person: UUID) async throws -> Data
     func friends() async throws -> [RemoteFriend]
     func addFriend(code: String) async throws -> RemoteFriend
     func removeFriend(_ id: UUID, me: UUID) async throws
@@ -128,6 +154,7 @@ protocol SocialBackend: AnyObject {
 
     /// What is on a food photo (≤ 380 KB JPEG without metadata). Only with the user's consent; the server keeps nothing.
     func recognizeFood(jpeg: Data) async throws -> [RecognizedFood]
+    func recognizeFood(text: String) async throws -> [RecognizedFood]
 }
 
 @MainActor
@@ -147,11 +174,18 @@ final class SupabaseSocialBackend: SocialBackend {
 
     // MARK: Account
 
-    func restoreSession() async -> (id: UUID, email: String?)? {
-        // `client.auth.session` refreshes an expired access token; nil = never signed in or signed out.
-        guard let session = try? await client.auth.session else { return nil }
-        return (session.user.id, session.user.email)
+    func restoreSession() async throws -> (id: UUID, email: String?)? {
+        do {
+            // Refreshes an expired access token – that fails offline and says nothing about being signed out.
+            let session = try await client.auth.session
+            return (session.user.id, session.user.email)
+        } catch let error as AuthError where Self.signedOutCodes.contains(error.errorCode) {
+            return nil
+        }
     }
+
+    /// The session is gone for good (signed out elsewhere, account deleted, new iPhone).
+    private static let signedOutCodes: Set<ErrorCode> = [.sessionNotFound, .refreshTokenNotFound, .refreshTokenAlreadyUsed, .sessionExpired, .userNotFound]
 
     func signInWithApple(idToken: String, nonce: String, fullName: String?) async throws -> (id: UUID, email: String?, name: String?) {
         do {
@@ -253,6 +287,33 @@ final class SupabaseSocialBackend: SocialBackend {
             var updated_at: Date
         }
         try await track.from("profiles").update(Rename(display_name: Self.clean(name), updated_at: Date())).eq("id", value: userID).execute()
+    }
+
+    func myProfile() async throws -> RemoteProfile {
+        try await track.rpc("my_profile").single().execute().value
+    }
+
+    func setAvatar(_ jpeg: Data?, me: UUID) async throws -> String? {
+        nonisolated struct Row: Encodable {
+            var user_id: UUID
+            var image: String
+        }
+        nonisolated struct Version: Decodable { var updated_at: String }
+        guard let jpeg else {
+            try await track.from("avatars").delete().eq("user_id", value: me).execute()
+            return nil
+        }
+        let saved: Version = try await track.from("avatars")
+            .upsert(Row(user_id: me, image: jpeg.base64EncodedString()), onConflict: "user_id", returning: .representation)
+            .select("updated_at").single().execute().value
+        return saved.updated_at
+    }
+
+    func avatar(of person: UUID) async throws -> Data {
+        nonisolated struct Row: Decodable { var image: String }
+        let row: Row = try await track.from("avatars").select("image").eq("user_id", value: person).single().execute().value
+        guard let data = Data(base64Encoded: row.image) else { throw URLError(.cannotDecodeContentData) }
+        return data
     }
 
     func friends() async throws -> [RemoteFriend] {
@@ -427,9 +488,15 @@ final class SupabaseSocialBackend: SocialBackend {
     // MARK: Photo recognition
 
     func recognizeFood(jpeg: Data) async throws -> [RecognizedFood] {
+        try await recognize(["image": jpeg.base64EncodedString()])
+    }
+
+    func recognizeFood(text: String) async throws -> [RecognizedFood] { try await recognize(["text": text]) }
+
+    private func recognize(_ body: [String: String]) async throws -> [RecognizedFood] {
         do {
             let answer: FoodPhotoAnswer = try await client.functions.invoke(
-                "food-photo", options: FunctionInvokeOptions(body: ["image": jpeg.base64EncodedString()], timeoutInterval: 22))
+                "food-photo", options: FunctionInvokeOptions(body: body, timeoutInterval: 22))
             return answer.foods.map(\.recognized)
         } catch FunctionsError.httpError(let code, _) where code == 429 {
             throw BackendError.dailyLimit

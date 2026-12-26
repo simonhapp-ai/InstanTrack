@@ -15,6 +15,19 @@ final class EnergyBudgetTests: XCTestCase {
         XCTAssertEqual(EnergyBudget(base: base, profile: profile, manual: [], movement: nil).goals, base)
     }
 
+    func testWithoutAppleHealthANormalDayOnFootIsAssumed() {
+        let budget = EnergyBudget(base: base, profile: profile, manual: [], movement: nil, estimatesSteps: true)
+        XCTAssertTrue(budget.stepsAreEstimate)
+        XCTAssertEqual(budget.stepKcal, 149)
+        // A walk logged by hand is part of that day, not on top of it.
+        let walk = Activity(date: .now, kind: .walking, minutes: 50, kcal: 200, kcalIsEstimate: true, source: .manual)
+        XCTAssertEqual(EnergyBudget(base: base, profile: profile, manual: [walk], movement: nil, estimatesSteps: true).stepKcal, 0)
+        // Real steps always win.
+        let real = EnergyBudget(base: base, profile: profile, manual: [], movement: DayMovement(steps: 10_000), estimatesSteps: true)
+        XCTAssertFalse(real.stepsAreEstimate)
+        XCTAssertEqual(real.stepKcal, 299)
+    }
+
     func testStepsRaiseTheGoal() {
         // 10 000 × 180 cm × 0.415 = 7.47 km × 80 kg × 0.5 = 299 kcal
         let budget = EnergyBudget(base: base, profile: profile, manual: [], movement: DayMovement(steps: 10_000))
@@ -53,48 +66,5 @@ final class EnergyBudgetTests: XCTestCase {
         let decoded = try JSONDecoder().decode(BodyProfile.self, from: Data(old.utf8))
         XCTAssertNil(decoded.everyday)
         XCTAssertEqual(GoalCalculator.goals(for: decoded).kcal, 2760)
-    }
-}
-
-final class PhotoLabelMapperTests: XCTestCase {
-    private func label(_ id: String, _ confidence: Double, sure: Bool = true) -> PhotoLabel {
-        PhotoLabel(id, confidence: confidence, isReliable: sure)
-    }
-
-    func testEveryLabelPointsToALibraryFood() {
-        let ids = Set(FoodLibrary.foods.map(\.id))
-        XCTAssertEqual(ids.count, FoodLibrary.foods.count, "duplicate id")
-        for (label, id) in PhotoLabelMapper.foodIDs.merging(PhotoLabelMapper.vagueIDs, uniquingKeysWith: { a, _ in a }) {
-            XCTAssertTrue(ids.contains("lib:\(id)"), "\(label) → \(id)")
-        }
-    }
-
-    func testADishSwallowsItsIngredients() {
-        let guess = PhotoLabelMapper.guess([label("tomato", 0.9), label("pizza", 0.8), label("cheese", 0.7), label("food", 0.99)])
-        XCTAssertEqual(guess.found.map(\.name), ["Pizza Margherita"])
-        XCTAssertEqual(guess.suggestions.map(\.name), ["Tomate", "Gouda"])
-    }
-
-    func testSeveralIngredientsAndNoDuplicates() {
-        let guess = PhotoLabelMapper.guess([label("banana", 0.9), label("blueberry", 0.8), label("dumpling", 0.05, sure: false),
-                                            label("yogurt", 0.3, sure: false)])
-        XCTAssertEqual(guess.found.map(\.id), ["lib:banane", "lib:heidelbeeren"])
-        XCTAssertEqual(guess.suggestions.map(\.id), ["lib:joghurt"])
-    }
-
-    func testVagueLabelsAreOnlyOffered() {
-        let guess = PhotoLabelMapper.guess([label("bread", 0.95)])
-        XCTAssertTrue(guess.found.isEmpty)
-        XCTAssertEqual(guess.suggestions.count, 1)
-    }
-
-    func testAFriedEggIsNotAlsoAnEgg() {
-        let guess = PhotoLabelMapper.guess([label("egg", 0.6, sure: false), label("fried_egg", 0.51)])
-        XCTAssertEqual(guess.found.map(\.id), ["lib:spiegelei"])
-        XCTAssertTrue(guess.suggestions.isEmpty)
-    }
-
-    func testNoFoodNoGuess() {
-        XCTAssertTrue(PhotoLabelMapper.guess([label("cat", 0.99), label("furniture", 0.9)]).isEmpty)
     }
 }

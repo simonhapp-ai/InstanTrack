@@ -18,13 +18,14 @@ public struct ParsedFood: Hashable, Sendable, Identifiable {
 /// "200 g Haferflocken mit einer Banane und einem Glas Milch" → 3 items.
 /// Unmatched pieces stay with `food == nil` so the UI can offer search (or the AI) for them.
 public enum FoodTextParser {
-    static let separators = [",", ";", "\n", " und ", " mit ", " plus ", " sowie ", " dazu ", " + "]
+    static let separators = [",", ";", "\n", ". ", " und ", " mit ", " plus ", " sowie ", " dazu ", " + "]
     static let fillers: Set<String> = ["ich", "hab", "habe", "hatte", "gegessen", "getrunken", "heute", "gerade", "noch",
                                        "zum", "fruhstuck", "mittag", "mittagessen", "abendessen", "abend", "morgen", "snack",
                                        "etwa", "ungefahr", "circa", "ca", "so", "eine", "einen", "einem", "einer", "ein", "eins",
                                        "der", "die", "das", "den", "dem", "von", "vom", "aus", "an", "auf", "als", "also", "und",
                                        "dann", "bisschen", "paar", "ganz", "ganze", "ganzen", "gross", "grosse", "grossen",
-                                       "kleine", "kleinen", "klein", "mal"]
+                                       "kleine", "kleinen", "klein", "mal",
+                                       "am", "dazu", "gab", "es", "morgens", "mittags", "nachmittag", "abends", "danach", "spater", "ausserdem"]
     static let articles: [String: Double] = ["ein": 1, "eine": 1, "einen": 1, "einem": 1, "einer": 1, "eins": 1,
                                              "halbe": 0.5, "halben": 0.5, "halber": 0.5, "halb": 0.5, "paar": 2,
                                              "anderthalb": 1.5, "eineinhalb": 1.5]
@@ -52,10 +53,22 @@ public enum FoodTextParser {
         for separator in separators {
             pieces = pieces.flatMap { $0.components(separatedBy: separator) }
         }
+        pieces = pieces.flatMap { splitBeforeWeight($0, library: library) }
         return pieces.enumerated().compactMap { index, piece in
             parsePiece(piece, id: index, library: library)
         }
         .enumerated().map { index, item in var copy = item; copy.id = index; return copy }
+    }
+
+    /// Spoken without a comma: "Brokkoli ungefähr 300 g Reis" are two foods, and the weight belongs to the second.
+    /// "Reis 300 g" stays one piece.
+    private static func splitBeforeWeight(_ piece: String, library: [FoodItem]) -> [String] {
+        guard let weight = piece.firstMatch(of: /\d+([.,]\d+)?\s*(g|gr|gramm|kg|kilo|ml|milliliter|l|liter)\s/.ignoresCase()) else { return [piece] }
+        let before = String(piece[..<weight.range.lowerBound]), after = String(piece[weight.range.lowerBound...])
+        func isFood(_ text: String) -> Bool {
+            parsePiece(text, id: 0, library: library).map { FoodLibrary.exactMatch($0.query, in: library) != nil } ?? false
+        }
+        return isFood(before) && isFood(after) ? [before, after] : [piece]
     }
 
     static func parsePiece(_ raw: String, id: Int, library: [FoodItem]) -> ParsedFood? {
@@ -88,7 +101,7 @@ public enum FoodTextParser {
         let query = words.joined(separator: " ")
         guard !query.isEmpty else { return nil }
 
-        let food = FoodLibrary.bestMatch(query, in: library)
+        let food = FoodLibrary.exactMatch(query, in: library) ?? FoodTable.match(query) ?? FoodLibrary.bestMatch(query, in: library)
         var amount: Double?
         var estimate = false
         if let factor = unitFactor ?? nil {

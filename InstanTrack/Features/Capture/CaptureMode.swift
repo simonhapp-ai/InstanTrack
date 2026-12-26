@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// The four ways in – swiped like lenses next to the shutter, or picked from the menu.
+/// The four ways in – swiped or tapped like lenses next to the shutter. In this order all four are visible at the start (Foto).
 enum CaptureMode: String, CaseIterable, Identifiable, Hashable {
-    case photo, barcode, voice, search
+    case barcode, photo, voice, search
     var id: Self { self }
 
     var title: String {
@@ -27,7 +27,7 @@ enum CaptureMode: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .photo: "Foto von deinem Teller"
         case .barcode: "Barcode in den Rahmen halten"
-        case .voice: "Sag einfach, was du gegessen hast"
+        case .voice: "Gedrückt halten und sprechen"
         case .search: "Lebensmittel suchen"
         }
     }
@@ -42,34 +42,44 @@ enum CaptureMode: String, CaseIterable, Identifiable, Hashable {
     }
 }
 
-/// Snapchat-style lens row: the centred mode is the shutter; swipe or tap the others.
+/// Snapchat-style lens row: the centred mode is the shutter; swipe or tap the others, each with its name below. In
+/// "Sprechen" the shutter is a walkie-talkie: it records as long as it is held.
 struct ModeCarousel: View {
     @Binding var mode: CaptureMode
-    var isListening: Bool
+    let speech: SpeechTranscriber
     let shutter: () -> Void
+    let hold: () -> Void
+    let release: () -> Void
 
     @State private var scrolled: CaptureMode?
     private let item: CGFloat = 62
     private let ring: CGFloat = 92
 
+    private var isRecording: Bool { speech.isListening }
+    /// Pressed, recording or writing the last words: nothing may scroll away under the finger.
+    private var isHeld: Bool { speech.isListening || speech.isBusy }
+
     var body: some View {
         GeometryReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 22) {
+                HStack(spacing: 19) {
                     ForEach(CaptureMode.allCases) { option in
-                        Button {
-                            if option == mode { shutter() } else { withAnimation(Theme.Motion.standard) { mode = option } }
-                        } label: {
-                            lens(option)
-                        }
-                        .buttonStyle(.plain)
+                        // No `Button`: it would swallow the hold.
+                        lens(option)
+                        .contentShape(Circle())
+                        .onTapGesture { if option == mode { shutter() } else { withAnimation(Theme.Motion.standard) { mode = option } } }
+                        .gesture(HoldGesture(isEnabled: option == .voice && mode == .voice, began: hold, ended: release))
+                        .opacity(isHeld && option != mode ? 0 : 1)
                         .id(option)
+                        .accessibilityElement(children: .ignore)
                         .accessibilityLabel(option == mode ? actionLabel : "Modus \(option.title)")
+                        .accessibilityAddTraits(.isButton)
                     }
                 }
                 .scrollTargetLayout()
                 .frame(height: ring + 8)
             }
+            .scrollDisabled(isHeld)
             // The active lens grows a little – never cut it off at the top and bottom.
             .scrollClipDisabled()
             .contentMargins(.horizontal, (proxy.size.width - item) / 2, for: .scrollContent)
@@ -78,25 +88,28 @@ struct ModeCarousel: View {
             .overlay {
                 // The shutter ring stays in the middle; the lens under it is the active mode.
                 Circle()
-                    .strokeBorder(isListening ? Theme.accent : Color.white, lineWidth: 6)
+                    .strokeBorder(isRecording ? Theme.negative : Color.white, lineWidth: 6)
                     .frame(width: ring, height: ring)
                     .allowsHitTesting(false)
-                    .scaleEffect(isListening ? 1.08 : 1)
-                    .animation(isListening ? .easeInOut(duration: 0.7).repeatForever(autoreverses: true) : .default, value: isListening)
+                    .scaleEffect(isRecording ? 1.08 + 0.1 * (speech.levels.last ?? 0) : 1)
+                    .animation(Theme.Motion.standard, value: isRecording)
             }
         }
         .frame(height: ring + 8)
+        .padding(.bottom, 20)
         .onAppear { scrolled = mode }
         .onChange(of: scrolled) { _, new in if let new, new != mode { mode = new } }
         .onChange(of: mode) { _, new in if scrolled != new { withAnimation(Theme.Motion.standard) { scrolled = new } } }
         .sensoryFeedback(.selection, trigger: mode)
+        // A firm tap when the microphone really runs, a double one when it stops.
+        .sensoryFeedback(trigger: isRecording) { _, now in now ? .impact(weight: .heavy) : .success }
     }
 
     private var actionLabel: String {
         switch mode {
         case .photo: "Foto aufnehmen"
         case .barcode: "Barcode eintippen"
-        case .voice: isListening ? "Aufnahme stoppen" : "Sprechen starten"
+        case .voice: isRecording ? "Aufnahme beenden und auswerten" : "Aufnahme starten"
         case .search: "Suchen"
         }
     }
@@ -104,8 +117,8 @@ struct ModeCarousel: View {
     private func lens(_ option: CaptureMode) -> some View {
         let active = option == mode
         // Every lens is a solid dot in its own colour – the active one sits inside the shutter ring.
-        let fill = option == .photo ? Color.white : option.tint
-        return Image(systemName: option == .voice && isListening && active ? "stop.fill" : option.symbol)
+        let fill = option == .photo ? Color.white : option == .voice && isRecording ? Theme.negative : option.tint
+        return Image(systemName: option.symbol)
             .font(.system(size: active ? 26 : 24, weight: .heavy))
             .foregroundStyle(option == .photo ? Theme.cameraBackground : .white)
             .frame(width: item, height: item)
@@ -113,6 +126,14 @@ struct ModeCarousel: View {
             .shadow(color: .black.opacity(active ? 0 : 0.35), radius: 6, y: 2)
             .scaleEffect(active ? 1.06 : 0.86)
             .animation(Theme.Motion.standard, value: active)
+            .overlay(alignment: .bottom) {
+                Text(option.title)
+                    .font(.caption.weight(active ? .heavy : .bold))
+                    .foregroundStyle(.white.opacity(active ? 1 : 0.7))
+                    .fixedSize()
+                    .offset(y: active ? 40 : 26)
+                    .opacity(isHeld ? 0 : 1)
+            }
     }
 }
 

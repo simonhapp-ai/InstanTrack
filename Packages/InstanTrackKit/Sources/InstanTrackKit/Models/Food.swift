@@ -20,8 +20,10 @@ public enum FoodCategory: String, Codable, CaseIterable, Sendable {
 
 /// Where the nutrition values of a food come from – always shown to the user.
 public enum FoodSource: String, Codable, Sendable {
-    /// The bundled library (reference values per 100 g).
+    /// Our own reference values, for the few foods the table does not have.
     case library
+    /// The food table: Bundeslebensmittelschlüssel (BLS), Max Rubner-Institut.
+    case table
     /// A product from Open Food Facts (label values).
     case openFoodFacts
     /// The AI estimated the values – labelled "geschätzt", always editable.
@@ -32,6 +34,7 @@ public enum FoodSource: String, Codable, Sendable {
     public var label: String {
         switch self {
         case .library: "Richtwert"
+        case .table: "Nährwerttabelle BLS"
         case .openFoodFacts: "Produktangabe"
         case .aiEstimate: "geschätzt"
         case .custom: "eigene Angabe"
@@ -52,6 +55,14 @@ public struct Portion: Codable, Hashable, Sendable {
         self.name = name
         self.amount = amount
     }
+
+    /// "2 Portionen" – names that stay the same ("2 Stück", "2 Becher") are not listed.
+    public var plural: String { Self.plurals[name] ?? name }
+    private static let plurals = [
+        "Portion": "Portionen", "Scheibe": "Scheiben", "Glas": "Gläser", "Schüssel": "Schüsseln", "Tasse": "Tassen", "Flasche": "Flaschen",
+        "Dose": "Dosen", "Hälfte": "Hälften", "Filet": "Filets", "Kugel": "Kugeln", "Tafel": "Tafeln", "Schale": "Schalen", "Packung": "Packungen",
+        "Tüte": "Tüten", "Pizza": "Pizzen",
+    ]
 }
 
 /// A food or product with values per 100 g (or 100 ml).
@@ -86,6 +97,9 @@ public struct FoodItem: Codable, Hashable, Sendable, Identifiable {
         self.source = source
         self.imageURL = imageURL
     }
+
+    /// Comes with the app (library or food table), so it never has to be stored extra.
+    public var isBundled: Bool { source == .library || source == .table }
 
     /// Default amount when nothing was said: the first portion, else 100 g/ml.
     public var defaultAmount: Double { portions.first?.amount ?? 100 }
@@ -148,9 +162,23 @@ public struct LoggedFood: Codable, Hashable, Sendable, Identifiable {
         let unit = food.unit.rawValue
         let base = "\(Int(amount.rounded())) \(unit)"
         if isUnsure, let low = estimate?.low, let high = estimate?.high { return "≈ \(base) (\(Int(low.rounded()))–\(Int(high.rounded())))" }
-        if let portion = food.portions.first(where: { abs($0.amount - amount) < 0.5 }) {
+        if food.source != .aiEstimate, let portion = food.portions.first(where: { abs($0.amount - amount) < 0.5 }) {
             return (amountIsEstimate ? "≈ " : "") + "1 \(portion.name) · \(base)"
         }
         return (amountIsEstimate ? "≈ " : "") + base
+    }
+}
+
+extension FoodItem {
+    /// Your own food, or a food with your own values (`base`: keeps its look, portions and barcode). It always has the same id, so
+    /// changing it again replaces it. Unknown values stay `nil`.
+    public static func own(name: String, per100: Nutrients = Nutrients(), base: FoodItem? = nil) -> FoodItem {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        var food = base ?? FoodItem(id: "", name: "", per100: per100, source: .custom)
+        food.name = trimmed.prefix(1).uppercased() + trimmed.dropFirst()
+        food.id = "own:" + (food.barcode ?? TextNormalizer.normalize(trimmed))
+        food.per100 = per100
+        food.source = .custom
+        return food
     }
 }

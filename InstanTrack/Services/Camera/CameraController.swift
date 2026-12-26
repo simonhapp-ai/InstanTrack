@@ -13,7 +13,7 @@ import UIKit
 @MainActor
 @Observable
 final class CameraController {
-    enum Status: Equatable { case idle, running, denied, unavailable }
+    enum Status: Equatable { case idle, notAsked, running, denied, unavailable }
 
     /// One piece of hardware, one controller (a `@State` default would build a new session on every redraw).
     static let shared = CameraController()
@@ -50,13 +50,15 @@ final class CameraController {
     private init() {}
 
     /// Opens the camera if it is not open yet. Cheap to call again (tab in front, app active).
-    func start() async {
+    /// `asking`: only a tap may bring up the iOS question – whoever chose "Später" at the start is not asked right after it.
+    func start(asking: Bool = false) async {
         guard Self.isAvailable, !starting else { return }
         starting = true
         defer { starting = false }
         switch AVCaptureDevice.authorizationStatus(for: .video) {
         case .authorized: break
         case .notDetermined:
+            guard asking else { status = .notAsked; return }
             guard await AVCaptureDevice.requestAccess(for: .video) else { status = .denied; return }
         default: status = .denied; return
         }

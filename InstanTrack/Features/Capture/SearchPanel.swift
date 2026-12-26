@@ -1,36 +1,43 @@
 import SwiftUI
 import InstanTrackKit
 
-/// "Suchen": the library on the device first (instant, offline), then products from Open Food Facts.
+/// "Suchen": the library and the food table on the device first (instant, offline), then products from Open Food Facts.
 struct SearchPanel: View {
     @Environment(AppModel.self) private var model
-    let lookup: ProductLookup
-    let pick: (FoodItem) -> Void
+    @Binding var query: String
+    var focused: FocusState<Bool>.Binding
+    /// With the typed amount ("200 g Reis").
+    let pick: (FoodItem, Double?) -> Void
 
-    @State private var query = UIPreview.name == "capture-search" ? "Joghurt" : ""
-    @State private var products: [FoodItem] = []
-    @State private var loadingProducts = false
-    @State private var productError: String?
-    @FocusState private var focused: Bool
+    @State private var search: FoodSearch
 
-    private var local: [FoodItem] { query.isEmpty ? [] : model.searchLocal(query) }
+    init(lookup: ProductLookup, query: Binding<String>, focused: FocusState<Bool>.Binding, pick: @escaping (FoodItem, Double?) -> Void) {
+        _search = State(initialValue: FoodSearch(lookup: lookup))
+        _query = query
+        self.focused = focused
+        self.pick = pick
+    }
 
     var body: some View {
         VStack(spacing: 12) {
             HStack(spacing: 10) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.white.opacity(0.7))
                 TextField("Was hast du gegessen?", text: $query)
-                    .focused($focused)
+                    .focused(focused)
                     .submitLabel(.search)
                     .autocorrectionDisabled()
                 if !query.isEmpty {
                     Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.white.opacity(0.6)) }
                         .accessibilityLabel("Suche leeren")
                 }
+                if focused.wrappedValue {
+                    Button("Fertig") { focused.wrappedValue = false }.font(.subheadline.weight(.heavy))
+                }
             }
             .font(.title3.weight(.semibold))
             .padding(14)
             .background(RoundedRectangle(cornerRadius: 16).fill(.white.opacity(0.14)))
+            .onTapGesture { focused.wrappedValue = true }
 
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 8) {
@@ -42,21 +49,23 @@ struct SearchPanel: View {
                         header("Beliebt")
                         ForEach(popular) { row($0) }
                     } else {
-                        if !local.isEmpty {
+                        if !search.local.isEmpty {
                             header("Lebensmittel")
-                            ForEach(local) { row($0) }
+                            ForEach(search.local) { row($0) }
                         }
-                        if loadingProducts {
+                        if search.isLoadingProducts {
                             ProgressView().tint(.white).frame(maxWidth: .infinity).padding()
-                        } else if !products.isEmpty {
+                        } else if !search.products.isEmpty {
                             header("Produkte")
-                            ForEach(products) { row($0) }
-                        } else if let productError, local.isEmpty {
-                            Text(productError).font(.footnote).foregroundStyle(.white.opacity(0.7)).padding(.top, 8)
+                            ForEach(search.products) { row($0) }
+                        } else if let error = search.productError, search.local.isEmpty {
+                            Text(error).font(.footnote).foregroundStyle(.white.opacity(0.7)).padding(.top, 8)
                         }
-                        if local.isEmpty && products.isEmpty && !loadingProducts && productError == nil && query.count >= 3 {
-                            Text("Nichts gefunden. Versuch es mit einem einfacheren Wort – oder sprich es ein.")
-                                .font(.footnote).foregroundStyle(.white.opacity(0.7)).padding(.top, 8)
+                        let name = FoodPhrase(query).name
+                        if search.isEmpty(for: query), name.count >= 2 {
+                            if search.productError == nil { Text("Nichts gefunden.").font(.footnote).foregroundStyle(.white.opacity(0.7)).padding(.top, 8) }
+                            Button { pick(.own(name: name), FoodPhrase(query).amount(for: .own(name: name))) } label: { Label("„\(name)“ selbst anlegen", systemImage: "square.and.pencil") }
+                                .buttonStyle(.chunky(.glass))
                         }
                     }
                 }
@@ -64,15 +73,23 @@ struct SearchPanel: View {
             .scrollDismissesKeyboard(.immediately)
         }
         .padding(16)
-        .background(RoundedRectangle(cornerRadius: 26, style: .continuous).fill(.black.opacity(0.6)))
+        .background {
+            RoundedRectangle(cornerRadius: 26, style: .continuous).fill(.white.opacity(0.07))
+                .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(.white.opacity(0.12), lineWidth: 2))
+        }
         .padding(.horizontal, 14)
         .foregroundStyle(.white)
-        .task(id: query) { await searchProducts() }
+        .task(id: query) {
+            await search.run(query, model: model)
+        }
     }
 
+    /// Without what already stands under "Zuletzt": the same row twice leaves a gap in the list.
     private var popular: [FoodItem] {
-        ["banane", "haferflocken", "ei", "skyr", "vollkornbrot", "haehnchen", "reis", "apfel", "cappuccino", "pizza"]
+        let recent = Set(model.recentFoods.map(\.id))
+        return ["banane", "haferflocken", "ei", "skyr", "vollkornbrot", "haehnchen", "reis", "apfel", "cappuccino", "pizza"]
             .compactMap { FoodLibrary.food(id: "lib:\($0)") }
+            .filter { !recent.contains($0.id) }
     }
 
     private func header(_ text: String) -> some View {
@@ -80,11 +97,11 @@ struct SearchPanel: View {
     }
 
     private func row(_ food: FoodItem) -> some View {
-        Button { pick(food) } label: {
+        Button { pick(food, FoodPhrase(query).amount(for: food)) } label: {
             HStack(spacing: 12) {
-                Text(food.emoji).font(.title2).frame(width: 36)
+                FoodIcon(food, size: 22).frame(width: 36)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(food.name).font(.headline).lineLimit(1)
+                    Text(food.name).font(.headline).lineLimit(2).multilineTextAlignment(.leading)
                     Text([food.brand, food.portions.first.map { "1 \($0.name) = \(Int($0.amount)) \(food.unit.rawValue)" }]
                         .compactMap { $0 }.joined(separator: " · "))
                         .font(.caption).foregroundStyle(.white.opacity(0.65)).lineLimit(1)
@@ -100,23 +117,5 @@ struct SearchPanel: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-    }
-
-    private func searchProducts() async {
-        products = []
-        productError = nil
-        let trimmed = query.trimmingCharacters(in: .whitespaces)
-        guard trimmed.count >= 3, UIPreview.name == nil else { return }
-        try? await Task.sleep(for: .milliseconds(450))
-        guard !Task.isCancelled else { return }
-        loadingProducts = true
-        defer { loadingProducts = false }
-        do {
-            let found = try await lookup.search(trimmed)
-            guard !Task.isCancelled else { return }
-            products = Array(found.prefix(15))
-        } catch {
-            if !Task.isCancelled { productError = (error as? LocalizedError)?.errorDescription }
-        }
     }
 }

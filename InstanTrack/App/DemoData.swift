@@ -19,15 +19,15 @@ enum DemoData {
     }
 
     static func snapshot(_ slot: DaySlot, title: String, emojis: String, kcal: Double, protein: Double, progress: Double,
-                         items: [CheckInSnapshot.Item]) -> CheckInSnapshot {
+                         items: [CheckInSnapshot.Item], origin: CaptureOrigin = .search) -> CheckInSnapshot {
         CheckInSnapshot(slot: slot, title: title, emojis: emojis, kcal: kcal, protein: protein, carbs: kcal * 0.11, fat: kcal * 0.035,
-                        dayProgress: progress, items: items)
+                        dayProgress: progress, items: items, origin: origin)
     }
 
     static let friendMeals: [DaySlot: CheckInSnapshot] = [
         .morning: snapshot(.morning, title: "Skyr, Heidelbeeren +1", emojis: "🥄🫐🥣", kcal: 420, protein: 32, progress: 0.22,
                            items: [.init(emoji: "🥣", name: "Skyr", amount: "250 g", kcal: 158), .init(emoji: "🫐", name: "Heidelbeeren", amount: "100 g", kcal: 57),
-                                   .init(emoji: "🌾", name: "Haferflocken", amount: "55 g", kcal: 205)]),
+                                   .init(emoji: "🌾", name: "Haferflocken", amount: "55 g", kcal: 205)], origin: .voice),
         .midday: snapshot(.midday, title: "Bowl mit Hähnchen", emojis: "🥗", kcal: 640, protein: 41, progress: 0.55,
                           items: [.init(emoji: "🥗", name: "Bowl mit Hähnchen", amount: "≈ 420 g", kcal: 640)]),
         .evening: snapshot(.evening, title: "Lachs, Kartoffeln +1", emojis: "🐟🥔🥦", kcal: 690, protein: 45, progress: 0.94,
@@ -39,15 +39,15 @@ enum DemoData {
 
     /// Adds three demo friends. Their side of past days is simulated; the flame still needs *your* check-ins.
     static func addFriends(to data: inout AppData, today: LocalDay, now: Date, calendar: Calendar, historyDays: Int = 0) {
-        let specs: [(String, Int, Set<Int>)] = [("Lea Brandt", 0, []), ("Jonas Weber", 3, [3]), ("Mia Koch", 2, [5, 6])]
-        for (name, color, missed) in specs {
-            let friend = Friend(name: name, colorIndex: color, since: today.adding(days: -historyDays, calendar: calendar), isDemo: true)
+        let specs: [(String, Int, Set<Int>, Int)] = [("Lea Brandt", 0, [], 214), ("Jonas Weber", 3, [3], 87), ("Mia Koch", 2, [5, 6], 41)]
+        for (name, color, missed, score) in specs {
+            let friend = Friend(name: name, colorIndex: color, since: today.adding(days: -historyDays, calendar: calendar), isDemo: true, score: score)
             data.friends.append(friend)
             var days: [String: PersonDay] = [:]
             for offset in stride(from: historyDays, through: 1, by: -1) {
                 let day = today.adding(days: -offset, calendar: calendar)
-                days[day.description] = missed.contains(offset) ? PersonDay(sentSlots: [.morning], goalMet: false)
-                                                                 : PersonDay(sentSlots: Set(DaySlot.allCases), goalMet: true)
+                days[day.description] = missed.contains(offset) ? PersonDay(sentSlots: [.morning])
+                                                                 : PersonDay(sentSlots: Set(DaySlot.allCases))
                 guard !missed.contains(offset) else { continue }
                 for slot in DaySlot.allCases {
                     // Seen long ago; only yesterday's were saved – the rest vanished when the chat was closed.
@@ -57,10 +57,12 @@ enum DemoData {
                 }
             }
             // Today: the friend already sent the morning check-in.
-            days[today.description] = PersonDay(sentSlots: [.morning], goalMet: false)
+            days[today.description] = PersonDay(sentSlots: [.morning])
             data.friendDays[friend.id] = days
             data.messages.append(ChatMessage(friendID: friend.id, fromMe: false, date: min(now, at(today, hour: 8, calendar: calendar)),
-                                             kind: .checkIn(friendMeals[.morning]!)))
+                                             kind: .checkIn(friendMeals[.morning]!), openedAt: name.hasPrefix("Mia") ? now : nil, saved: name.hasPrefix("Mia")))
+            // One chat with both kinds of news (Lea), one with a check-in only (Jonas), one with a message only (Mia).
+            guard !name.hasPrefix("Jonas") else { continue }
             data.messages.append(ChatMessage(friendID: friend.id, fromMe: false, date: min(now, at(today, hour: 8, calendar: calendar)).addingTimeInterval(30),
                                              kind: .text(name.hasPrefix("Lea") ? "Guten Morgen! Heute Beine 🦵 – du?" : "Moin 👋")))
         }
@@ -82,9 +84,9 @@ enum DemoData {
         add(2, .text("Sieht gut aus! Ich hatte nur Kaffee ☕️"), minute: 4)
         add(1, .checkIn(snapshot(.morning, title: "Vollkornbrot, Ei +1", emojis: "🍞🥚🥑", kcal: 465, protein: 22, progress: 0.18,
                                  items: [.init(emoji: "🍞", name: "Vollkornbrot", amount: "100 g", kcal: 213), .init(emoji: "🥚", name: "Ei", amount: "120 g", kcal: 164),
-                                         .init(emoji: "🥑", name: "Avocado", amount: "≈ 55 g", kcal: 88)])), minute: 9)
-        data.groupDays[group.id] = [members[0].id: [today.description: PersonDay(sentSlots: [.morning], goalMet: false)],
-                                    members[1].id: [today.description: PersonDay(sentSlots: [.morning], goalMet: false)]]
+                                         .init(emoji: "🥑", name: "Avocado", amount: "≈ 55 g", kcal: 88)], origin: .barcode)), minute: 9)
+        data.groupDays[group.id] = [members[0].id: [today.description: PersonDay(sentSlots: [.morning])],
+                                    members[1].id: [today.description: PersonDay(sentSlots: [.morning])]]
     }
 
     #if DEBUG
@@ -117,17 +119,56 @@ enum DemoData {
     }
     #endif
 
+    #if DEBUG
+    /// The big cards, one preview per way of capturing (`-uiPreview snap-photo` …).
+    static func snap(_ name: String, in data: inout AppData, now: Date) {
+        guard let group = data.groups.first else { return }
+        func add(_ kind: ChatMessage.Kind, _ minute: Double) {
+            data.messages.append(ChatMessage(friendID: group.id, senderID: group.members[0].id, fromMe: false, date: now.addingTimeInterval(minute * 60 - 900), kind: kind))
+        }
+        data.messages.removeAll { $0.friendID == group.id }
+        switch name {
+        case "snap-photo", "snap-wide":
+            var lunch = friendMeals[.midday]!
+            lunch.photoFile = PhotoStore.save(previewPhoto("🥗", height: name == "snap-wide" ? 600 : 1200))
+            lunch.items = [.init(emoji: "🍗", name: "Hähnchen", amount: "≈ 150 g", kcal: 206), .init(emoji: "🍚", name: "Reis", amount: "≈ 200 g", kcal: 234),
+                           .init(emoji: "🥬", name: "Salat", amount: "≈ 80 g", kcal: 12), .init(emoji: "🥜", name: "Erdnusssoße", amount: "≈ 35 g", kcal: nil)]
+            add(.checkIn(lunch), 0)
+            add(.checkIn(friendMeals[.evening]!), 1)
+        case "snap-voice": add(.checkIn(friendMeals[.morning]!), 0)
+        case "snap-barcode":
+            add(.checkIn(snapshot(.midday, title: "Proteinriegel", emojis: "🍫", kcal: 198, protein: 20, progress: 0.4,
+                                  items: [.init(emoji: "🍫", name: "Proteinriegel Schoko", amount: "55 g", kcal: 198)], origin: .barcode)), 0)
+        case "snap-goal": add(.goalReached, 0)
+        case "snap-old":
+            var old = friendMeals[.evening]!
+            (old.items, old.origin) = (nil, nil)
+            add(.checkIn(old), 0)
+        default:
+            let foods = [("🐟", "Lachs", 374.0), ("🥔", "Kartoffeln", 231), ("🥦", "Brokkoli", 85), ("🍅", "Tomaten", 22), ("🍽️", "Rote Bete", 114), ("🥑", "Avocado", 160),
+                         ("🍽️", "Quitte", 5), ("🍞", "Vollkornbrot", 210)]
+            var many = snapshot(.evening, title: "Lachs, Kartoffeln +8", emojis: "🐟🥔🥦", kcal: 1201, protein: 62, progress: 0.94,
+                                items: foods.map { .init(emoji: $0.0, name: $0.1, amount: "120 g", kcal: $0.2) })
+            many.moreItems = 2
+            add(.checkIn(many), 0)
+            for minute in 1...3 { add(.checkIn(friendMeals[.morning]!), Double(minute)) }
+        }
+    }
+    #endif
+
     static func at(_ day: LocalDay, hour: Int, calendar: Calendar) -> Date {
         calendar.date(from: DateComponents(year: day.year, month: day.month, day: day.day, hour: hour, minute: 10)) ?? day.date(calendar: calendar)
     }
 
     #if DEBUG
     /// A "plate" for the photo preview: goes through the real recognition.
-    static func previewPhoto(_ emoji: String = "🍌") -> UIImage {
-        UIGraphicsImageRenderer(size: CGSize(width: 900, height: 900)).image { context in
+    static let previewSpoken = "Also heute Morgen hatte ich zwei Scheiben Vollkornbrot mit Frischkäse. Dazu ein gekochtes Ei und einen großen Cappuccino. Mittags gab es dann Hähnchen mit Reis und Brokkoli, ungefähr 300 g Reis."
+
+    static func previewPhoto(_ emoji: String = "🍌", height: CGFloat = 900) -> UIImage {
+        UIGraphicsImageRenderer(size: CGSize(width: 900, height: height)).image { context in
             UIColor(white: 0.95, alpha: 1).setFill()
-            context.fill(CGRect(x: 0, y: 0, width: 900, height: 900))
-            (emoji as NSString).draw(at: CGPoint(x: 110, y: 90), withAttributes: [.font: UIFont.systemFont(ofSize: 600)])
+            context.fill(CGRect(x: 0, y: 0, width: 900, height: height))
+            (emoji as NSString).draw(at: CGPoint(x: 110, y: height * 0.1), withAttributes: [.font: UIFont.systemFont(ofSize: 600)])
         }
     }
     #endif
@@ -169,8 +210,7 @@ enum DemoData {
         }
         data.water[today.description] = 1250
         data.activities.append(Activity(date: now, kind: .running, minutes: 32, kcal: 290, kcalIsEstimate: true, source: .manual))
-        data.activities.append(Activity(date: now, kind: .strength, minutes: 55, kcal: 260, kcalIsEstimate: false, source: .instanTrain))
-        data.instanTrainConnected = true
+        data.activities.append(Activity(date: now, kind: .strength, minutes: 55, kcal: 260, kcalIsEstimate: false, source: .appleHealth))
         data.recentFoodIDs = ["lib:haferflocken", "lib:banane", "lib:skyr", "lib:haehnchen", "lib:reis", "lib:cappuccino"]
         return data
     }

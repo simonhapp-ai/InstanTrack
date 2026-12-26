@@ -52,58 +52,101 @@ struct MacroColumn: View {
     }
 }
 
-/// 🔥 12 – flames between friends.
+/// 🔥 12 – the flame of two friends. Grey while today is open, lit once both are done.
 struct FlameBadge: View {
     let count: Int
-    var atRisk = false
+    let lit: Bool
     var compact = false
 
     var body: some View {
-        HStack(spacing: 3) {
-            Image(systemName: atRisk ? "flame" : "flame.fill")
-                .foregroundStyle(count == 0 ? Color.secondary : Theme.flame)
-            Text("\(count)").monospacedDigit()
+        HStack(spacing: compact ? 2 : 3) {
+            Flame3D(size: compact ? 19 : 25, lit: lit)
+            Text("\(count)").monospacedDigit().foregroundStyle(lit ? Theme.flame : .secondary)
         }
-        .font((compact ? Font.subheadline : .headline).weight(.heavy))
+        .font((compact ? Font.footnote : .headline).weight(.heavy))
+        .fixedSize()
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(count) Flammen\(atRisk ? ", heute noch offen" : "")")
+        .accessibilityLabel("Flamme \(count)\(lit ? "" : ", heute noch offen")")
     }
 }
 
-/// Initials in a coloured circle – friends need no photo.
+/// The profile picture, or initials on a soft colour as long as there is none.
 struct Avatar: View {
     let friend: Friend
     var size: CGFloat = 44
 
     var body: some View {
-        let color = Theme.avatarColors[friend.colorIndex % Theme.avatarColors.count]
-        Text(friend.initials)
-            .font(.system(size: size * 0.38, weight: .heavy, design: .rounded))
-            .foregroundStyle(.white)
-            .frame(width: size, height: size)
-            .background(Circle().fill(color))
-            .overlay(Circle().strokeBorder(color.edge(0.25), lineWidth: 2))
-            .accessibilityHidden(true)
+        AvatarCircle(image: AvatarStore.shared.image(AppModel.avatarKey(friend.id), version: friend.avatarAt), initials: friend.initials,
+                     color: Theme.avatarColors[friend.colorIndex % Theme.avatarColors.count], size: size)
     }
 }
 
-/// Three dots for morning · midday · evening check-ins.
-struct SlotDots: View {
-    let sent: Set<DaySlot>
-    var color: Color = Theme.teal
+struct AvatarCircle: View {
+    let image: UIImage?
+    let initials: String
+    let color: Color
+    let size: CGFloat
+
+    /// The asset colour cannot be darkened by `edge` (it would turn into the system blue).
+    private var ink: Color { color == Theme.accent ? Theme.accent : color.edge(0.2) }
 
     var body: some View {
-        HStack(spacing: 4) {
-            ForEach(DaySlot.allCases, id: \.self) { slot in
-                Image(systemName: slot.symbol)
-                    .font(.system(size: 10, weight: .bold))
-                    .foregroundStyle(sent.contains(slot) ? .white : Color.secondary)
-                    .frame(width: 20, height: 20)
-                    .background(Circle().fill(sent.contains(slot) ? color : Theme.track))
+        Group {
+            if let image {
+                Image(uiImage: image).resizable().scaledToFill()
+            } else {
+                ZStack {
+                    Theme.cardBackground
+                    color.opacity(0.2)
+                    if initials.isEmpty {
+                        Image(systemName: "person.fill").font(.system(size: size * 0.42, weight: .heavy)).foregroundStyle(ink)
+                    } else {
+                        Text(initials).font(.system(size: size * 0.36, weight: .heavy, design: .rounded)).foregroundStyle(ink)
+                    }
+                }
             }
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Check-ins: " + DaySlot.allCases.map { "\($0.title) \(sent.contains($0) ? "gesendet" : "offen")" }.joined(separator: ", "))
+        .frame(width: size, height: size)
+        .clipShape(Circle())
+        .overlay(Circle().strokeBorder(image == nil ? color.opacity(0.35) : Theme.border, lineWidth: size > 60 ? 3 : 1.5))
+        .accessibilityHidden(true)
+    }
+}
+
+/// The one way things unfold in this app: the whole row is the key, the round chevron points down (closed) or up (open)
+/// and the content appears directly below. A chevron to the right always means "opens a page" instead.
+struct FoldHeader: View {
+    let symbol: String
+    let tint: Color
+    let title: String
+    let detail: String
+    let isOpen: Bool
+    var canOpen = true
+    let toggle: () -> Void
+
+    var body: some View {
+        Button { withAnimation(Theme.Motion.focus) { toggle() } } label: {
+            HStack(spacing: 12) {
+                IconTile(symbol: symbol, tint: tint, size: 40)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.headline).lineLimit(1).minimumScaleFactor(0.8)
+                    Text(detail).font(.subheadline).foregroundStyle(.secondary).monospacedDigit().lineLimit(1).minimumScaleFactor(0.8)
+                }
+                Spacer(minLength: 4)
+                if canOpen {
+                    Image(systemName: "chevron.down").font(.subheadline.weight(.heavy)).foregroundStyle(Theme.accent)
+                        .rotationEffect(.degrees(isOpen ? 180 : 0))
+                        .frame(width: 34, height: 34)
+                        .background(Circle().fill(Theme.accentSoft))
+                }
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!canOpen)
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(canOpen ? (isOpen ? "ausgeklappt" : "eingeklappt") : "")
     }
 }
 
@@ -115,6 +158,8 @@ struct SourceTag: View {
     var body: some View {
         Text(text)
             .font(.caption2.weight(.bold))
+            .lineLimit(1)
+            .fixedSize()
             .foregroundStyle(color)
             .padding(.horizontal, 6)
             .padding(.vertical, 2)

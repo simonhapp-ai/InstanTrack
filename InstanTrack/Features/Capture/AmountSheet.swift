@@ -1,10 +1,13 @@
 import SwiftUI
 import InstanTrackKit
 
-/// Choose how much: portion chips, ± steps or an exact number – with live nutrition.
+/// Choose how much: portion chips, ± steps or an exact number – with live nutrition. Something already on the plate can also
+/// become another food (the AI took the wrong one): the amount stays.
 struct AmountSheet: View {
     @Environment(\.dismiss) private var dismiss
-    let food: FoodItem
+    @State private var food: FoodItem
+    /// The food without your own values (`OwnValuesCard`).
+    @State private var original: FoodItem
     let origin: CaptureOrigin
     var existing: LoggedFood?
     let save: (LoggedFood) -> Void
@@ -13,12 +16,13 @@ struct AmountSheet: View {
     @State private var text: String
     @FocusState private var editing: Bool
 
-    init(food: FoodItem, origin: CaptureOrigin, existing: LoggedFood? = nil, save: @escaping (LoggedFood) -> Void) {
-        self.food = food
+    init(food: FoodItem, origin: CaptureOrigin, amount: Double? = nil, existing: LoggedFood? = nil, save: @escaping (LoggedFood) -> Void) {
+        _food = State(initialValue: food)
+        _original = State(initialValue: food)
         self.origin = origin
         self.existing = existing
         self.save = save
-        let start = existing?.amount ?? food.defaultAmount
+        let start = existing?.amount ?? amount ?? food.defaultAmount
         _amount = State(initialValue: start)
         _text = State(initialValue: String(Int(start.rounded())))
     }
@@ -31,7 +35,7 @@ struct AmountSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     HStack(spacing: 14) {
-                        Text(food.emoji).font(.system(size: 44))
+                        FoodIcon(food, size: 44)
                         VStack(alignment: .leading, spacing: 4) {
                             Text(food.name).font(.title2.weight(.heavy)).lineLimit(2)
                             HStack(spacing: 6) {
@@ -39,6 +43,11 @@ struct AmountSheet: View {
                                 SourceTag(text: food.source.label, color: food.source == .aiEstimate ? Theme.gold : Theme.teal)
                             }
                         }
+                    }
+
+                    // On top: a wrong name is the more common mistake than a wrong amount.
+                    if existing != nil {
+                        FoodSwapCard(current: food) { other in withAnimation(Theme.Motion.standard) { (food, original) = (other, other) } }
                     }
 
                     Card {
@@ -72,31 +81,26 @@ struct AmountSheet: View {
                     }
 
                     Card {
-                        if let kcal = nutrients.kcal {
-                            HStack(alignment: .firstTextBaseline) {
-                                Text(kcal.kcalText).font(.system(size: 34, weight: .heavy, design: .rounded)).foregroundStyle(Theme.kcal)
-                                Text("kcal").font(.headline).foregroundStyle(.secondary)
-                            }
-                        } else {
-                            Text("Für dieses Produkt sind keine Kalorien bekannt.").font(.subheadline).foregroundStyle(.secondary)
-                        }
-                        HStack {
-                            MacroColumn(title: "Eiweiß", value: nutrients.protein, goal: nil, color: Theme.protein)
-                            MacroColumn(title: "Kohlenh.", value: nutrients.carbs, goal: nil, color: Theme.carbs)
-                            MacroColumn(title: "Fett", value: nutrients.fat, goal: nil, color: Theme.fat)
+                        EnergySplitView(nutrients)
+                        if nutrients.kcal == nil {
+                            Text("Die Kalorien sind nicht bekannt. Trag sie unten ein, wenn du sie kennst.").font(.subheadline).foregroundStyle(.secondary)
                         }
                         if food.source == .aiEstimate {
-                            Text("Von der KI geschätzt – passe die Menge an, wenn du es genauer weißt.").font(.caption).foregroundStyle(.secondary)
+                            Text("Dieses Essen steht nicht in der Nährwerttabelle, die Werte hat die KI geschätzt.").font(.caption).foregroundStyle(.secondary)
                         }
                     }
+
+                    OwnValuesCard(original: original, food: $food).id(original.id)
                 }
                 .padding(20)
             }
+            .scrollDismissesKeyboard(.interactively)
             .background(Theme.background)
+            .navigationTitle(existing == nil ? "Wie viel?" : "Ändern")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button(existing == nil ? "Hinzufügen" : "Sichern", action: commit).fontWeight(.bold) }
-                ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("Fertig") { editing = false } }
+                ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("Fertig", action: hideKeyboard) }
             }
             .safeAreaInset(edge: .bottom) {
                 Button(existing == nil ? "Hinzufügen" : "Sichern", action: commit)
@@ -106,6 +110,7 @@ struct AmountSheet: View {
             }
         }
         .presentationDetents([.large])
+        .presentationDragIndicator(.visible)
     }
 
     private var chips: [(label: String, amount: Double)] {
@@ -117,7 +122,7 @@ struct AmountSheet: View {
         list += food.portions.map { (label: "1 \($0.name) · \(Int($0.amount)) \(food.unit.rawValue)", amount: $0.amount) }
         if let first = food.portions.first {
             list.append((label: "½ \(first.name)", amount: (first.amount / 2).rounded()))
-            list.append((label: "2 \(first.name)", amount: first.amount * 2))
+            list.append((label: "2 \(first.plural)", amount: first.amount * 2))
         }
         list.append((label: "100 \(food.unit.rawValue)", amount: 100))
         var seen = Set<Double>()
@@ -129,11 +134,58 @@ struct AmountSheet: View {
         text = String(Int(amount))
     }
 
+    /// The amount, the search and your own values each have their field.
+    private func hideKeyboard() {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+    }
+
     private func commit() {
         var item = existing ?? LoggedFood(food: food, amount: amount, origin: origin)
+        // Only another food picked: the amount is still the AI's guess and teaches nothing.
+        let onlySwapped = item.food != food && item.amount == amount
+        item.food = food
         item.amount = amount
-        item.amountIsEstimate = false
+        if !onlySwapped { item.amountIsEstimate = false }
         save(item)
         dismiss()
+    }
+}
+
+/// "Doch etwas anderes?": similar foods with one tap, everything else by searching or as your own food.
+private struct FoodSwapCard: View {
+    @Environment(AppModel.self) private var model
+    let current: FoodItem
+    let pick: (FoodItem) -> Void
+
+    @State private var isOpen = UIPreview.name == "review-swap"
+    @State private var query = ""
+    @State private var search = FoodSearch()
+    @State private var similar: [FoodItem] = []
+
+    var body: some View {
+        Card {
+            FoldHeader(symbol: "arrow.left.arrow.right", tint: Theme.teal, title: "Doch etwas anderes?", detail: "Lebensmittel austauschen", isOpen: isOpen) { isOpen.toggle() }
+            if isOpen {
+                FoodSearchField(prompt: "Was ist es wirklich?", text: $query)
+                if query.isEmpty {
+                    ForEach(similar) { FoodPickRow(food: $0, pick: take) }
+                } else {
+                    FoodSearchResults(text: query, search: search, limit: 8, pick: take) { take(.own(name: $0)) }
+                }
+            }
+        }
+        .task(id: query) { await search.run(query, model: model) }
+        .task(id: current.id) {
+            // Similar = the first word of the name, without its addition: "Hähnchen, frittiert" → "Hähnchen".
+            let found = await model.searchLocal(String(current.name.prefix { !",(/ ".contains($0) }), limit: 12)
+            guard !Task.isCancelled else { return }
+            similar = Array(found.filter { $0.id != current.id }.prefix(4))
+        }
+    }
+
+    private func take(_ food: FoodItem) {
+        query = ""
+        isOpen = false
+        pick(food)
     }
 }

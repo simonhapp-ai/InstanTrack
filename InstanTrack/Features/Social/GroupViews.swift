@@ -36,56 +36,6 @@ struct GroupAvatar: View {
     }
 }
 
-struct GroupRow: View {
-    @Environment(AppModel.self) private var model
-    let group: ChatGroup
-
-    var body: some View {
-        let unopened = model.unopenedCount(with: group.id)
-        HStack(spacing: 12) {
-            GroupAvatar(group: group, size: 50)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(group.name).font(.headline).lineLimit(1)
-                ChatPreviewLine(partnerID: group.id, unopened: unopened)
-                SlotDots(sent: model.groupDay(group.id, person: nil).sentSlots, color: Theme.accent)
-            }
-            Spacer(minLength: 6)
-            Label("\(group.members.count + 1)", systemImage: "person.2.fill")
-                .font(.subheadline.weight(.heavy)).foregroundStyle(.secondary)
-                .accessibilityLabel("\(group.members.count + 1) Personen")
-        }
-        .padding(10)
-        .contentShape(Rectangle())
-    }
-}
-
-/// Who already sent what into the group today.
-struct GroupTodayCard: View {
-    @Environment(AppModel.self) private var model
-    let group: ChatGroup
-
-    var body: some View {
-        Card {
-            SectionLabel("Heute in der Gruppe")
-            row("Du", day: model.groupDay(group.id, person: nil), color: Theme.accent)
-            ForEach(group.members) { member in
-                row(member.firstName, day: model.groupDay(group.id, person: member.id), color: Theme.teal)
-            }
-        }
-    }
-
-    private func row(_ name: String, day: PersonDay, color: Color) -> some View {
-        HStack(spacing: 10) {
-            Text(name).font(.subheadline.weight(.heavy)).lineLimit(1)
-            Spacer(minLength: 8)
-            SlotDots(sent: day.sentSlots, color: color)
-            Image(systemName: day.goalMet ? "target" : "circle.dashed").foregroundStyle(day.goalMet ? Theme.teal : .secondary)
-                .accessibilityLabel(day.goalMet ? "Ziel erreicht" : "Ziel offen")
-        }
-        .accessibilityElement(children: .combine)
-    }
-}
-
 /// Friends as tiles to pick from.
 struct FriendPicker: View {
     let friends: [Friend]
@@ -213,9 +163,13 @@ struct GroupInfoSheet: View {
                             Button("Namen speichern", action: rename).buttonStyle(.chunky(.primary, fullWidth: true))
                         }
                     }
+                    CardSection("Heute in der Gruppe") {
+                        CheckInTable(people: [("Du", model.groupDay(group.id, person: nil))]
+                                     + group.members.map { ($0.firstName, model.groupDay(group.id, person: $0.id)) })
+                    }
                     CardSection("Dabei · \(group.members.count + 1) von \(ChatGroup.maxPeople)") {
                         HStack(spacing: 12) {
-                            IconTile(symbol: "person.fill", tint: Theme.accent, size: 38)
+                            MyAvatar(size: 38)
                             Text("Du").font(.headline)
                             Spacer()
                             if group.ownerID == model.account?.userID, group.ownerID != nil { SourceTag(text: "Verwaltet die Gruppe") }
@@ -254,7 +208,7 @@ struct GroupInfoSheet: View {
             }
             .confirmationDialog("\(blocking?.name ?? "") blockieren?", isPresented: Binding(get: { blocking != nil }, set: { if !$0 { blocking = nil } }),
                                 titleVisibility: .visible, presenting: blocking) { person in
-                Button("Blockieren", role: .destructive) { run { await model.block(person.id) } }
+                Button("Blockieren", role: .destructive) { run { try await model.block(person.id) } }
             } message: { person in
                 Text("Ihr seht auch in gemeinsamen Gruppen keine neuen Nachrichten voneinander. Falls ihr befreundet seid, endet das, samt Flamme. \(person.firstName) erfährt nichts davon.")
             }

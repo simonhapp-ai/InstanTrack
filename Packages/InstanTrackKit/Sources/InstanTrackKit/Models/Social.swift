@@ -3,19 +3,25 @@ import Foundation
 public struct Friend: Codable, Hashable, Sendable, Identifiable {
     public var id: UUID
     public var name: String
-    /// Avatar colour index (Theme palette) – no profile photos needed.
+    /// Avatar colour index (Theme palette) while there is no profile picture.
     public var colorIndex: Int
     /// The day the friendship (and its flame) started.
     public var since: LocalDay
     /// Demo friends until the account/backend exists.
     public var isDemo: Bool
+    /// Track Score: one point per photo and person it was sent to. nil = unknown (group members who are no friends).
+    public var score: Int?
+    /// Version of the profile picture, nil = none.
+    public var avatarAt: String?
 
-    public init(id: UUID = UUID(), name: String, colorIndex: Int, since: LocalDay, isDemo: Bool = false) {
+    public init(id: UUID = UUID(), name: String, colorIndex: Int, since: LocalDay, isDemo: Bool = false, score: Int? = nil, avatarAt: String? = nil) {
         self.id = id
         self.name = name
         self.colorIndex = colorIndex
         self.since = since
         self.isDemo = isDemo
+        self.score = score
+        self.avatarAt = avatarAt
     }
 
     public var initials: String {
@@ -94,9 +100,16 @@ public struct CheckInSnapshot: Codable, Hashable, Sendable {
     public var items: [Item]?
     /// How many more there were.
     public var moreItems: Int?
+    /// Photo, barcode, spoken or searched – decides how the card looks (nil = older app version).
+    public var origin: CaptureOrigin?
+    /// The day it belongs to when that is not the day it was sent: dinner after midnight.
+    public var day: LocalDay?
 
     public init(slot: DaySlot, title: String, emojis: String, kcal: Double?, protein: Double?, carbs: Double?, fat: Double?,
-                dayProgress: Double, photoFile: String? = nil, items: [Item]? = nil, moreItems: Int? = nil) {
+                dayProgress: Double, photoFile: String? = nil, items: [Item]? = nil, moreItems: Int? = nil, origin: CaptureOrigin? = nil,
+                day: LocalDay? = nil) {
+        self.origin = origin
+        self.day = day
         self.slot = slot
         self.title = title
         self.emojis = emojis
@@ -116,7 +129,15 @@ public struct CheckInSnapshot: Codable, Hashable, Sendable {
                   kcal: n.kcal, protein: n.protein, carbs: n.carbs, fat: n.fat,
                   dayProgress: goals.kcal > 0 ? dayKcal / goals.kcal : 0, photoFile: meal.photoFile,
                   items: meal.items.prefix(Self.maxItems).map(Item.init),
-                  moreItems: meal.items.count > Self.maxItems ? meal.items.count - Self.maxItems : nil)
+                  moreItems: meal.items.count > Self.maxItems ? meal.items.count - Self.maxItems : nil,
+                  origin: meal.photoFile != nil ? .photo : Self.mainOrigin(of: meal.items), day: meal.forDay)
+    }
+
+    /// The way most of the foods came in; on a tie the first one.
+    static func mainOrigin(of items: [LoggedFood]) -> CaptureOrigin? {
+        let counts = Dictionary(items.map { ($0.origin, 1) }, uniquingKeysWith: +)
+        let most = counts.values.max()
+        return items.first { counts[$0.origin] == most }?.origin
     }
 }
 
@@ -146,7 +167,7 @@ public struct ChatMessage: Codable, Hashable, Sendable, Identifiable {
     public enum Kind: Codable, Hashable, Sendable {
         case text(String)
         case checkIn(CheckInSnapshot)
-        /// Day done: goal reached (sent automatically with the evening check-in).
+        /// Goal reached (sent automatically with the meal that completes the day). Just nice to know, no flame needs it.
         case goalReached
         /// Someone reacted to a message of mine that is already gone here (`slot` = it was that check-in).
         case reacted(emoji: String, slot: DaySlot?)
@@ -161,7 +182,7 @@ public struct ChatMessage: Codable, Hashable, Sendable, Identifiable {
     public var fromMe: Bool
     public var date: Date
     public var kind: Kind
-    /// Seen in the chat: received ones are opened with a tap, sent ones count as seen once shown.
+    /// Seen: check-ins are opened as big cards (`isSnap`), everything else counts as seen once the chat showed it.
     /// Seen and not saved → gone when the chat is closed (`ChatRetention`).
     public var openedAt: Date?
     /// Kept in the chat on purpose (only on this phone).

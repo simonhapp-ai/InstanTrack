@@ -27,7 +27,7 @@ final class NutritionTests: XCTestCase {
             XCTAssertTrue(food.per100.hasCoreValues, food.name)
             XCTAssertFalse(food.portions.isEmpty, food.name)
             // Energy roughly matches macros (Atwater; alcohol has 7 kcal/g and is not a macro here).
-            if ["lib:bier", "lib:wein"].contains(food.id) { continue }
+            if ["lib:bier", "lib:wein", "lib:sekt", "lib:weizenbier", "lib:radler"].contains(food.id) { continue }
             let atwater = (food.per100.protein! + food.per100.carbs!) * 4 + food.per100.fat! * 9
             XCTAssertLessThan(abs(atwater - food.per100.kcal!), max(25, food.per100.kcal! * 0.2), food.name)
         }
@@ -39,21 +39,22 @@ final class NutritionTests: XCTestCase {
         XCTAssertEqual(FoodLibrary.bestMatch("Äpfel")?.id, "lib:apfel")
         XCTAssertEqual(FoodLibrary.bestMatch("eier")?.id, "lib:ei")
         XCTAssertNil(FoodLibrary.bestMatch("xylophon"))
-        XCTAssertEqual(FoodLibrary.bestMatch("Nudeln mit Tomatensoße")?.id, "lib:nudeln", "\"mit\" names no food")
+        XCTAssertEqual(FoodLibrary.bestMatch("Nudeln mit Linsen-Bolo")?.id, "lib:nudeln", "\"mit\" names no food")
         XCTAssertEqual(FoodLibrary.exactMatch("Kaffee")?.id, "lib:kaffee")
         XCTAssertEqual(FoodLibrary.exactMatch("Bananen")?.id, "lib:banane")
         XCTAssertNil(FoodLibrary.exactMatch("Lachs-Nigiri"))
-        XCTAssertNil(FoodLibrary.exactMatch("Nudeln mit Tomatensoße"))
+        XCTAssertNil(FoodLibrary.exactMatch("Nudeln mit Linsen-Bolo"))
         // Similar foods help the search but are not the same thing.
         XCTAssertEqual(FoodLibrary.exactMatch("Feta")?.id, "lib:feta")
         XCTAssertEqual(FoodLibrary.exactMatch("Möhren")?.id, "lib:karotte")
         XCTAssertEqual(FoodLibrary.exactMatch("Reis")?.id, "lib:reis")
         XCTAssertEqual(FoodLibrary.exactMatch("Brot")?.id, "lib:vollkornbrot")
         XCTAssertEqual(FoodLibrary.exactMatch("Hähnchen")?.id, "lib:haehnchen")
+        XCTAssertEqual(FoodLibrary.exactMatch("Hähnchen paniert")?.id, "lib:backhaehnchen")
         XCTAssertEqual(FoodLibrary.exactMatch("Kirschtomate")?.id, "lib:tomate")
         XCTAssertEqual(FoodLibrary.bestMatch("Wasser")?.id, "lib:wasser", "not a watermelon")
-        XCTAssertEqual(FoodLibrary.bestMatch("Cheddar")?.id, "lib:gouda")
-        for name in ["Cheddar", "Apfelsaft", "Lasagne", "Käse", "Erdnüsse", "Pute", "Honigbrot"] { XCTAssertNil(FoodLibrary.exactMatch(name), name) }
+        XCTAssertEqual(FoodLibrary.bestMatch("Bergkäse")?.id, "lib:gouda")
+        for name in ["Bergkäse", "Bulgur", "Honigbrot"] { XCTAssertNil(FoodLibrary.exactMatch(name), name) }
     }
 
     func testBarcodeValidator() {
@@ -138,7 +139,7 @@ final class StreakTests: XCTestCase {
         XCTAssertEqual(DiaryStreak.longest(loggedDays: days, calendar: calendar), 2)
     }
 
-    private let done = PersonDay(sentSlots: Set(DaySlot.allCases), goalMet: true)
+    private let done = PersonDay(sentSlots: Set(DaySlot.allCases))
 
     func testFlameGrowsOnlyWhenBothDeliver() {
         let start = monday
@@ -150,11 +151,12 @@ final class StreakTests: XCTestCase {
         XCTAssertEqual(state.freezesLeftMe, 1)
     }
 
-    func testCheckInsWithoutGoalOrMissingSlotDoNotCount() {
-        let noGoal = PersonDay(sentSlots: Set(DaySlot.allCases), goalMet: false)
-        let missingEvening = PersonDay(sentSlots: [.morning, .midday], goalMet: true)
-        XCTAssertFalse(noGoal.delivered(required: FlameEngine.defaultRequired))
-        XCTAssertFalse(missingEvening.delivered(required: FlameEngine.defaultRequired))
+    func testThreeMealsAreEnoughAndAMissingOneIsNot() throws {
+        XCTAssertTrue(done.delivered(required: FlameEngine.defaultRequired))
+        XCTAssertFalse(PersonDay(sentSlots: [.morning, .midday]).delivered(required: FlameEngine.defaultRequired))
+        // Saved by a version that still asked for the goal.
+        let old = try JSONDecoder().decode(PersonDay.self, from: Data(#"{"sentSlots":["morning","midday","evening"],"goalMet":false}"#.utf8))
+        XCTAssertTrue(old.delivered(required: FlameEngine.defaultRequired))
     }
 
     func testEachPersonHasOwnFreezePerWeek() {
@@ -197,5 +199,17 @@ final class StreakTests: XCTestCase {
         XCTAssertEqual(DaySlot(date: at(13), calendar: calendar), .midday)
         XCTAssertEqual(DaySlot(date: at(20), calendar: calendar), .evening)
         XCTAssertEqual(DaySlot(date: at(1), calendar: calendar), .evening)
+    }
+
+    func testTodaysProgressIsOnlyFullWhenTheDayCounts() {
+        let all = PersonDay(sentSlots: Set(DaySlot.allCases))
+        func state(_ mine: PersonDay, _ friend: PersonDay, done: Bool) -> FlameState {
+            FlameState(count: 3, todayComplete: done, todayMine: mine, todayFriend: friend, freezesLeftMe: 1, freezesLeftFriend: 1, history: [])
+        }
+        XCTAssertEqual(state(PersonDay(), PersonDay(), done: false).progressToday, 0)
+        XCTAssertEqual(state(PersonDay(sentSlots: [.morning]), PersonDay(sentSlots: [.morning]), done: false).progressToday, 1.0 / 3, accuracy: 0.001)
+        XCTAssertEqual(state(all, PersonDay(sentSlots: [.midday]), done: false).stepsToday, 4)
+        XCTAssertLessThan(state(all, all, done: false).progressToday, 1)
+        XCTAssertEqual(state(all, all, done: true).progressToday, 1)
     }
 }

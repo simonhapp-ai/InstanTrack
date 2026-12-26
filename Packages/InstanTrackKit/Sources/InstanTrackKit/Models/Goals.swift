@@ -147,7 +147,7 @@ public enum GoalCalculator {
     }
 }
 
-/// When a day counts as "goal reached" – used for the flames.
+/// When a day counts as "goal reached" – shown in the diary, never needed for a flame.
 public struct GoalRule: Codable, Hashable, Sendable {
     /// Calories must land between these fractions of the goal.
     public var minKcalFraction: Double

@@ -1,15 +1,16 @@
 import SwiftUI
 import InstanTrackKit
 
-/// Our own loading screen while a photo is recognised – the same for Apple Intelligence, the server and the iPhone's
-/// classifier. Your photo is the plate, food circles around it; with the result everything lands on the plate.
+/// Our own loading screen while the AI looks at a photo or a spoken text. Your photo is the plate, food circles around it; with
+/// the result everything lands on the plate.
 struct FoodLoadingView: View {
     /// How long the ending takes before the results may appear.
     static let ending: Duration = .milliseconds(650)
     /// Shorter would only flash.
     static let minimum: Duration = .milliseconds(1200)
 
-    let image: UIImage
+    /// nil = the food was spoken or typed: a microphone sits on the plate.
+    let image: UIImage?
     let isDone: Bool
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -17,8 +18,10 @@ struct FoodLoadingView: View {
     @State private var progress = 0.0
 
     private static let foods = ["🥦", "🍅", "🍗", "🍚", "🥑", "🍓", "🥖"]
-    private static let steps = ["Ich schaue mir dein Essen an …", "Ich erkenne die einzelnen Teile …",
-                                "Ich schätze die Mengen …", "Ich suche die Nährwerte …"]
+    private var steps: [String] {
+        [image == nil ? "Ich gehe alles durch, was du gesagt hast …" : "Ich schaue mir dein Essen an …",
+         "Ich erkenne die einzelnen Teile …", "Ich schätze die Mengen …", "Ich suche die Nährwerte …"]
+    }
 
     var body: some View {
         VStack(spacing: 28) {
@@ -26,7 +29,7 @@ struct FoodLoadingView: View {
             GeometryReader { proxy in plate(side: min(proxy.size.width, proxy.size.height)).frame(maxWidth: .infinity, maxHeight: .infinity) }
                 .frame(maxHeight: 360)
             VStack(spacing: 18) {
-                Text(isDone ? "Fertig!" : Self.steps[step])
+                Text(isDone ? "Fertig!" : steps[step])
                     .font(.title3.weight(.heavy))
                     .multilineTextAlignment(.center)
                     .contentTransition(.opacity)
@@ -82,8 +85,13 @@ struct FoodLoadingView: View {
                         .animation(reduceMotion ? nil : Theme.Motion.focus.delay(Double(index) * 0.025), value: isDone)
                         .rotationEffect(angle)
                 }
-                Image(uiImage: image)
-                    .resizable().scaledToFill()
+                Group {
+                    if let image {
+                        Image(uiImage: image).resizable().scaledToFill()
+                    } else {
+                        Theme.fat.overlay { Image(systemName: "mic.fill").font(.system(size: photo * 0.36, weight: .heavy)).foregroundStyle(.white) }
+                    }
+                }
                     .frame(width: photo, height: photo)
                     .overlay { if !reduceMotion && !isDone { scanner(time: time, side: photo) } }
                     .clipShape(Circle())

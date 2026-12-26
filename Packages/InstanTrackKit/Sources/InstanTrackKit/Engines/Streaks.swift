@@ -29,19 +29,12 @@ public enum DiaryStreak {
 
 /// What one person did for a friendship on one day.
 public struct PersonDay: Codable, Hashable, Sendable {
-    /// Check-ins this person sent to the friend that day.
+    /// The meals this person sent to the friend that day.
     public var sentSlots: Set<DaySlot>
-    /// The person reached their own daily goal.
-    public var goalMet: Bool
 
-    public init(sentSlots: Set<DaySlot> = [], goalMet: Bool = false) {
-        self.sentSlots = sentSlots
-        self.goalMet = goalMet
-    }
+    public init(sentSlots: Set<DaySlot> = []) { self.sentSlots = sentSlots }
 
-    public func delivered(required: Set<DaySlot>) -> Bool {
-        goalMet && required.isSubset(of: sentSlots)
-    }
+    public func delivered(required: Set<DaySlot>) -> Bool { required.isSubset(of: sentSlots) }
 }
 
 public enum FlameSide: String, Codable, Sendable { case me, friend }
@@ -74,10 +67,17 @@ public struct FlameState: Hashable, Sendable {
 
     /// Flame at risk: there is one, and today is not done yet.
     public var atRisk: Bool { count > 0 && !todayComplete }
+
+    /// How far today's flame is: three meals, for both.
+    public static let stepsPerDay = 6
+    public var stepsToday: Int { todayMine.sentSlots.count + todayFriend.sentSlots.count }
+    /// 0…1; only full when the day really counts.
+    public var progressToday: Double { todayComplete ? 1 : min(0.95, Double(stepsToday) / Double(Self.stepsPerDay)) }
 }
 
 /// Flames between two friends (deterministic):
-/// a day counts when **both** reached their goal **and** sent each other every required check-in.
+/// a day counts when **both** sent each other breakfast, midday and evening. How much was eaten never matters –
+/// nobody should have to hit a number to keep a flame.
 /// Each person has `freezesPerWeek` (Mon–Sun) that cover their own missed day automatically –
 /// independently of the friend's freeze. A miss without a freeze resets the flame.
 /// Today never breaks the flame; it only adds once both are done.

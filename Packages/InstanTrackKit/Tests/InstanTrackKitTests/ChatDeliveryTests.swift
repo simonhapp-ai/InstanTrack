@@ -61,23 +61,32 @@ final class ChatDeliveryTests: XCTestCase {
 
         let after = ChatRetention.afterClosing(all, friendID: friend)
         XCTAssertEqual(after.map(\.id), [unopened.id, saved.id, elsewhere.id])
-        XCTAssertEqual(ChatRetention.orphanedPhotos(before: all, after: after), ["meal.jpg"])
         // After a restart every chat is closed.
         XCTAssertEqual(ChatRetention.afterClosing(all, friendID: nil).map(\.id), [unopened.id, saved.id])
     }
 
-    func testSentMealPhotosAreNeverTreatedAsOrphans() {
-        let mine = ChatMessage(friendID: friend, fromMe: true, date: date, kind: .checkIn(snapshot), openedAt: date)
-        XCTAssertTrue(ChatRetention.orphanedPhotos(before: [mine], after: []).isEmpty, "the diary still shows that photo")
-    }
-
-    func testFlameLogRecordsSlotsAndGoal() {
+    func testFlameLogRecordsMealsOnly() {
         var days: [String: PersonDay] = [:]
         for kind: ChatMessage.Kind in [.checkIn(snapshot), .text("hi"), .goalReached] {
             FlameLog.record(ChatMessage(friendID: friend, fromMe: false, date: date, kind: kind), in: &days)
         }
-        let day = days[LocalDay(date).description]
-        XCTAssertEqual(day?.sentSlots, [.midday])
-        XCTAssertEqual(day?.goalMet, true)
+        XCTAssertEqual(days, [LocalDay(date).description: PersonDay(sentSlots: [.midday])])
+    }
+
+    func testALateDinnerCountsForTheEveningBeforeAndNothingOlder() throws {
+        let sent = LocalDay(date)
+        func record(_ day: LocalDay?) throws -> [String: PersonDay] {
+            var late = snapshot
+            (late.slot, late.day) = (.evening, day)
+            // Over the wire, as the friend's phone gets it.
+            let wire = try XCTUnwrap(WireMessage(outgoing: ChatMessage(friendID: friend, fromMe: true, date: date, kind: .checkIn(late)), from: me))
+            let copy = try JSONDecoder().decode(WireMessage.self, from: JSONEncoder().encode(wire))
+            var days: [String: PersonDay] = [:]
+            FlameLog.record(try XCTUnwrap(copy.incoming(photoFile: nil)), in: &days)
+            return days
+        }
+        XCTAssertEqual(try record(sent.adding(days: -1)), [sent.adding(days: -1).description: PersonDay(sentSlots: [.evening])])
+        XCTAssertEqual(try record(sent.adding(days: -5)), [sent.description: PersonDay(sentSlots: [.evening])])
+        XCTAssertEqual(try record(nil), [sent.description: PersonDay(sentSlots: [.evening])])
     }
 }

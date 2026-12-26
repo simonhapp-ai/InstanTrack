@@ -23,6 +23,11 @@ public struct EnergyBudget: Hashable, Sendable {
     public var sportKcal: Double
     /// Steps that belong to a workout and therefore only count there.
     public var sportSteps: Double = 0
+    /// Nobody counted the steps: a normal day on foot is assumed (always shown as an estimate).
+    public var stepsAreEstimate = false
+
+    /// Without Apple Health: about what adults walk on an ordinary day.
+    public static let typicalSteps: Double = 5_000
 
     public init(base: DailyGoals, stepKcal: Double = 0, sportKcal: Double = 0) {
         self.base = base
@@ -30,16 +35,21 @@ public struct EnergyBudget: Hashable, Sendable {
         self.sportKcal = sportKcal
     }
 
-    public init(base: DailyGoals, profile: BodyProfile, manual: [Activity], movement: DayMovement?) {
+    /// `estimatesSteps`: Apple Health gives us no steps at all (not allowed, or no data for days).
+    public init(base: DailyGoals, profile: BodyProfile, manual: [Activity], movement: DayMovement?, estimatesSteps: Bool = false) {
+        let known = movement?.steps ?? 0
+        let isEstimate = estimatesSteps && known == 0
+        let steps = isEstimate ? Self.typicalSteps : known
         let sport = Self.activities(manual: manual, movement: movement)
         // Steps during Health workouts are measured. Workouts logged by hand have no exact time, so theirs are
         // estimated from the duration – unless Health saw the same kind of workout.
         let measured = Set((movement?.workouts ?? []).map(\.kind))
         let manualSteps = manual.filter { !measured.contains($0.kind) }.reduce(0) { $0 + $1.kind.stepsPerMinute * Double($1.minutes) }
-        let free = max(0, (movement?.steps ?? 0) - (movement?.workoutSteps ?? 0) - manualSteps)
+        let free = max(0, steps - (movement?.workoutSteps ?? 0) - manualSteps)
         self.init(base: base, stepKcal: Self.kcal(steps: free, profile: profile),
                   sportKcal: sport.reduce(0) { $0 + $1.extraKcal })
-        sportSteps = (movement?.steps ?? 0) - free
+        sportSteps = isEstimate ? 0 : steps - free
+        stepsAreEstimate = isEstimate
     }
 
     public var extraKcal: Double { stepKcal + sportKcal }

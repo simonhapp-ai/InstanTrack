@@ -33,6 +33,8 @@ nonisolated struct AppData: Codable, Sendable {
     var sentSlots: [UUID: [String: Set<DaySlot>]] = [:]
     /// The Instan account (shared with InstanTrain) – nil = no account, friends are demo only.
     var account: Account?
+    /// The account signed out last: its chats and flame days here come back when the same person signs in again.
+    var formerAccountID: UUID?
     /// Messages waiting to be delivered to the server (local first: the chat shows them at once).
     var outbox: [OutboxItem] = []
     /// Ids of messages already received (a delivery that was not acknowledged is never shown twice).
@@ -41,10 +43,14 @@ nonisolated struct AppData: Codable, Sendable {
     var privacyAccepted: String?
     /// May food photos go to the server for recognition? nil = not asked yet.
     var photoAIConsent: Bool?
+    /// May what you say or type about your food go to the server for recognition? nil = not asked yet.
+    var textAIConsent: Bool?
+    /// My profile picture in `AvatarStore` (nil = none); pending = the server does not have this one yet.
+    var avatarVersion: String?
+    var avatarPending = false
     /// Products seen via barcode/search, and foods the AI estimated – searchable offline.
     var knownFoods: [FoodItem] = []
     var recentFoodIDs: [String] = []
-    var instanTrainConnected = false
     var stepsGoal: Double = 8000
 
     init() {}
@@ -68,13 +74,16 @@ nonisolated struct AppData: Codable, Sendable {
         friendDays = value(.friendDays, [:])
         sentSlots = value(.sentSlots, [:])
         account = value(.account, nil)
+        formerAccountID = value(.formerAccountID, nil)
         outbox = value(.outbox, [])
         receivedIDs = value(.receivedIDs, [])
         privacyAccepted = value(.privacyAccepted, nil)
         photoAIConsent = value(.photoAIConsent, nil)
+        textAIConsent = value(.textAIConsent, nil)
+        avatarVersion = value(.avatarVersion, nil)
+        avatarPending = value(.avatarPending, false)
         knownFoods = value(.knownFoods, [])
         recentFoodIDs = value(.recentFoodIDs, [])
-        instanTrainConnected = value(.instanTrainConnected, false)
         stepsGoal = value(.stepsGoal, 8000)
     }
 }

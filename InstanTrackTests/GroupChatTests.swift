@@ -128,13 +128,13 @@ final class GroupChatTests: XCTestCase {
         XCTAssertEqual(model.messages(with: backend.lea).count, 1)
 
         // Seen and closed: the message is gone, the next reaction still reaches me – once.
-        model.markSentSeen(with: backend.lea)
+        model.markChatSeen(with: backend.lea)
         model.closeChat(with: backend.lea)
         backend.queue = [reaction("🔥"), reaction(nil), reaction("Hallo")]
         await model.syncSocial()
         XCTAssertEqual(model.messages(with: backend.lea).map(\.kind), [.reacted(emoji: "🔥", slot: .midday)])
-        XCTAssertEqual(model.unopenedCount(with: backend.lea), 1)
-        model.markSentSeen(with: backend.lea)
+        XCTAssertEqual(model.news(with: backend.lea).total, 1)
+        model.markChatSeen(with: backend.lea)
         model.closeChat(with: backend.lea)
         XCTAssertTrue(model.messages(with: backend.lea).isEmpty)
         XCTAssertTrue(backend.queue.isEmpty)
@@ -173,7 +173,7 @@ final class GroupChatTests: XCTestCase {
         backend.queue = [groupRow(group, from: mia, to: backend.me, body: .init(text: "Spam")),
                          groupRow(group, from: backend.lea, to: backend.me, body: .init(text: "Moin"))]
         await model.syncSocial()
-        await model.block(mia)
+        try await model.block(mia)
         XCTAssertEqual(backend.blocked, [mia])
         XCTAssertEqual(model.messages(with: group).map(\.senderID), [backend.lea])
         let url = try XCTUnwrap(model.reportURL(for: model.person(mia, in: model.group(group)), in: model.group(group)))

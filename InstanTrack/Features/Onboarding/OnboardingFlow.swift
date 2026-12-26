@@ -4,15 +4,17 @@ import SwiftUI
 import UserNotifications
 import InstanTrackKit
 
-/// First run: welcome → goals → every permission at once (never again in the middle of tracking).
+/// First run: welcome → goals → every permission at once (never again in the middle of tracking) → account, then the one question about the AI.
 struct OnboardingFlow: View {
-    enum Step: Int { case welcome, goals, permissions }
+    enum Step: Int { case welcome, goals, permissions, account, ai }
 
     @Environment(AppModel.self) private var model
     @State private var step: Step = {
         switch UIPreview.name {
         case "onboarding-goals": .goals
         case "permissions": .permissions
+        case "onboarding-account": .account
+        case "onboarding-ai": .ai
         default: .welcome
         }
     }()
@@ -28,12 +30,17 @@ struct OnboardingFlow: View {
             case .permissions:
                 PermissionsStep {
                     model.markPermissionsAsked()
-                    model.finishOnboarding(profile: profile, goals: goals)
+                    if model.canUseAccounts, model.account == nil { advance(to: .account) } else { finish() }
                 }
+            // The question normally comes inside the sign-in sheet; here only if that was closed too early.
+            case .account: AccountStep { if model.needsAIAnswer { advance(to: .ai) } else { finish() } }
+            case .ai: AIConsentPage(done: finish)
             }
         }
         .animation(Theme.Motion.step, value: step)
     }
+
+    private func finish() { model.finishOnboarding(profile: profile, goals: goals) }
 
     private func advance(to next: Step) {
         withAnimation(Theme.Motion.step) { step = next }
@@ -86,6 +93,46 @@ private struct WelcomeStep: View {
         }
         .padding(24)
         .sheet(item: $legal) { LegalSheet(page: $0) }
+    }
+}
+
+/// Account last: the AI and friends need it. The diary does not, so there is always a way without (App Store guideline 5.1.1).
+private struct AccountStep: View {
+    @Environment(AppModel.self) private var model
+    let done: () -> Void
+    @State private var showSignIn = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Zum Schluss:\ndein Konto").font(.largeTitle.weight(.heavy))
+                Text("Kostenlos und dasselbe wie in InstanTrain.").foregroundStyle(.secondary)
+            }
+            Card {
+                row("sparkles", Theme.accent, "KI für Fotos und Sprache", "Erkennt dein Essen und schätzt die Mengen.")
+                row("person.2.fill", Theme.teal, "Freunde und Gruppen", "Schickt euch eure Check-ins.")
+                row("flame.fill", Theme.flame, "Flammen und Track Score", "Sammelt sie zusammen, Tag für Tag.")
+            }
+            Spacer()
+            Button("Anmelden oder Konto erstellen") { showSignIn = true }.buttonStyle(.primary)
+            Button("Ohne Konto weiter", action: done)
+                .font(.subheadline.weight(.bold)).foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 44)
+        }
+        .padding(24)
+        .sheet(isPresented: $showSignIn, onDismiss: { if model.account != nil { done() } }) { SignInSheet() }
+        // Confirmed by the link in the e-mail while no sheet was open.
+        .onChange(of: model.account != nil) { _, signedIn in if signedIn, !showSignIn { done() } }
+    }
+
+    private func row(_ symbol: String, _ tint: Color, _ title: String, _ text: String) -> some View {
+        HStack(spacing: 14) {
+            IconTile(symbol: symbol, tint: tint, size: 46)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.headline)
+                Text(text).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -155,8 +202,8 @@ struct PermissionsStep: View {
         var reason: String {
             switch self {
             case .camera: "Essen fotografieren und Barcodes scannen."
-            case .microphone: "Essen einsprechen – erkannt auf deinem iPhone."
-            case .notifications: "Erinnerung an deine drei Check-ins, damit die Flammen halten."
+            case .microphone: "Essen einsprechen statt tippen."
+            case .notifications: "Erinnerung an Frühstück, Mittag und Abend – nur solange noch etwas fehlt."
             case .health: "Schritte, aktive Kalorien und Workouts im Tagebuch."
             }
         }
